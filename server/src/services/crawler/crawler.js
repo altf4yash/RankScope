@@ -1,0 +1,198 @@
+import { config } from '../../config/index.js';
+import { describeFetchError } from '../../utils/errors.js';
+import { isCrawlableUrl, isSameSite, normalizeUrl, urlKey } from '../../utils/url.js';
+import { extractPageData } from './extractor.js';
+import { httpGet } from './httpClient.js';
+import { renderPage } from './renderer.js';
+import { runSiteChecks } from './siteChecks.js';
+import { summarizeCrawl } from './summary.js';
+
+const HTML_ACCEPT = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8';
+const HTML_CONTENT = /text\/html|application\/xhtml\+xml/i;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Fetches (and optionally JS-renders) one URL and extracts its SEO data.
+ * Never throws: failures are returned as a page result with `error` set.
+ */
+export async function crawlPage(url, { render = false, depth = 0, id = '0' } = {}) {
+  const base = { id, url, depth, fetchedAt: new Date().toISOString(), warnings: [] };
+
+  let response;
+  try {
+    response = await httpGet(url, { accept: HTML_ACCEPT });
+  } catch (err) {
+    return { ...base, finalUrl: url, status: null, ok: false, error: describeFetchError(err) };
+  }
+
+  const page = {
+    ...base,
+    finalUrl: response.finalUrl,
+    status: response.status,
+    ok: response.ok,
+    contentType: response.contentType,
+    responseTimeMs: response.responseTimeMs,
+    sizeBytes: response.sizeBytes,
+    headers: response.headers,
+    redirectChain: response.redirectChain,
+    renderedWithJs: false,
+    error: null,
+  };
+
+  if (response.contentType && !HTML_CONTENT.test(response.contentType)) {
+    return { ...page, error: `Not an HTML page (${response.contentType.split(';')[0]})` };
+  }
+  if (!response.body) {
+    return { ...page, error: response.ok ? 'Empty response body' : `HTTP ${response.status}` };
+  }
+
+  let html = response.body;
+  if (render) {
+    try {
+      const rendered = await renderPage(response.finalUrl);
+      html = rendered.html;
+      page.renderedWithJs = true;
+      page.renderTimeMs = rendered.renderTimeMs;
+    } catch (err) {
+      page.warnings.push(`JavaScript rendering failed, used raw HTML instead (${err.message})`);
+    }
+  }
+
+  const data = extractPageData(html, response.finalUrl);
+  if (page.renderedWithJs) {
+    page.rawWordCount = extractPageData(response.body, response.finalUrl).content.wordCount;
+  }
+
+  return {
+    ...page,
+    ...data,
+    indexability: evaluateIndexability(page, data.meta),
+  };
+}
+
+function evaluateIndexability(page, meta) {
+  const reasons = [];
+  if (page.status >= 400) reasons.push(`Returns HTTP ${page.status}`);
+  if (/noindex/i.test(meta.robots || '')) reasons.push('noindex in meta robots tag');
+  if (/noindex/i.test(page.headers?.['x-robots-tag'] || '')) reasons.push('noindex in X-Robots-Tag header');
+  if (meta.canonical) {
+    try {
+      if (urlKey(meta.canonical) !== urlKey(page.finalUrl)) reasons.push('Canonical points to a different URL');
+    } catch {
+      reasons.push('Canonical URL is invalid');
+    }
+  }
+  return { indexable: reasons.length === 0, reasons };
+}
+
+/**
+ * Crawls a single page or a whole site (breadth-first, same host only).
+ *
+ * @param {object} options { startUrl, mode: 'page'|'site', maxPages, maxDepth, render, respectRobots, useSitemap }
+ * @param {object} hooks   { onSiteChecks, onPage, onProgress, isCancelled }
+ */
+export async function runCrawl(options, hooks = {}) {
+  const { startUrl, mode, render, respectRobots, useSitemap } = options;
+  const maxPages = mode === 'page' ? 1 : options.maxPages;
+  const maxDepth = mode === 'page' ? 0 : options.maxDepth;
+  const isCancelled = hooks.isCancelled || (() => false);
+
+  const siteChecks = await runSiteChecks(startUrl);
+  hooks.onSiteChecks?.(siteChecks.result);
+
+  const robots = respectRobots ? siteChecks.robotsParser : null;
+  const crawlDelayMs = Math.min((siteChecks.result.robots.crawlDelay || 0) * 1000, 10000);
+  const delayMs = Math.max(config.crawler.delayMs, crawlDelayMs);
+
+  let siteHost = new URL(startUrl).hostname;
+  const queue = [{ url: startUrl, depth: 0 }];
+  const seen = new Set([urlKey(startUrl)]);
+  const pages = [];
+  const skipped = [];
+  const crawledKeys = new Set();
+  let scheduled = 0;
+  let nextId = 0;
+  let active = 0;
+
+  const enqueue = (url, depth) => {
+    if (depth > maxDepth || !isCrawlableUrl(url) || !isSameSite(url, siteHost)) return;
+    const normalized = normalizeUrl(url);
+    const key = urlKey(normalized);
+    if (seen.has(key)) return;
+    seen.add(key);
+    queue.push({ url: normalized, depth });
+  };
+
+  const progress = () => ({
+    crawled: pages.length,
+    queued: queue.length,
+    inFlight: active,
+    skipped: skipped.length,
+    maxPages,
+    percent: Math.min(100, Math.round((pages.length / maxPages) * 100)),
+  });
+
+  const worker = async () => {
+    while (!isCancelled() && scheduled < maxPages) {
+      const item = queue.shift();
+      if (!item) {
+        if (active === 0) return;
+        await sleep(100);
+        continue;
+      }
+
+      if (robots && robots.isAllowed(item.url, config.crawler.robotsAgent) === false) {
+        skipped.push({ url: item.url, reason: 'Disallowed by robots.txt' });
+        continue;
+      }
+
+      scheduled += 1;
+      active += 1;
+      nextId += 1;
+      const page = await crawlPage(item.url, { render, depth: item.depth, id: String(nextId) });
+      active -= 1;
+
+      // Two queued URLs can redirect to the same page (/learn -> /en/learn); keep only the first
+      const finalKey = page.finalUrl ? urlKey(page.finalUrl) : null;
+      if (finalKey && crawledKeys.has(finalKey)) {
+        scheduled -= 1;
+        skipped.push({ url: item.url, reason: `Redirects to already crawled ${page.finalUrl}` });
+        continue;
+      }
+      if (finalKey) crawledKeys.add(finalKey);
+
+      // Follow the site's canonical host if the start URL redirected (e.g. a.com -> www.a.com)
+      if (item.depth === 0 && page.finalUrl) siteHost = new URL(page.finalUrl).hostname;
+      if (finalKey) seen.add(finalKey);
+
+      pages.push(page);
+      hooks.onPage?.(page);
+
+      if (!page.error && page.links && item.depth < maxDepth) {
+        for (const link of page.links.items) {
+          if (link.type === 'internal' && !link.nofollow) enqueue(link.url, item.depth + 1);
+        }
+      }
+      // Sitemap URLs are seeded only once the start page settled the site host.
+      // This runs synchronously after `active` dropped, so idle workers can't exit early.
+      if (item.depth === 0 && mode === 'site' && useSitemap) {
+        for (const url of siteChecks.sitemapUrls) enqueue(url, 1);
+      }
+      hooks.onProgress?.(progress());
+      if (delayMs) await sleep(delayMs);
+    }
+  };
+
+  const workerCount = mode === 'page' ? 1 : config.crawler.concurrency;
+  await Promise.all(Array.from({ length: workerCount }, worker));
+
+  pages.sort((a, b) => Number(a.id) - Number(b.id));
+  return {
+    pages,
+    skipped,
+    siteChecks: siteChecks.result,
+    summary: summarizeCrawl(pages),
+    cancelled: isCancelled(),
+  };
+}

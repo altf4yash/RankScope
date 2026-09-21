@@ -1,0 +1,86 @@
+import { jobStore } from '../store/jobStore.js';
+import { logger } from '../utils/logger.js';
+import { runCrawl } from './crawler/crawler.js';
+import { toPageSummary } from './crawler/summary.js';
+
+export const jobRoom = (jobId) => `job:${jobId}`;
+
+/** Creates a crawl job and runs it in the background, streaming progress over Socket.io. */
+export async function startCrawlJob(options, io) {
+  const job = await jobStore.create({ url: options.startUrl, options });
+  const emit = (event, payload = {}) => io.to(jobRoom(job.id)).emit(event, { jobId: job.id, ...payload });
+
+  queueMicrotask(async () => {
+    await jobStore.update(job.id, { status: 'running', startedAt: new Date().toISOString() });
+    emit('crawl:status', { status: 'running' });
+    logger.info(`Crawl ${job.id} started: ${options.startUrl} (${options.mode})`);
+
+    try {
+      const result = await runCrawl(options, {
+        isCancelled: () => job.cancelRequested,
+        onSiteChecks: (siteChecks) => {
+          job.siteChecks = siteChecks;
+          emit('crawl:site-checks', { siteChecks });
+        },
+        onPage: (page) => {
+          job.pages.push(page);
+          emit('crawl:page', { page: toPageSummary(page) });
+        },
+        onProgress: (progress) => {
+          job.progress = progress;
+          emit('crawl:progress', { progress });
+        },
+      });
+
+      const status = result.cancelled ? 'cancelled' : 'completed';
+      await jobStore.update(job.id, {
+        status,
+        pages: result.pages,
+        skipped: result.skipped,
+        summary: result.summary,
+        progress: { ...job.progress, inFlight: 0, queued: 0, percent: 100 },
+        finishedAt: new Date().toISOString(),
+      });
+      emit('crawl:complete', { status, summary: result.summary });
+      logger.info(`Crawl ${job.id} ${status}: ${result.pages.length} page(s)`);
+    } catch (err) {
+      await jobStore.update(job.id, { status: 'failed', error: err.message, finishedAt: new Date().toISOString() });
+      emit('crawl:failed', { error: err.message });
+      logger.error(`Crawl ${job.id} failed:`, err);
+    }
+  });
+
+  return job;
+}
+
+export function toJobSummary(job) {
+  return {
+    id: job.id,
+    url: job.url,
+    status: job.status,
+    options: job.options,
+    createdAt: job.createdAt,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    progress: job.progress,
+    pagesCrawled: job.pages.length,
+    summary: job.summary,
+    siteChecks: job.siteChecks
+      ? {
+          https: job.siteChecks.https.passed,
+          robots: job.siteChecks.robots.exists,
+          sitemap: job.siteChecks.sitemap.exists,
+        }
+      : null,
+    error: job.error,
+  };
+}
+
+export function toJobDetail(job) {
+  return {
+    ...toJobSummary(job),
+    siteChecks: job.siteChecks,
+    skipped: job.skipped,
+    pages: job.pages.map(toPageSummary),
+  };
+}

@@ -1,0 +1,40 @@
+import { Link, Route, Routes } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { EmptyState } from '@/components/shared';
+import { ComingSoonPage } from '@/pages/ComingSoonPage';
+import { CrawlDetailPage } from '@/pages/CrawlDetailPage';
+import { DashboardPage } from '@/pages/DashboardPage';
+import { HistoryPage } from '@/pages/HistoryPage';
+import { NewCrawlPage } from '@/pages/NewCrawlPage';
+import { PageDetailPage } from '@/pages/PageDetailPage';
+
+function NotFound() {
+  return (
+    <EmptyState
+      title="Page not found"
+      description="The page you are looking for does not exist."
+      action={
+        <Button asChild>
+          <Link to="/">Go to dashboard</Link>
+        </Button>
+      }
+    />
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route index element={<DashboardPage />} />
+        <Route path="crawl/new" element={<NewCrawlPage />} />
+        <Route path="crawls" element={<HistoryPage />} />
+        <Route path="crawls/:jobId" element={<CrawlDetailPage />} />
+        <Route path="crawls/:jobId/pages/:pageId" element={<PageDetailPage />} />
+        <Route path="soon/:feature" element={<ComingSoonPage />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+}
