@@ -3,7 +3,15 @@
 A multi-agent AI system that crawls websites, analyzes them for SEO, AEO (answer engines) and GEO
 (generative engines), and generates optimized content.
 
-**Current status: Phase 1 (Crawler Engine) complete.** See [docs/architecture.md](docs/architecture.md).
+**Current status: Phase 1 (Crawler Engine) complete.**
+
+| Doc | Purpose |
+|-----|---------|
+| [CLAUDE.md](CLAUDE.md) | Handoff and conventions for AI coding sessions (auto-loaded by Claude Code) |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | Current status, next task, decisions, session log |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Detailed specs for Phases 2 to 8 |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | Shapes of jobs, pages, site checks, socket events |
+| [docs/architecture.md](docs/architecture.md) | System design and API reference |
 
 ## Features (Phase 1)
 

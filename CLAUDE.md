@@ -1,0 +1,116 @@
+# CLAUDE.md — Session handoff for the SEO/AEO/GEO AI Agent ("RankScope")
+
+This file is loaded automatically at the start of every Claude Code session.
+**Before doing any work, read these in order:**
+
+1. [docs/PROGRESS.md](docs/PROGRESS.md): current status, what's done, and the next task. **Start here.**
+2. [docs/ROADMAP.md](docs/ROADMAP.md): detailed specs for every remaining phase (2 → 8).
+3. [docs/DATA_MODEL.md](docs/DATA_MODEL.md): exact shapes of crawl jobs, page objects, site checks and socket events.
+4. [docs/architecture.md](docs/architecture.md): system design and the API reference.
+
+When you finish a unit of work, **update docs/PROGRESS.md** by ticking checkboxes, adding a line to
+the session log and rewriting "Next task". Keep ROADMAP/DATA_MODEL/architecture in sync with the code.
+
+---
+
+## What this project is
+
+A multi-agent AI system that crawls websites, analyzes them for SEO / AEO (answer engines) /
+GEO (generative engines), and generates optimized content (LinkedIn, YouTube, blog).
+It's built in phases, and each phase ends with a demo (see ROADMAP).
+
+## Stack (actual installed versions)
+
+| Layer | Tech |
+|-------|------|
+| Monorepo | npm workspaces (`server`, `client`); root has `concurrently` |
+| Backend | Node 24, ESM (`"type": "module"`), **Express 5**, Socket.io 4, Cheerio 1.2, robots-parser, Puppeteer 25, dotenv |
+| Frontend | React 19, **Vite 8**, **Tailwind CSS v4** (via `@tailwindcss/vite`, no tailwind.config), **shadcn/ui** (style `radix-nova`, JSX, not TSX), React Router 7, socket.io-client, lucide-react, sonner |
+| AI (Phase 4+) | OpenAI GPT-4o (`OPENAI_API_KEY`) |
+| DB (Week 7) | MongoDB. Until then there's an in-memory store behind an async interface |
+
+## Commands
+
+```bash
+npm install          # root; installs both workspaces
+npm run dev          # API :5000 + Vite :5173 (Vite proxies /api and /socket.io to :5000)
+npm test             # server unit tests (node:test, files in server/test/)
+npm run build        # client -> client/dist (server serves it in production via npm start)
+```
+
+Server alone: `npm run dev -w server` (node --watch). Client alone: `npm run dev -w client`.
+
+## Layout
+
+```
+server/src/
+  index.js                 http server + Socket.io + graceful shutdown (closes Puppeteer)
+  app.js                   express app, routes, serves client/dist if present
+  config/index.js          all env config (crawler limits, origins)
+  controllers/crawlController.js   request validation + handlers
+  routes/crawlRoutes.js    /api/crawl/*
+  services/crawlJobService.js      background job runner, socket emits, toJobSummary/Detail
+  services/crawler/
+    httpClient.js          fetch with manual redirects (records chain, SSRF-checks each hop)
+    renderer.js            lazy shared Puppeteer browser, renderPage()
+    extractor.js           Cheerio: meta, headings, content, images, links, schema
+    siteChecks.js          HTTPS, robots.txt, sitemap
+    crawler.js             crawlPage() + runCrawl() BFS worker pool
+    summary.js             summarizeCrawl(), toPageSummary()
+  store/jobStore.js        InMemoryJobStore (swap for Mongo later, same async API)
+  sockets/index.js         crawl:subscribe / crawl:unsubscribe rooms
+  utils/                   url.js, ssrf.js, errors.js, logger.js
+server/test/               extractor.test.js, url.test.js
+client/src/
+  main.jsx, App.jsx        router + TooltipProvider + Toaster
+  index.css                Tailwind + shadcn theme tokens (CUSTOMIZED indigo brand)
+  components/ui/           shadcn generated components, don't hand-edit unless needed
+  components/layout/       AppLayout (topbar, mobile drawer), AppSidebar (nav + roadmap items)
+  components/crawl/        CrawlForm, SiteChecks, PagesTable, JobsTable
+  components/shared.jsx    PageHeader, StatCard, JobStatusBadge, HttpStatusBadge, CheckRow, EmptyState, KeyValue
+  hooks/                   useCrawlJob (REST + live socket), useJobs (polls while running)
+  lib/                     api.js, socket.js, format.js, utils.js (cn)
+  pages/                   Dashboard, NewCrawl, CrawlDetail, PageDetail, History, ComingSoon
+```
+
+## Conventions
+
+- **Server:** ESM, 2-space indent, single quotes, named exports. Crawler functions never throw for
+  per-page failures; they return `{ error }` on the page object. Validation errors are `HttpError(400)`.
+  Express 5 forwards async errors to `middleware/errorHandler.js` automatically, so no try/catch wrappers.
+- **New analysis code** should be pure functions over the page objects in DATA_MODEL.md, with unit
+  tests in `server/test/`.
+- **Client:** functional components, `@/` import alias, compose shadcn primitives. Colors: theme tokens
+  (`bg-primary`, `text-muted-foreground`), plus emerald/amber/red for pass/warn/fail states.
+  Cards are shadcn `Card` (it uses `ring`, not border). Page shells use `PageHeader`.
+- UI must look like a polished SaaS product: sidebar nav, cards, subtle badges, responsive down to 390px.
+- Add shadcn components with: `cd client && npx shadcn@latest add <name> -y`
+
+## Gotchas learned so far (read these!)
+
+- **Windows + Git Bash:** long multi-file heredocs in one Bash call have failed ("unexpected EOF").
+  Use the Write tool to create files. `sed -i` is fine for one-line edits.
+- **Do NOT re-run `shadcn init`.** It would overwrite `client/src/index.css`, which has custom brand
+  tokens (indigo `--primary`, sidebar and chart colors). Only use `shadcn add`.
+- shadcn here uses its own **`cn` npm package** (`export { cn } from "cn"`), not clsx + tailwind-merge.
+  That's expected.
+- **npm blocks install scripts** in this environment, so Puppeteer's postinstall (the Chrome download)
+  didn't run. Chrome is already cached in `~/.cache/puppeteer` on this machine. On a fresh machine, run
+  `npx puppeteer browsers install chrome`. Rendering failures fall back to raw HTML with a page warning.
+- **SSRF guard** blocks localhost/private IPs, so crawling `localhost` fails unless `ALLOW_PRIVATE_URLS=true`
+  in `server/.env` (only for local test fixtures).
+- Vite can take about 5s to start; wait before curling `:5173`.
+- Tailwind v4 has no config file. Theme lives in `@theme inline` + `:root` in `index.css`.
+- If port 5000 is busy from an old run (PowerShell):
+  `Stop-Process -Id (Get-NetTCPConnection -LocalPort 5000 -State Listen).OwningProcess -Force`
+
+## Verifying UI changes
+
+Build (`npm run build`) to catch compile errors, then screenshot with Puppeteer from the scratchpad
+using `require('<repo>/node_modules/puppeteer')`. Check desktop (1440×900) and mobile (390×844), and collect
+`console`/`pageerror` events. This caught real bugs in Phase 1.
+
+## Git
+
+Repo is initialized (`git init`) but **nothing has been committed yet** unless PROGRESS.md says otherwise.
+Commit or push only when the user asks.
