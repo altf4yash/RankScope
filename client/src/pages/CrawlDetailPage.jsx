@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -19,12 +19,17 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PillarReport } from '@/components/analysis/PillarReport';
+import { ScoreBadge } from '@/components/analysis/ScoreRing';
+import { ScoreOverview } from '@/components/analysis/ScoreOverview';
 import { PagesTable } from '@/components/crawl/PagesTable';
 import { SiteChecks } from '@/components/crawl/SiteChecks';
 import { JobStatusBadge, PageHeader, StatCard } from '@/components/shared';
 import { useCrawlJob } from '@/hooks/useCrawlJob';
 import { api } from '@/lib/api';
 import { duration, formatMs, formatNumber, hostnameOf } from '@/lib/format';
+import { PILLARS } from '@/lib/pillars';
 
 function LiveProgress({ job }) {
   const { progress } = job;
@@ -69,6 +74,9 @@ function SchemaTypes({ schemaTypes }) {
 export function CrawlDetailPage() {
   const { jobId } = useParams();
   const { job, error } = useCrawlJob(jobId);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pillar = PILLARS.some((p) => p.key === searchParams.get('tab')) ? searchParams.get('tab') : 'seo';
+  const selectPillar = (key) => setSearchParams({ tab: key }, { replace: true, preventScrollReset: true });
 
   if (error && !job) {
     return (
@@ -176,6 +184,33 @@ export function CrawlDetailPage() {
         </div>
       )}
 
+      {job.analysis && (
+        <section className="mb-8 space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-semibold">Analysis</h2>
+            {job.options.targetKeyword && (
+              <span className="text-xs text-muted-foreground">Target keyword: "{job.options.targetKeyword}"</span>
+            )}
+          </div>
+          <ScoreOverview analysis={job.analysis} selected={pillar} onSelect={selectPillar} />
+          <Tabs value={pillar} onValueChange={selectPillar} className="gap-4">
+            <TabsList>
+              {PILLARS.map(({ key, label }) => (
+                <TabsTrigger key={key} value={key}>
+                  {label}
+                  <ScoreBadge score={job.analysis[key]?.score} className="ml-1 min-w-0 px-1 py-0 text-[10px]" />
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {PILLARS.map(({ key }) => (
+              <TabsContent key={key} value={key}>
+                <PillarReport pillar={key} report={job.analysis[key]} jobId={job.id} />
+              </TabsContent>
+            ))}
+          </Tabs>
+        </section>
+      )}
+
       <section className="mb-6 space-y-3">
         <h2 className="text-base font-semibold">Site checks</h2>
         <SiteChecks siteChecks={job.siteChecks} />
@@ -188,7 +223,7 @@ export function CrawlDetailPage() {
               <CardTitle className="flex items-center gap-2">
                 <Heading1 className="size-4 text-muted-foreground" /> On-page snapshot
               </CardTitle>
-              <CardDescription>Raw counts — scoring arrives with the SEO audit in Phase 2</CardDescription>
+              <CardDescription>Raw counts across all crawled pages</CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[

@@ -27,7 +27,7 @@ AEO (answer engines) and GEO (generative engines), and generates actionable cont
 | # | Component | Status | Location |
 |---|-----------|--------|----------|
 | 1 | Web Crawler Engine | ✅ Phase 1 | `server/src/services/crawler/` |
-| 2 | Analysis Pipeline (SEO + AEO + GEO) | Phase 2–3 | `server/src/services/analysis/` (planned) |
+| 2 | Analysis Pipeline (SEO + AEO + GEO) | Phase 2–3 | `server/src/services/analysis/` |
 | 3 | AI Agent Orchestrator | Phase 4 | `server/src/services/ai/` (planned) |
 | 4 | Content Generation Engine | Phase 5 | `server/src/services/content/` (planned) |
 | 5 | React Dashboard | ✅ Phase 1 base, full in Phase 6 | `client/` |
@@ -53,7 +53,9 @@ AEO (answer engines) and GEO (generative engines), and generates actionable cont
       - same site only (`www.` is ignored), max pages, max depth
       - URL de-duplication ignores protocol, `www.`, trailing slash, fragment and tracking params
       - respects `robots.txt` and crawl-delay; skips non-HTML resources
-      - sitemap URLs are seeded after the start page settles the canonical host
+      - sitemap URLs are seeded after the start page settles the canonical host, into a separate fallback
+        queue: link-discovered URLs always go first, sitemap URLs (ranked by shared path with the start URL)
+        only fill the remaining page budget, and a sitemap URL later found by a link is promoted
       - pages that redirect to an already crawled URL are recorded as skipped
    3. Each page is fetched (redirect chain recorded), optionally rendered in headless Chrome,
       then extracted with Cheerio.
@@ -84,14 +86,38 @@ AEO (answer engines) and GEO (generative engines), and generates actionable cont
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/health` | Health check |
-| POST | `/api/crawl` | Start a crawl job `{ url, mode: 'page' \| 'site', maxPages, maxDepth, render, respectRobots, useSitemap }` |
+| POST | `/api/crawl` | Start a crawl job `{ url, mode: 'page' \| 'site', maxPages, maxDepth, render, respectRobots, useSitemap, targetKeyword? }` |
 | POST | `/api/crawl/page` | Synchronous single-page crawl + site checks |
 | GET | `/api/crawl/jobs` | List jobs (summaries) |
 | GET | `/api/crawl/jobs/:id` | Job detail with page summaries |
-| GET | `/api/crawl/jobs/:id/pages/:pageId` | Full extracted data for one page |
+| GET | `/api/crawl/jobs/:id/pages/:pageId` | Full extracted data for one page, plus its `seo`, `aeo` and `geo` page analyses |
 | GET | `/api/crawl/jobs/:id/export` | Download the full crawl as JSON |
 | POST | `/api/crawl/jobs/:id/cancel` | Stop a running crawl |
 | DELETE | `/api/crawl/jobs/:id` | Delete a crawl |
+| GET | `/api/analysis/:jobId/full` | `{ jobId, url, scores: { seo, aeo, geo, overall }, seo, aeo, geo, overall }`: every pillar's site report (409 while running) |
+| GET | `/api/analysis/:jobId/:pillar` | One pillar's report (`seo` \| `aeo` \| `geo`): score, grade, issues aggregated per rule, passed checks, per-page scores (+ SEO keywords, GEO `aiCrawlers`/`llmsTxt`) |
+| GET | `/api/analysis/:jobId/:pillar/pages/:pageId` | One page's analysis in that pillar (issues, passed checks, keywords / questions / citation signals) |
+| POST | `/api/analysis/full` | Synchronous single-page crawl + all three analyses `{ url, targetKeyword?, render? }` |
+| POST | `/api/analysis/:pillar` | Synchronous single-page crawl + one analysis (e.g. `POST /api/analysis/seo`) |
+
+## Phase 2 — SEO Analysis (implemented)
+
+When a crawl finishes (completed or cancelled), `crawlJobService` calls `runAnalysis(job)` before flipping
+the status, stores the result at `job.analysis.seo` and emits `crawl:analysis`. Rules are pure functions
+(`{ id, pillar, category, priority, title, check, fix }`) run by the shared engine in `analysis/scoring.js`,
+which Phase 3 reuses for AEO/GEO. A throwing rule becomes `na`; a throwing analyzer becomes `{ error }`,
+so analysis can never fail a crawl. Page issues are aggregated per rule for the site report
+("Affects 9 of 12 pages"); the full per-page list is served with each page.
+
+## Phase 3 — AEO + GEO (implemented)
+
+`analysis/pillarAnalyzer.js` holds the pillar-agnostic flow used by all three analyzers: page rules on every
+page, site rules once, 70% page average + 30% site score, per-rule aggregation. `analysis/signals.js` has the
+pure content signals AEO and GEO share (question detection, JSON-LD walking, dates, author, statistics,
+authoritative sources, editorial-page detection). `runAnalysis` runs `seo`, `aeo` and `geo`; the overall score
+is the plain average of the pillar scores that exist. Site checks gained `llmsTxt` (fetch of `/llms.txt`) and
+`aiCrawlers` (robots.txt verdict per AI bot, split into search vs training bots), computed during the crawl
+because the robots parser is not serialized onto the job.
 
 ## Development Phases
 
@@ -100,8 +126,8 @@ Phase 1: Foundation → Phase 2: SEO → Phase 3: AEO/GEO → Phase 4: AI Agent 
 | Week | Deliverable |
 |------|-------------|
 | 1 | ✅ Crawler works: crawl data for any URL or site |
-| 2 | SEO analysis: 20+ rule-based checks, keyword analysis, scores, prioritized issues |
-| 3 | AEO + GEO analyzers: three-pillar scores, `/api/analysis/full` |
+| 2 | ✅ SEO analysis: 20+ rule-based checks, keyword analysis, scores, prioritized issues |
+| 3 | ✅ AEO + GEO analyzers: three-pillar scores, `/api/analysis/full` |
 | 4 | AI integration: executive summary, prioritized recommendations, graceful fallback |
 | 5 | Content generation: LinkedIn, YouTube, blog, content optimization |
 | 6 | Full dashboard: score circles, expandable issues, tabs, export |

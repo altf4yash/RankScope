@@ -1,23 +1,9 @@
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Bot, FileSearch, PenLine, Telescope } from 'lucide-react';
+import { ArrowLeft, Bot, PenLine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
 const FEATURES = {
-  seo: {
-    phase: 2,
-    icon: FileSearch,
-    title: 'SEO Audit',
-    description: 'Automated SEO analysis with 20+ rule-based checks, keyword analysis and per-page scores.',
-    points: ['Issues prioritized as high / medium / low', 'Keyword density & placement', 'Page and site scores'],
-  },
-  'aeo-geo': {
-    phase: 3,
-    icon: Telescope,
-    title: 'AEO & GEO',
-    description: 'Readiness for AI answer engines and generative search citations.',
-    points: ['FAQ & featured snippet checks', 'Authority, citability & freshness', 'Separate AEO and GEO scores'],
-  },
   'ai-insights': {
     phase: 4,
     icon: Bot,
@@ -36,7 +22,7 @@ const FEATURES = {
 
 export function ComingSoonPage() {
   const { feature } = useParams();
-  const info = FEATURES[feature] ?? FEATURES.seo;
+  const info = FEATURES[feature] ?? FEATURES['ai-insights'];
   const Icon = info.icon;
 
   return (

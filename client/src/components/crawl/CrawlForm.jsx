@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileText, Globe, Loader2, Network, ScanSearch } from 'lucide-react';
+import { FileText, Globe, KeyRound, Loader2, Network, ScanSearch } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -44,6 +44,7 @@ export function CrawlForm({ compact = false }) {
   const [render, setRender] = useState(false);
   const [respectRobots, setRespectRobots] = useState(true);
   const [useSitemap, setUseSitemap] = useState(true);
+  const [targetKeyword, setTargetKeyword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event) {
@@ -59,6 +60,7 @@ export function CrawlForm({ compact = false }) {
         render,
         respectRobots,
         useSitemap,
+        targetKeyword: targetKeyword.trim() || undefined,
       });
       toast.success('Crawl started', { description: url });
       navigate(`/crawls/${jobId}`);
@@ -118,6 +120,26 @@ export function CrawlForm({ compact = false }) {
       <div className="space-y-2">
         <Label className="text-sm font-medium">Website URL</Label>
         {urlBar}
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="target-keyword" className="text-sm font-medium">
+          Target keyword <span className="font-normal text-muted-foreground">(optional)</span>
+        </Label>
+        <div className="relative">
+          <KeyRound className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            id="target-keyword"
+            value={targetKeyword}
+            onChange={(e) => setTargetKeyword(e.target.value)}
+            placeholder="e.g. running shoes for beginners"
+            maxLength={100}
+            className="bg-card pl-9"
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          The SEO audit checks its density and placement. Left empty, it's detected from each page's title and H1.
+        </p>
       </div>
 
       <div className="space-y-2">

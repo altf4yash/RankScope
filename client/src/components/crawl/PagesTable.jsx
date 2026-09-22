@@ -4,6 +4,7 @@ import { ChevronRight, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ScoreTrio } from '@/components/analysis/ScoreOverview';
 import { HttpStatusBadge } from '@/components/shared';
 import { formatMs, formatNumber, pathOf } from '@/lib/format';
 
@@ -34,6 +35,7 @@ export function PagesTable({ jobId, pages }) {
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               <TableHead className="pl-4">Page</TableHead>
+              <TableHead>Scores</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Words</TableHead>
               <TableHead className="text-right">H1</TableHead>
@@ -47,7 +49,7 @@ export function PagesTable({ jobId, pages }) {
           <TableBody>
             {filtered.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
                   {pages.length === 0 ? 'Waiting for the first page…' : 'No pages match your filter.'}
                 </TableCell>
               </TableRow>
@@ -66,6 +68,9 @@ export function PagesTable({ jobId, pages }) {
                     {pathOf(page.url)}
                   </div>
                   {page.error && <div className="truncate text-xs text-red-600">{page.error}</div>}
+                </TableCell>
+                <TableCell>
+                  <ScoreTrio scores={{ seo: page.seoScore, aeo: page.aeoScore, geo: page.geoScore }} />
                 </TableCell>
                 <TableCell>
                   <div className="flex items-center gap-1.5">

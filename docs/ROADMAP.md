@@ -10,7 +10,7 @@ Development flow: Phase 1 Foundation → Phase 2 SEO → Phase 3 AEO/GEO → Pha
 
 - [x] Day 1–3: Architecture doc + basic setup
 - [x] Day 4–5: Crawler extracts data from any URL
-- [ ] Day 6–7: SEO issues detected automatically
+- [x] Day 6–7: SEO issues detected automatically
 - [ ] Day 8–9: AEO analyzer working
 - [ ] Day 10: GEO analyzer working
 - [ ] Day 11–12: AI service connected, insights generating
@@ -26,21 +26,24 @@ See [architecture.md](architecture.md#phase-1--crawler-engine-implemented).
 
 ---
 
-## Phase 2: SEO Analysis (Week 2)
+## Phase 2: SEO Analysis (Week 2) ✅ DONE
 
 **Checkpoint**
-- [ ] Automated SEO analysis with 20+ rule-based checks
-- [ ] Keyword density and placement analysis
-- [ ] Score calculation per page and overall
-- [ ] Issues categorized by priority (high/medium/low)
-- [ ] No AI costs yet: pure logic-based analysis
+- [x] Automated SEO analysis with 20+ rule-based checks
+- [x] Keyword density and placement analysis
+- [x] Score calculation per page and overall
+- [x] Issues categorized by priority (high/medium/low)
+- [x] No AI costs yet: pure logic-based analysis
 
 ### Shared analysis framework (reuse in Phase 3)
 
 ```
 server/src/services/analysis/
   scoring.js            computeScore(results) → 0–100
-  runAnalysis.js        runs seo (and later aeo/geo) over a finished job
+  pillarAnalyzer.js     analyzePageRules / analyzeSitePillar / buildSiteAnalysis / toPillarSummary (all pillars)
+  signals.js            shared AEO/GEO content signals + pass/warn/fail/na helpers
+  runAnalysis.js        runs seo, aeo, geo over a finished job; overall score; API views
+  aeo/, geo/            rules.js, siteRules.js, <pillar>Analyzer.js
   seo/rules.js          page-level rules
   seo/siteRules.js      cross-page rules
   seo/keywords.js       keyword extraction/density/placement
@@ -134,13 +137,17 @@ HTTP→HTTPS redirect, HSTS, orphan-ish pages (crawled pages with 0 incoming int
 ## Phase 3: AEO + GEO (Week 3)
 
 **Checkpoint**
-- [ ] AEO analyzer with 10+ checks (schema, FAQ, featured snippets)
-- [ ] GEO analyzer with 10+ checks (authority, citability, freshness)
-- [ ] Combined analysis endpoint: `/api/analysis/full`
-- [ ] Individual scores for SEO, AEO, GEO
-- [ ] Still NO AI costs: all rule-based
+- [x] AEO analyzer with 10+ checks (schema, FAQ, featured snippets): 13 rules
+- [x] GEO analyzer with 10+ checks (authority, citability, freshness): 13 rules
+- [x] Combined analysis endpoint: `/api/analysis/full`
+- [x] Individual scores for SEO, AEO, GEO (+ overall = their average)
+- [x] Still NO AI costs: all rule-based
 
-Same rule/score framework, in `analysis/aeo/` and `analysis/geo/`.
+Same rule/score framework, in `analysis/aeo/` and `analysis/geo/`. **Implemented (2026-09-22).** Deviations from the
+tables below: `organization-schema` and `entity-clarity` are site-level (Organization markup usually lives only on
+the home page); author / publish-date / article-schema / speakable apply to editorial pages only (`na` elsewhere);
+freshness is `na` without a date (publish-date already reports it); AI crawlers are split into search bots
+(blocking = fail) and training bots (blocking = warn); `direct-answer` passes at 40–60 words, warns at 25–90.
 
 ### AEO rules (Answer Engine Optimization: featured snippets, voice, AI answers)
 

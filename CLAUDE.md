@@ -47,30 +47,46 @@ server/src/
   index.js                 http server + Socket.io + graceful shutdown (closes Puppeteer)
   app.js                   express app, routes, serves client/dist if present
   config/index.js          all env config (crawler limits, origins)
-  controllers/crawlController.js   request validation + handlers
+  controllers/crawlController.js   crawl handlers (+ findJob)
+  controllers/crawlOptions.js      parseCrawlOptions(): shared request validation (incl. targetKeyword)
+  controllers/analysisController.js  /api/analysis handlers
   routes/crawlRoutes.js    /api/crawl/*
-  services/crawlJobService.js      background job runner, socket emits, toJobSummary/Detail
+  routes/analysisRoutes.js /api/analysis/*
+  services/crawlJobService.js      background job runner, runs analysis on finish, socket emits, toJobSummary/Detail
+  services/analysis/
+    scoring.js             shared rule engine: evaluateRules, computeScore, gradeFor
+    pillarAnalyzer.js      shared page/site flow for every pillar (70% pages + 30% site, per-rule aggregation)
+    signals.js             pure AEO/GEO content signals (questions, JSON-LD, dates, author, stats, sources)
+    runAnalysis.js         runs seo/aeo/geo over a finished job; overall score; summary/detail/page views
+    aeo/                   rules.js (12 page), siteRules.js (1), aeoAnalyzer.js
+    geo/                   rules.js (9 page), siteRules.js (4: AI crawlers, llms.txt, entity, about/contact), geoAnalyzer.js
+    seo/rules.js           29 page-level SEO rules
+    seo/siteRules.js       10 cross-page rules (duplicates, broken links, orphans, robots, sitemap, HTTPS)
+    seo/keywords.js        tokenizer, n-grams, density, primary keyword + placement
+    seo/seoAnalyzer.js     analyzePageSeo, analyzeSiteSeo (adds keywords on top of pillarAnalyzer)
   services/crawler/
     httpClient.js          fetch with manual redirects (records chain, SSRF-checks each hop)
     renderer.js            lazy shared Puppeteer browser, renderPage()
     extractor.js           Cheerio: meta, headings, content, images, links, schema
-    siteChecks.js          HTTPS, robots.txt, sitemap
+    siteChecks.js          HTTPS, robots.txt, sitemap, llms.txt, AI-crawler access
     crawler.js             crawlPage() + runCrawl() BFS worker pool
     summary.js             summarizeCrawl(), toPageSummary()
   store/jobStore.js        InMemoryJobStore (swap for Mongo later, same async API)
   sockets/index.js         crawl:subscribe / crawl:unsubscribe rooms
   utils/                   url.js, ssrf.js, errors.js, logger.js
-server/test/               extractor.test.js, url.test.js
+server/test/               crawler, extractor, url, seo, aeo, geo tests
 client/src/
   main.jsx, App.jsx        router + TooltipProvider + Toaster
   index.css                Tailwind + shadcn theme tokens (CUSTOMIZED indigo brand)
   components/ui/           shadcn generated components, don't hand-edit unless needed
   components/layout/       AppLayout (topbar, mobile drawer), AppSidebar (nav + roadmap items)
   components/crawl/        CrawlForm, SiteChecks, PagesTable, JobsTable
+  components/analysis/     ScoreRing/ScoreBadge, IssueList/PassedChecks, PillarReport (site, per pillar),
+                           PagePillarTab (page, per pillar), ScoreOverview (overall + 3 rings) / ScoreTrio
   components/shared.jsx    PageHeader, StatCard, JobStatusBadge, HttpStatusBadge, CheckRow, EmptyState, KeyValue
   hooks/                   useCrawlJob (REST + live socket), useJobs (polls while running)
-  lib/                     api.js, socket.js, format.js, utils.js (cn)
-  pages/                   Dashboard, NewCrawl, CrawlDetail, PageDetail, History, ComingSoon
+  lib/                     api.js, socket.js, format.js, pillars.js (SEO/AEO/GEO labels), utils.js (cn)
+  pages/                   Dashboard, NewCrawl, CrawlDetail, PageDetail, History, AuditPage (/seo, /aeo-geo), ComingSoon
 ```
 
 ## Conventions
@@ -100,6 +116,10 @@ client/src/
 - **SSRF guard** blocks localhost/private IPs, so crawling `localhost` fails unless `ALLOW_PRIVATE_URLS=true`
   in `server/.env` (only for local test fixtures).
 - Vite can take about 5s to start; wait before curling `:5173`.
+- `npm run dev` runs the server with `node --watch`: **every server file edit restarts it and wipes the in-memory
+  crawl jobs.** Re-crawl after server changes before verifying results.
+- Fixing a crawler/rule doesn't re-score existing crawls; always re-crawl to verify, and audit results against
+  the live page (curl + cheerio) rather than trusting the report.
 - Tailwind v4 has no config file. Theme lives in `@theme inline` + `:root` in `index.css`.
 - If port 5000 is busy from an old run (PowerShell):
   `Stop-Process -Id (Get-NetTCPConnection -LocalPort 5000 -State Listen).OwningProcess -Force`

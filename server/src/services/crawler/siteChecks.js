@@ -14,7 +14,7 @@ const MAX_CHILD_SITEMAPS = 5;
 export async function runSiteChecks(startUrl) {
   const origin = new URL(startUrl).origin;
 
-  const [https, robots] = await Promise.all([checkHttps(startUrl), checkRobots(origin)]);
+  const [https, robots, llmsTxt] = await Promise.all([checkHttps(startUrl), checkRobots(origin), checkLlmsTxt(origin)]);
   const sitemap = await checkSitemap(origin, robots.result.sitemaps);
 
   return {
@@ -22,6 +22,8 @@ export async function runSiteChecks(startUrl) {
       https,
       robots: robots.result,
       sitemap: sitemap.result,
+      llmsTxt,
+      aiCrawlers: checkAiCrawlers(robots.home, robots.parser),
       checkedAt: new Date().toISOString(),
     },
     robotsParser: robots.parser,
@@ -81,6 +83,7 @@ export async function checkRobots(origin) {
   };
 
   let parser = null;
+  let home = `${origin}/`;
   try {
     const res = await httpGet(url, { accept: 'text/plain' });
     result.status = res.status;
@@ -90,9 +93,11 @@ export async function checkRobots(origin) {
       result.exists = true;
       result.content = res.body.slice(0, 20000);
       parser = robotsParser(res.finalUrl, res.body);
+      // The parser only answers for URLs on the host robots.txt was finally served from
+      home = new URL('/', res.finalUrl).href;
       result.sitemaps = parser.getSitemaps();
       result.crawlDelay = parser.getCrawlDelay(config.crawler.robotsAgent) ?? null;
-      result.blocksAllCrawlers = parser.isDisallowed(`${origin}/`, '*') === true;
+      result.blocksAllCrawlers = parser.isDisallowed(home, '*') === true;
       const lines = res.body.split(/\r?\n/).map((line) => line.replace(/#.*/, '').trim());
       result.userAgents = [
         ...new Set(
@@ -105,7 +110,52 @@ export async function checkRobots(origin) {
     result.error = describeFetchError(err);
   }
 
-  return { result, parser };
+  return { result, parser, home };
+}
+
+/**
+ * AI crawlers that decide whether a site can be cited by answer engines (`search`) or used for model
+ * training (`training`). Blocking training bots is a legitimate choice; blocking search bots hides the site.
+ */
+export const AI_CRAWLERS = [
+  { agent: 'OAI-SearchBot', owner: 'OpenAI', purpose: 'search' },
+  { agent: 'ChatGPT-User', owner: 'OpenAI', purpose: 'search' },
+  { agent: 'PerplexityBot', owner: 'Perplexity', purpose: 'search' },
+  { agent: 'Claude-SearchBot', owner: 'Anthropic', purpose: 'search' },
+  { agent: 'GPTBot', owner: 'OpenAI', purpose: 'training' },
+  { agent: 'ClaudeBot', owner: 'Anthropic', purpose: 'training' },
+  { agent: 'Google-Extended', owner: 'Google', purpose: 'training' },
+  { agent: 'Applebot-Extended', owner: 'Apple', purpose: 'training' },
+  { agent: 'CCBot', owner: 'Common Crawl', purpose: 'training' },
+];
+
+/** Whether robots.txt lets each AI crawler fetch the home page. No robots.txt = everything allowed. */
+export function checkAiCrawlers(home, parser) {
+  const bots = AI_CRAWLERS.map((bot) => ({ ...bot, allowed: parser ? parser.isAllowed(home, bot.agent) !== false : true }));
+  return {
+    checked: Boolean(parser),
+    bots,
+    blocked: bots.filter((bot) => !bot.allowed).map((bot) => bot.agent),
+  };
+}
+
+export async function checkLlmsTxt(origin) {
+  const url = `${origin}/llms.txt`;
+  const result = { url, exists: false, status: null, sizeBytes: 0, title: null, linkCount: 0, error: null };
+  try {
+    const res = await httpGet(url, { accept: 'text/plain,text/markdown' });
+    result.status = res.status;
+    // Same soft-404 guard as robots.txt: an HTML page is not an llms.txt file
+    if (res.ok && res.body.trim() && !/^\s*</.test(res.body)) {
+      result.exists = true;
+      result.sizeBytes = Buffer.byteLength(res.body);
+      result.title = res.body.match(/^#\s+(.+)$/m)?.[1].trim() ?? null;
+      result.linkCount = (res.body.match(/\[[^\]]*\]\([^)]+\)/g) || []).length;
+    }
+  } catch (err) {
+    result.error = describeFetchError(err);
+  }
+  return result;
 }
 
 export async function checkSitemap(origin, robotsSitemaps = []) {

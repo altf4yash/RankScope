@@ -14,6 +14,7 @@ Source of truth: `server/src/services/crawler/*.js` and `server/src/services/cra
   options: {
     startUrl, mode: 'page' | 'site', maxPages, maxDepth,
     render: boolean, respectRobots: boolean, useSitemap: boolean,
+    targetKeyword: string | null,          // optional, ≤ 100 chars (Phase 2)
   },
   createdAt, startedAt, finishedAt,        // ISO strings
   progress: { crawled, queued, inFlight, skipped, maxPages, percent },
@@ -23,11 +24,78 @@ Source of truth: `server/src/services/crawler/*.js` and `server/src/services/cra
   summary: CrawlSummary | null,            // set on completion
   error: string | null,
   cancelRequested: boolean,
-  // Phase 2+: analysis: { seo, aeo, geo, ai }
+  analysis: { seo: SeoAnalysis, aeo: AeoAnalysis, geo: GeoAnalysis } | null,   // set when the crawl finishes; Phase 4 adds ai
 }
 ```
 
-API views: `toJobSummary(job)` (lists) and `toJobDetail(job)` (pages reduced to `PageSummary`).
+API views: `toJobSummary(job)` (lists; `analysis` reduced to `{ seo|aeo|geo: { score, grade, counts }, overall: { score, grade } }`)
+and `toJobDetail(job)` (pages reduced to `PageSummary` + `seoScore`/`aeoScore`/`geoScore`; each pillar without per-page
+detail, plus `overall`). Overall score = plain average of the pillar scores that exist (`runAnalysis.overallScore`).
+
+## SeoAnalysis (`analysis/seo/seoAnalyzer.js → analyzeSiteSeo`)
+
+A slot becomes `{ pillar, error }` if its analyzer throws.
+
+```js
+{
+  pillar: 'seo', analyzedAt,
+  score: 0–100 | null, grade: 'A'–'F' | null,       // 70% page average + 30% site rules
+  breakdown: { pageAverage, siteChecks },
+  counts: { high, medium, low, total },              // of `issues`
+  issues: Issue[],                                   // one per rule, sorted high→low, fail before warn
+  passed: [{ ruleId, category, priority, title, message }],   // rules that applied and never failed
+  pagesAnalyzed, pagesSkipped,                       // pages with `error` are skipped
+  pages: PageSeo[],                                  // API summary view keeps only { pageId, url, score, grade, counts }
+  keywords: { primary: string | null, source: 'target' | 'auto' | null, topKeywords, topPhrases },
+  targetKeyword,
+}
+
+Issue = {
+  ruleId, pillar, category, priority: 'high' | 'medium' | 'low', status: 'fail' | 'warn',
+  title, message, fix, value,
+  scope: 'page' | 'site',
+  pageCount,                                         // affected pages
+  pages: [{ pageId, url, status, detail }],          // ≤ 100 (page rules) / ≤ 50 (site rules)
+}
+
+PageSeo = {
+  pageId, url, score, grade, counts,
+  issues: [{ ruleId, pillar, category, priority, status, title, message, fix, value }],
+  passed: [...],
+  keywords: {
+    wordCount,
+    topKeywords: [{ term, count, density }],         // single words, stopwords excluded, top 10
+    topPhrases:  [{ term, count, density }],         // 2–3-grams seen ≥ 2×, top 10
+    primary: null | {
+      term, source: 'target' | 'auto', count, density,   // density = count / wordCount × 100
+      placement: { title, description, h1, h2, firstWords, url, imageAlt },   // booleans
+    },
+  },
+}
+```
+
+Auto-detected primary keyword: the title phrase (else word) repeated most in the body (≥ 2×), else the same from the H1s.
+
+## AeoAnalysis / GeoAnalysis (`analysis/aeo/aeoAnalyzer.js`, `analysis/geo/geoAnalyzer.js`)
+
+Same shape as SeoAnalysis (built by `pillarAnalyzer.buildSiteAnalysis`) without `keywords`/`targetKeyword`:
+`{ pillar, analyzedAt, score, grade, breakdown, counts, issues, passed, pagesAnalyzed, pagesSkipped, pages }`.
+
+```js
+// AEO: 12 page rules + 1 site rule (organization-schema)
+PageAeo = { pageId, url, score, grade, counts, issues, passed,
+  questions: [{ tag, text, answer /* ≤300 chars */ | null, answerWords }] }   // question headings, ≤ 20
+
+// GEO: 9 page rules + 4 site rules (ai-crawlers-allowed, llms-txt, entity-clarity, about-contact-pages)
+GeoAnalysis += { aiCrawlers: SiteChecks.aiCrawlers | null, llmsTxt: SiteChecks.llmsTxt | null }
+PageGeo = { pageId, url, score, grade, counts, issues, passed,
+  signals: { editorial, author, published, modified /* YYYY-MM-DD */, statistics: [string] /* ≤10 */,
+             authoritativeSources: [host], externalSources /* unique non-social hosts */ } }
+```
+
+"Editorial" pages (`signals.isEditorial`: Article-type schema, `og:type=article`, a publish date, a blog/news path, or a
+long `<article>`; never the home page) are the only ones held to author / publish-date / article-schema / speakable
+rules and to the 800-word depth bar (other pages: 300). GEO freshness uses `ctx.now` (injectable for tests).
 
 ## Page (`crawler.js → crawlPage`)
 
@@ -38,7 +106,7 @@ API views: `toJobSummary(job)` (lists) and `toJobDetail(job)` (pages reduced to 
   status: 200 | null,        // null = network failure
   ok: boolean,
   error: string | null,      // set when the page couldn't be analyzed; extraction fields are then absent
-  warnings: string[],        // e.g. JS rendering fell back to raw HTML
+  warnings: string[],        // e.g. JS rendering fell back to raw HTML, or raw HTML looks like an empty JS-app shell
   contentType, responseTimeMs, sizeBytes,
   headers: { 'content-type', 'x-robots-tag', 'cache-control', 'last-modified', server, 'strict-transport-security', ... },
   redirectChain: [{ url, status, location }],
@@ -54,13 +122,16 @@ API views: `toJobSummary(job)` (lists) and `toJobDetail(job)` (pages reduced to 
     hreflang:  [{ lang, href }],
   },
   headings: {
-    items: [{ level: 1..6, tag: 'h1', text }],   // document order
+    items: [{ level: 1..6, tag: 'h1', text, answer, answerWords }],   // document order; answer = first <p>/<dd>
+                                                 // after the heading, before the next one, else the heading's (or its
+                                                 // wrapper's) next sibling block without headings (≤600 chars) or null
     counts: { h1, h2, h3, h4, h5, h6 },
     total,
   },
   content: {
     wordCount, characterCount, readingTimeMinutes,
-    paragraphCount, avgParagraphWords, listCount, tableCount,
+    paragraphCount, avgParagraphWords, listCount, orderedListCount, tableCount,
+    blockquoteCount, hasBylineMarkup,     // byline = rel=author / itemprop=author / .author / .byline …
     hasMainElement, hasArticleElement, textToHtmlRatio,   // ratio in %
     excerpt,          // first 400 chars
     text,             // up to 30,000 chars; from <main> if present, else <body>
@@ -106,12 +177,19 @@ Used in tables and in the `crawl:page` socket event:
     exists, url, foundVia: 'robots.txt' | 'default location', type: 'urlset' | 'index' | null,
     urlCount, childSitemaps: [url], sampleUrls /* ≤25 */, lastModified, checked: [url], error,
   },
+  llmsTxt: { url, exists, status, sizeBytes, title, linkCount, error },          // Phase 3
+  aiCrawlers: {                                                                   // Phase 3
+    checked,                       // false = no robots.txt (everything allowed)
+    bots: [{ agent: 'GPTBot', owner: 'OpenAI', purpose: 'search' | 'training', allowed }],
+    blocked: [agent],
+  },
   checkedAt,
 }
 ```
 
-`runSiteChecks()` also returns (not serialized): `robotsParser` (robots-parser instance, use
-`.isAllowed(url, ua)` for GEO "AI crawlers allowed" checks) and `sitemapUrls` (≤ 5000).
+`runSiteChecks()` also returns (not serialized): `robotsParser` (robots-parser instance) and `sitemapUrls` (≤ 5000).
+AI-crawler verdicts are computed from it during the crawl (`checkAiCrawlers`), against the origin robots.txt was
+finally served from. Crawls made before Phase 3 lack `llmsTxt`/`aiCrawlers`; those GEO rules return `na`.
 
 ## CrawlSummary (`summary.js → summarizeCrawl`)
 
@@ -140,6 +218,7 @@ Server → client (every payload includes `jobId`):
 | `crawl:site-checks` | `{ siteChecks }` |
 | `crawl:page` | `{ page: PageSummary }` |
 | `crawl:progress` | `{ progress }` |
+| `crawl:analysis` | `{ analysis: { seo, aeo, geo: { score, grade, counts }, overall: { score, grade } } }` (sent just before `crawl:complete`) |
 | `crawl:complete` | `{ status: 'completed' \| 'cancelled', summary }` |
 | `crawl:failed` | `{ error }` |
 

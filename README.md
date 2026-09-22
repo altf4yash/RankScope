@@ -3,7 +3,7 @@
 A multi-agent AI system that crawls websites, analyzes them for SEO, AEO (answer engines) and GEO
 (generative engines), and generates optimized content.
 
-**Current status: Phase 1 (Crawler Engine) complete.**
+**Current status: Phase 2 (SEO Analysis) complete.**
 
 | Doc | Purpose |
 |-----|---------|
@@ -22,6 +22,15 @@ A multi-agent AI system that crawls websites, analyzes them for SEO, AEO (answer
 - Respects `robots.txt` and crawl-delay, de-duplicates URLs and redirects, SSRF protection
 - **Live progress** over Socket.io
 - SaaS-style dashboard (React + Vite + Tailwind + shadcn/ui) with JSON export
+
+## Features (Phase 2)
+
+- **Automatic SEO audit** of every crawl: 29 page-level + 10 site-level rule-based checks, no AI costs
+- Issues prioritized **high / medium / low**, each with a specific fix and the affected pages
+- **Scores** per page and per site (0–100, grades A–F)
+- **Keyword analysis:** top words and phrases, density, and placement of a target (or auto-detected) keyword
+- Site checks across pages: duplicate titles/descriptions/content, broken internal links, orphan pages
+- `POST /api/analysis/seo { url, targetKeyword }` for a one-shot single-page audit
 
 ## Project structure
 

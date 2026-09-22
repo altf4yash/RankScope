@@ -22,6 +22,7 @@ class InMemoryJobStore {
       pages: [],
       skipped: [],
       summary: null,
+      analysis: null,
       error: null,
       cancelRequested: false,
       ...fields,

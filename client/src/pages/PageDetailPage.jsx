@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Check, Copy, ExternalLink, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -9,9 +9,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PagePillarTab } from '@/components/analysis/PagePillarTab';
+import { ScoreBadge } from '@/components/analysis/ScoreRing';
 import { EmptyState, HttpStatusBadge, KeyValue, PageHeader, StatCard } from '@/components/shared';
 import { api } from '@/lib/api';
 import { formatBytes, formatMs, formatNumber, pathOf } from '@/lib/format';
+import { PILLARS } from '@/lib/pillars';
 import { cn } from '@/lib/utils';
 
 function LengthHint({ length, min, max }) {
@@ -388,6 +391,9 @@ export function PageDetailPage() {
   const { jobId, pageId } = useParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') || 'seo';
+  const selectTab = (value) => setSearchParams({ tab: value }, { replace: true, preventScrollReset: true });
 
   useEffect(() => {
     setData(null);
@@ -451,9 +457,15 @@ export function PageDetailPage() {
           <AlertDescription>{page.error}</AlertDescription>
         </Alert>
       ) : (
-        <Tabs defaultValue="overview" className="gap-4">
+        <Tabs value={tab} onValueChange={selectTab} className="gap-4">
           <div className="-mx-1 overflow-x-auto px-1">
             <TabsList>
+              {PILLARS.map(({ key, label }) => (
+                <TabsTrigger key={key} value={key}>
+                  {label}
+                  {data[key]?.score != null && <ScoreBadge score={data[key].score} className="ml-1 min-w-0 px-1 py-0 text-[10px]" />}
+                </TabsTrigger>
+              ))}
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="headings">Headings ({page.headings.total})</TabsTrigger>
               <TabsTrigger value="content">Content</TabsTrigger>
@@ -463,6 +475,9 @@ export function PageDetailPage() {
               <TabsTrigger value="raw">Raw JSON</TabsTrigger>
             </TabsList>
           </div>
+          {PILLARS.map(({ key }) => (
+            <TabsContent key={key} value={key}><PagePillarTab pillar={key} analysis={data[key]} /></TabsContent>
+          ))}
           <TabsContent value="overview"><OverviewTab page={page} /></TabsContent>
           <TabsContent value="headings"><HeadingsTab headings={page.headings} /></TabsContent>
           <TabsContent value="content"><ContentTab page={page} /></TabsContent>

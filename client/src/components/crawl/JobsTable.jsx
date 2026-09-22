@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, FileText, Network, Trash2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ScoreTrio } from '@/components/analysis/ScoreOverview';
 import { JobStatusBadge } from '@/components/shared';
 import { duration, formatNumber, hostnameOf, timeAgo } from '@/lib/format';
 
@@ -26,6 +27,7 @@ export function JobsTable({ jobs, compact = false, onDelete }) {
             <TableHead className="pl-4">Website</TableHead>
             <TableHead>Status</TableHead>
             <TableHead className="text-right">Pages</TableHead>
+            <TableHead className="text-right">Scores</TableHead>
             {!compact && <TableHead>Site checks</TableHead>}
             {!compact && <TableHead className="text-right">Duration</TableHead>}
             <TableHead className="text-right">Started</TableHead>
@@ -55,6 +57,9 @@ export function JobsTable({ jobs, compact = false, onDelete }) {
                   <JobStatusBadge status={job.status} />
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{formatNumber(job.pagesCrawled)}</TableCell>
+                <TableCell className="text-right">
+                  <ScoreTrio scores={{ seo: job.analysis?.seo?.score, aeo: job.analysis?.aeo?.score, geo: job.analysis?.geo?.score }} />
+                </TableCell>
                 {!compact && (
                   <TableCell>
                     <div className="flex items-center gap-3">

@@ -18,9 +18,12 @@ const WORKSPACE_NAV = [
   { to: '/crawls', label: 'Crawl History', icon: History },
 ];
 
+const ANALYSIS_NAV = [
+  { to: '/seo', label: 'SEO Audit', icon: FileSearch },
+  { to: '/aeo-geo', label: 'AEO & GEO', icon: Telescope },
+];
+
 const ROADMAP_NAV = [
-  { to: '/soon/seo', label: 'SEO Audit', icon: FileSearch, phase: 2 },
-  { to: '/soon/aeo-geo', label: 'AEO & GEO', icon: Telescope, phase: 3 },
   { to: '/soon/ai-insights', label: 'AI Insights', icon: Bot, phase: 4 },
   { to: '/soon/content', label: 'Content Studio', icon: PenLine, phase: 5 },
 ];
@@ -74,6 +77,9 @@ export function AppSidebar({ onNavigate }) {
           <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
             Analysis
           </p>
+          {ANALYSIS_NAV.map((item) => (
+            <NavItem key={item.to} {...item} onNavigate={onNavigate} />
+          ))}
           {ROADMAP_NAV.map((item) => (
             <NavItem
               key={item.to}
@@ -92,10 +98,10 @@ export function AppSidebar({ onNavigate }) {
       <div className="m-3 rounded-xl border bg-gradient-to-br from-primary/10 via-primary/5 to-transparent p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Sparkles className="size-4 text-primary" />
-          Phase 1 · Crawler
+          Phase 3 · AEO & GEO
         </div>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          SEO scoring, AEO/GEO analysis and AI insights ship in the next phases.
+          Every crawl now gets SEO, AEO and GEO scores. AI insights and content generation ship next.
         </p>
       </div>
     </div>

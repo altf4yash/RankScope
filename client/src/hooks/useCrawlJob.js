@@ -15,7 +15,11 @@ export function useCrawlJob(jobId) {
           setJob(data);
           setError(null);
         })
-        .catch((err) => setError(err.message)),
+        .catch((err) => {
+          // Jobs live in memory on the server, so a restart drops them: stop showing stale data
+          if (err.status === 404) setJob(null);
+          setError(err.message);
+        }),
     [jobId],
   );
 
@@ -34,8 +38,13 @@ export function useCrawlJob(jobId) {
     const onDone = (p) => mine(p) && refresh();
 
     const subscribe = () => socket.emit('crawl:subscribe', jobId);
+    // After a reconnect we may have missed events (or the server restarted), so resync
+    const onConnect = () => {
+      subscribe();
+      refresh();
+    };
     subscribe();
-    socket.on('connect', subscribe);
+    socket.on('connect', onConnect);
     socket.on('crawl:status', onStatus);
     socket.on('crawl:site-checks', onSiteChecks);
     socket.on('crawl:progress', onProgress);
@@ -46,7 +55,7 @@ export function useCrawlJob(jobId) {
 
     return () => {
       socket.emit('crawl:unsubscribe', jobId);
-      socket.off('connect', subscribe);
+      socket.off('connect', onConnect);
       socket.off('crawl:status', onStatus);
       socket.off('crawl:site-checks', onSiteChecks);
       socket.off('crawl:progress', onProgress);

@@ -5,9 +5,14 @@ const MAX_IMAGES = 500;
 const MAX_LINKS = 1000;
 const MAX_TEXT_CHARS = 30000;
 const WORDS_PER_MINUTE = 200;
+const MAX_ANSWER_CHARS = 600;
+const BYLINE_SELECTOR =
+  '[rel~="author"], [itemprop="author"], .author, .byline, [class*="byline"], [class*="author-name"], [class*="post-author"]';
 
 const BLOCK_TAGS =
-  'p, div, section, article, main, header, footer, aside, nav, li, dt, dd, td, th, tr, br, blockquote, pre, figcaption, h1, h2, h3, h4, h5, h6';
+  'p, div, section, article, main, header, footer, aside, nav, ul, ol, dl, li, dt, dd, table, caption, td, th, tr, br, hr, ' +
+  'blockquote, pre, figure, figcaption, address, details, summary, form, fieldset, legend, label, button, select, option, ' +
+  'h1, h2, h3, h4, h5, h6';
 
 const clean = (text = '') => text.replace(/\s+/g, ' ').trim();
 
@@ -33,7 +38,9 @@ export function extractPageData(html, pageUrl) {
 export function extractMeta($, baseUrl) {
   const metaContent = (selector) => clean($(selector).first().attr('content') || '') || null;
 
-  const title = clean($('title').first().text()) || null;
+  // <title> inside inline SVG icons labels the graphic, not the document
+  const titles = $('title').filter((_, el) => $(el).closest('svg').length === 0);
+  const title = clean(titles.first().text()) || null;
   const description = metaContent('meta[name="description" i]');
 
   const openGraph = {};
@@ -66,7 +73,7 @@ export function extractMeta($, baseUrl) {
   return {
     title,
     titleLength: title?.length ?? 0,
-    titleCount: $('title').length,
+    titleCount: titles.length,
     description,
     descriptionLength: description?.length ?? 0,
     descriptionCount: $('meta[name="description" i]').length,
@@ -97,21 +104,69 @@ export function extractMeta($, baseUrl) {
 export function extractHeadings($) {
   const items = [];
   const counts = { h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0 };
+  const elements = [];
+  let current = null;
 
-  $('h1, h2, h3, h4, h5, h6').each((_, el) => {
+  // Document order; the first paragraph after a heading (before the next one) is its "answer" (AEO)
+  $('h1, h2, h3, h4, h5, h6, p, dd').each((_, el) => {
     const tag = el.name.toLowerCase();
+    if (tag === 'p' || tag === 'dd') {
+      if (current && current.answer === null) {
+        const text = clean($(el).text());
+        if (text) {
+          current.answer = text.slice(0, MAX_ANSWER_CHARS);
+          current.answerWords = countWords(text);
+        }
+      }
+      return;
+    }
     counts[tag] += 1;
-    items.push({ level: Number(tag[1]), tag, text: clean($(el).text()) });
+    current = { level: Number(tag[1]), tag, text: clean($(el).text()), answer: null, answerWords: 0 };
+    items.push(current);
+    elements.push(el);
+  });
+
+  // Accordions (FAQ widgets) often put the answer in a <div>, not a <p>
+  items.forEach((item, index) => {
+    if (item.answer !== null) return;
+    const text = siblingAnswer($, elements[index]);
+    if (text) {
+      item.answer = text.slice(0, MAX_ANSWER_CHARS);
+      item.answerWords = countWords(text);
+    }
   });
 
   return { items, counts, total: items.length };
 }
 
+const HEADINGS = 'h1, h2, h3, h4, h5, h6';
+
+/** Text of the element right after a heading (or after its wrapper, up to 3 levels up), if it holds no headings. */
+function siblingAnswer($, heading) {
+  let node = $(heading);
+  for (let level = 0; level < 3 && node.length; level++) {
+    const next = node.next();
+    if (next.length) {
+      if (next.is(HEADINGS) || next.find(HEADINGS).length) return null;
+      // Clone so removing scripts doesn't touch the shared document (JSON-LD is read from it later)
+      const copy = next.clone();
+      copy.find('script, style, noscript, template, svg').remove();
+      copy.find(BLOCK_TAGS).prepend(' ').append(' ');
+      return clean(copy.text()) || null;
+    }
+    node = node.parent();
+    if (node.is('body, main, article, section')) return null;
+  }
+  return null;
+}
+
+const countWords = (text) => text.split(' ').filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+
 export function extractContent(html) {
   const $ = cheerio.load(html);
   $('script, style, noscript, template, svg, iframe, canvas').remove();
   // cheerio's .text() glues adjacent blocks together ("Title</h1><p>Body" -> "TitleBody")
-  $(BLOCK_TAGS).append(' ');
+  $(BLOCK_TAGS).prepend(' ').append(' ');
 
   const scope = $('main').length ? $('main') : $('body');
   const bodyText = clean($('body').text());
@@ -132,7 +187,10 @@ export function extractContent(html) {
       ? Math.round(paragraphs.reduce((sum, p) => sum + p.split(' ').length, 0) / paragraphs.length)
       : 0,
     listCount: $('ul, ol').length,
+    orderedListCount: $('ol').length,
     tableCount: $('table').length,
+    blockquoteCount: $('blockquote').length,
+    hasBylineMarkup: $(BYLINE_SELECTOR).length > 0,
     hasMainElement: $('main').length > 0,
     hasArticleElement: $('article').length > 0,
     textToHtmlRatio: html.length ? Number(((bodyText.length / html.length) * 100).toFixed(2)) : 0,

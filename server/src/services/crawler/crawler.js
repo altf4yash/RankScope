@@ -62,6 +62,11 @@ export async function crawlPage(url, { render = false, depth = 0, id = '0' } = {
   const data = extractPageData(html, response.finalUrl);
   if (page.renderedWithJs) {
     page.rawWordCount = extractPageData(response.body, response.finalUrl).content.wordCount;
+  } else if (looksClientRendered(html, data.content.wordCount)) {
+    page.warnings.push(
+      `Only ${data.content.wordCount} words in the raw HTML: this looks like a JavaScript app. ` +
+        'Search and AI crawlers that don\'t run JavaScript see the same; enable JS rendering to analyze what browsers show.',
+    );
   }
 
   return {
@@ -69,6 +74,13 @@ export async function crawlPage(url, { render = false, depth = 0, id = '0' } = {
     ...data,
     indexability: evaluateIndexability(page, data.meta),
   };
+}
+
+const APP_ROOT = /<(div|main)[^>]+id=["'](root|app|__next|__nuxt|svelte|q-app)["'][^>]*>\s*<\/\1>|<app-root[\s>]/i;
+
+/** Near-empty HTML with an empty SPA mount point (React/Vue/Next/Angular) and scripts. */
+export function looksClientRendered(html, wordCount) {
+  return wordCount < 50 && /<script[^>]+src=/i.test(html) && (APP_ROOT.test(html) || wordCount === 0);
 }
 
 function evaluateIndexability(page, meta) {
@@ -84,6 +96,34 @@ function evaluateIndexability(page, meta) {
     }
   }
   return { indexable: reasons.length === 0, reasons };
+}
+
+const pathSegments = (url) => {
+  try {
+    return new URL(url).pathname.toLowerCase().split('/').filter(Boolean);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Orders sitemap URLs by how close they are to the start URL's section: most shared leading path
+ * segments first (/blog/x before /about when starting at /blog/y), sitemap order otherwise.
+ * Starting at the home page keeps the sitemap order.
+ */
+export function rankBySection(urls, startUrl) {
+  const start = pathSegments(startUrl);
+  if (!start.length) return urls;
+  const shared = (url) => {
+    const segments = pathSegments(url);
+    let count = 0;
+    while (count < start.length && segments[count] === start[count]) count += 1;
+    return count;
+  };
+  return urls
+    .map((url, index) => ({ url, index, score: shared(url) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((entry) => entry.url);
 }
 
 /**
@@ -106,7 +146,11 @@ export async function runCrawl(options, hooks = {}) {
   const delayMs = Math.max(config.crawler.delayMs, crawlDelayMs);
 
   let siteHost = new URL(startUrl).hostname;
+  // Pages linked from crawled pages always go first; sitemap URLs only fill the remaining budget.
+  // Otherwise a large sitemap (seeded at depth 1) buries everything the start page links to.
   const queue = [{ url: startUrl, depth: 0 }];
+  const sitemapQueue = [];
+  const sitemapPending = new Set(); // keys still waiting in sitemapQueue
   const seen = new Set([urlKey(startUrl)]);
   const pages = [];
   const skipped = [];
@@ -115,18 +159,36 @@ export async function runCrawl(options, hooks = {}) {
   let nextId = 0;
   let active = 0;
 
-  const enqueue = (url, depth) => {
+  const enqueue = (url, depth, { fromSitemap = false } = {}) => {
     if (depth > maxDepth || !isCrawlableUrl(url) || !isSameSite(url, siteHost)) return;
     const normalized = normalizeUrl(url);
     const key = urlKey(normalized);
-    if (seen.has(key)) return;
+    if (seen.has(key)) {
+      // Found by a link after the sitemap listed it: promote it to the link queue
+      if (!fromSitemap && sitemapPending.delete(key)) queue.push({ url: normalized, depth });
+      return;
+    }
     seen.add(key);
-    queue.push({ url: normalized, depth });
+    if (fromSitemap) {
+      sitemapPending.add(key);
+      sitemapQueue.push({ url: normalized, depth, key });
+    } else {
+      queue.push({ url: normalized, depth });
+    }
+  };
+
+  const nextItem = () => {
+    if (queue.length) return queue.shift();
+    while (sitemapQueue.length) {
+      const item = sitemapQueue.shift();
+      if (sitemapPending.delete(item.key)) return item;
+    }
+    return null;
   };
 
   const progress = () => ({
     crawled: pages.length,
-    queued: queue.length,
+    queued: queue.length + sitemapPending.size,
     inFlight: active,
     skipped: skipped.length,
     maxPages,
@@ -135,7 +197,7 @@ export async function runCrawl(options, hooks = {}) {
 
   const worker = async () => {
     while (!isCancelled() && scheduled < maxPages) {
-      const item = queue.shift();
+      const item = nextItem();
       if (!item) {
         if (active === 0) return;
         await sleep(100);
@@ -177,7 +239,7 @@ export async function runCrawl(options, hooks = {}) {
       // Sitemap URLs are seeded only once the start page settled the site host.
       // This runs synchronously after `active` dropped, so idle workers can't exit early.
       if (item.depth === 0 && mode === 'site' && useSitemap) {
-        for (const url of siteChecks.sitemapUrls) enqueue(url, 1);
+        for (const url of rankBySection(siteChecks.sitemapUrls, startUrl)) enqueue(url, 1, { fromSitemap: true });
       }
       hooks.onProgress?.(progress());
       if (delayMs) await sleep(delayMs);

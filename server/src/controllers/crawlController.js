@@ -1,40 +1,12 @@
-import { config } from '../config/index.js';
+import { pageAnalyses } from '../services/analysis/runAnalysis.js';
 import { crawlPage } from '../services/crawler/crawler.js';
 import { runSiteChecks } from '../services/crawler/siteChecks.js';
 import { startCrawlJob, toJobDetail, toJobSummary } from '../services/crawlJobService.js';
 import { jobStore } from '../store/jobStore.js';
 import { HttpError } from '../utils/errors.js';
-import { assertPublicUrl } from '../utils/ssrf.js';
-import { normalizeInputUrl } from '../utils/url.js';
+import { parseCrawlOptions } from './crawlOptions.js';
 
-const clampInt = (value, min, max, fallback) => {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(max, Math.max(min, parsed));
-};
-
-async function parseCrawlOptions(body = {}) {
-  let startUrl;
-  try {
-    startUrl = normalizeInputUrl(body.url);
-    await assertPublicUrl(startUrl);
-  } catch (err) {
-    throw new HttpError(400, err.message);
-  }
-
-  const mode = body.mode === 'site' ? 'site' : 'page';
-  return {
-    startUrl,
-    mode,
-    maxPages: mode === 'page' ? 1 : clampInt(body.maxPages, 1, config.crawler.maxPagesLimit, 25),
-    maxDepth: mode === 'page' ? 0 : clampInt(body.maxDepth, 0, config.crawler.maxDepthLimit, 3),
-    render: Boolean(body.render),
-    respectRobots: body.respectRobots !== false,
-    useSitemap: body.useSitemap !== false,
-  };
-}
-
-async function findJob(id) {
+export async function findJob(id) {
   const job = await jobStore.get(id);
   if (!job) throw new HttpError(404, 'Crawl job not found');
   return job;
@@ -72,7 +44,11 @@ export function createCrawlController(io) {
       const job = await findJob(req.params.id);
       const page = job.pages.find((p) => p.id === req.params.pageId);
       if (!page) throw new HttpError(404, 'Page not found in this crawl');
-      res.json({ page, job: { id: job.id, url: job.url, status: job.status } });
+      res.json({
+        page,
+        ...pageAnalyses(job.analysis, page.id),
+        job: { id: job.id, url: job.url, status: job.status, targetKeyword: job.options.targetKeyword ?? null },
+      });
     },
 
     async exportJob(req, res) {
@@ -80,7 +56,13 @@ export function createCrawlController(io) {
       const host = new URL(job.url).hostname.replace(/[^a-z0-9.-]/gi, '_');
       const date = (job.finishedAt || job.createdAt).slice(0, 10);
       res.setHeader('Content-Disposition', `attachment; filename="crawl-${host}-${date}.json"`);
-      res.json({ ...toJobSummary(job), siteChecks: job.siteChecks, skipped: job.skipped, pages: job.pages });
+      res.json({
+        ...toJobSummary(job),
+        siteChecks: job.siteChecks,
+        skipped: job.skipped,
+        analysis: job.analysis,
+        pages: job.pages,
+      });
     },
 
     async cancelJob(req, res) {

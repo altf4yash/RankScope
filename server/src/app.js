@@ -4,6 +4,7 @@ import cors from 'cors';
 import express from 'express';
 import { config } from './config/index.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { createAnalysisRouter } from './routes/analysisRoutes.js';
 import { createCrawlRouter } from './routes/crawlRoutes.js';
 
 export function createApp(io) {
@@ -17,6 +18,7 @@ export function createApp(io) {
     res.json({ status: 'ok', uptimeSeconds: Math.round(process.uptime()), timestamp: new Date().toISOString() });
   });
   app.use('/api/crawl', createCrawlRouter(io));
+  app.use('/api/analysis', createAnalysisRouter());
   app.use('/api', notFound);
 
   // In production, serve the built React app from the same origin

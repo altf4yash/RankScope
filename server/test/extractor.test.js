@@ -45,6 +45,19 @@ test('extracts meta tags', () => {
   assert.equal(meta.twitter.card, 'summary');
 });
 
+test('keeps word boundaries around buttons and labels', () => {
+  const html = '<html><body><span>JavaScript</span><button>Copy to clipboard</button><label>Name</label><span>inline</span>text</body></html>';
+  const { content } = extractPageData(html, 'https://example.com/');
+  assert.equal(content.text, 'JavaScript Copy to clipboard Name inlinetext');
+});
+
+test('ignores <title> elements inside inline SVG', () => {
+  const html = '<html><head><title>Real title</title></head><body><svg><title>Home icon</title></svg></body></html>';
+  const { meta } = extractPageData(html, 'https://example.com/');
+  assert.equal(meta.title, 'Real title');
+  assert.equal(meta.titleCount, 1);
+});
+
 test('extracts headings in document order', () => {
   const { headings } = extractPageData(HTML, 'https://example.com/shoes');
   assert.deepEqual(headings.items.map((h) => h.tag), ['h1', 'h2']);
