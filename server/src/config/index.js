@@ -26,4 +26,30 @@ export const config = {
     maxBodyBytes: 10 * 1024 * 1024,
     allowPrivateUrls: process.env.ALLOW_PRIVATE_URLS === 'true',
   },
+  ai: {
+    // 'gemini' | 'anthropic' | 'openai'. Each provider is a small adapter over its REST API.
+    provider: (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase(),
+    timeoutMs: num(process.env.AI_TIMEOUT_MS, 60000),
+    // Gemini's free tier answers 503 'high demand' often enough that a single retry is not enough
+    maxRetries: num(process.env.AI_MAX_RETRIES, 3),
+    // Hard ceiling on one agent's retries. A user is watching a spinner, so past this a deterministic
+    // fallback beats a better answer that arrives a minute later.
+    budgetMs: num(process.env.AI_BUDGET_MS, 45000),
+    gemini: {
+      apiKey: process.env.GEMINI_API_KEY || '',
+      model: process.env.GEMINI_MODEL || 'gemini-3.6-flash',
+    },
+    anthropic: {
+      apiKey: process.env.ANTHROPIC_API_KEY || '',
+      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5',
+    },
+    openai: {
+      apiKey: process.env.OPENAI_API_KEY || '',
+      model: process.env.OPENAI_MODEL || 'gpt-4o',
+    },
+    perplexity: {
+      apiKey: process.env.PERPLEXITY_API_KEY || '',
+      model: process.env.PERPLEXITY_MODEL || 'sonar-pro',
+    },
+  },
 };

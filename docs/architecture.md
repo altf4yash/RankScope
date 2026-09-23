@@ -99,6 +99,91 @@ AEO (answer engines) and GEO (generative engines), and generates actionable cont
 | GET | `/api/analysis/:jobId/:pillar/pages/:pageId` | One page's analysis in that pillar (issues, passed checks, keywords / questions / citation signals) |
 | POST | `/api/analysis/full` | Synchronous single-page crawl + all three analyses `{ url, targetKeyword?, render? }` |
 | POST | `/api/analysis/:pillar` | Synchronous single-page crawl + one analysis (e.g. `POST /api/analysis/seo`) |
+| GET | `/api/ai/insights/:jobId` | Cached AI insights (404 when none generated yet, 409 while the crawl runs) |
+| POST | `/api/ai/insights/:jobId` | Generate insights, or return the cache. `?refresh=true` regenerates. Always answers, with `source: 'ai' | 'fallback'` |
+| GET | `/api/content/formats` | Formats, tones, lengths, and whether an AI provider is configured |
+| POST | `/api/content/:format` | Generate content. `linkedin` | `youtube` | `blog` take `{ topic, keywords?, audience?, tone?, length?, notes? }`; `optimize` takes `{ jobId, pageId, ... }` |
+
+## Phase 4 — AI Agent (implemented)
+
+Insights are generated on demand (never during the crawl) and cached on `job.analysis.ai`, so a crawl is
+only ever paid for once. `toAnalysisSummary`/`toAnalysisDetail` iterate `PILLARS` only, so the `ai` key
+never leaks into the pillar lists or socket payloads.
+
+```
+server/src/services/ai/
+  digest.js         buildDigest(job): the token-bounded agent input (scores, top 8 issues/pillar, site facts,
+                    weakest pages). Rule results only, never raw HTML or page text
+  fallback.js       buildFallbackInsights(job): the deterministic path. Effort comes from the rule category,
+                    impact from its priority; quick win = low effort and not low impact
+  providers.js      one REST adapter per provider (gemini | anthropic | openai), no vendor SDK. Each rewrites
+                    the JSON Schema into the dialect that provider accepts
+  aiClient.js       generateJson(): timeout, bounded retries honouring the provider's own Retry-After hint,
+                    an overall time budget, and JSON parsing
+  agents/           auditSummarizer, recommendationPlanner, quickWinClassifier — one focused prompt each
+  orchestrator.js   runs the agents and merges their output with the rule results
+```
+
+**Provider choice** is one env var, `AI_PROVIDER` (`gemini` | `anthropic` | `openai` | `perplexity`). Every adapter constrains output to a JSON Schema natively
+(Gemini `responseSchema`, Anthropic a forced tool call, OpenAI `json_schema` strict mode, Perplexity the same
+`json_schema` shape without `strict`), so parsing is not a gamble. `mapSchema()` rewrites one declared schema into
+each provider's dialect, which is why an agent file declares only plain JSON Schema.
+
+**Perplexity is the odd one out** and worth understanding before switching to it. Sonar models are search-grounded:
+answers are backed by live web results and the response carries `search_results`. That is valuable for Phase 5 —
+`prompts.js` forbids inventing statistics, and `geo/rules.js` grades whether a page cites authoritative sources, so a
+grounded model can produce content that passes our own GEO audit instead of leaving `[bracketed placeholders]`. It is
+wasted on the Phase 4 audit agents, which reason over a digest we already provide and have nothing to search for.
+Two operational notes: there is no free tier (token cost plus a per-request search fee), and the first request using a
+new JSON schema spends 10–30s compiling it, which can exceed `AI_TIMEOUT_MS` on a cold start. That cost is per schema,
+not per call.
+
+**Degradation is per-agent, not all-or-nothing.** The summarizer and planner run in parallel; if one fails its
+section comes from `fallback.js` while the other keeps its AI output, and `warnings[]` says what degraded.
+Only when both fail does the whole response become `source: 'fallback'`. The fallback returns the same key set
+as the AI path, so the client never branches on `source` to render.
+
+**Rate limits are a first-class concern.** Gemini's free tier enforces two quotas, and they behave differently:
+
+| Quota | Limit (gemini-3.6-flash, free tier) | Can a retry clear it? |
+|-------|------------------------------------|-----------------------|
+| `GenerateRequestsPerMinute...-FreeTier` | 5 / minute | Yes, after a short wait |
+| `GenerateRequestsPerDayPerProjectPerModel-FreeTier` | **20 / day** | **No** |
+
+Both answer with a short `retryDelay` (13s), which is actively misleading for the daily one: waiting cannot help,
+and each retry spends another of the 20. `providers.js` therefore reads `quotaId` out of the `QuotaFailure`
+detail and marks a `PerDay` violation non-retryable, while `aiClient.js` honours short hints, refuses to retry a
+long-window 429 (retrying inside the window only spends more quota) and stops entirely once `AI_BUDGET_MS` (45s)
+would be exceeded — a user is watching a spinner, and a deterministic answer now beats a better one a minute later.
+
+One insights generation costs 3 requests, so the free tier allows about **6 generations per day**.
+
+## Phase 5 — Content Generation (implemented)
+
+```
+server/src/services/content/
+  options.js        parseContentOptions(): request validation per format
+  prompts.js        BASE_SYSTEM house rules + briefFor(): the brief, rendered identically for every format
+  keywordReport.js  runs the Phase 2 keyword analyzer over generated copy
+  generators/       linkedin, youtube, blog, optimize — one prompt + JSON schema + markdown renderer each
+  index.js          format dispatch, provider-error mapping, the API payload
+```
+
+Three things are worth knowing:
+
+**The generators are graded by our own analyzers.** `prompts.js` tells the model to do exactly what
+`aeo/rules.js` and `geo/rules.js` grade: question-shaped H2s, a 40–60 word direct answer opening each section,
+a TL;DR near the top, no invented statistics. Every generation then runs back through `analyzePageKeywords`
+from Phase 2, so the same code that grades a crawled page grades what we just wrote, and the response
+carries a `keywordReport` with density, placement and a verdict band.
+
+**FAQPage JSON-LD is built in code, not asked of the model.** The schema.org shape is fixed, so generating it
+from the FAQ items is always valid, costs no tokens, and cannot drift from the FAQ actually rendered.
+
+**There is no fallback here, by design.** Phase 4 can answer deterministically because rule results already
+contain the answer; a templated blog article would be worse than none. So an unconfigured provider is a 503 and
+a failing one is mapped through `describeProviderError()` — which is also what stops a provider's own HTTP status
+from becoming ours (its 400 means *we* built a bad request, so that is a 502 from this API, not a 400).
 
 ## Phase 2 — SEO Analysis (implemented)
 
@@ -128,8 +213,8 @@ Phase 1: Foundation → Phase 2: SEO → Phase 3: AEO/GEO → Phase 4: AI Agent 
 | 1 | ✅ Crawler works: crawl data for any URL or site |
 | 2 | ✅ SEO analysis: 20+ rule-based checks, keyword analysis, scores, prioritized issues |
 | 3 | ✅ AEO + GEO analyzers: three-pillar scores, `/api/analysis/full` |
-| 4 | AI integration: executive summary, prioritized recommendations, graceful fallback |
-| 5 | Content generation: LinkedIn, YouTube, blog, content optimization |
+| 4 | ✅ AI integration: executive summary, prioritized recommendations, graceful fallback |
+| 5 | ✅ Content generation: LinkedIn, YouTube, blog, content optimization |
 | 6 | Full dashboard: score circles, expandable issues, tabs, export |
 | 7–8 | MongoDB persistence, polish, production readiness |
 

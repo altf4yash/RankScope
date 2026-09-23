@@ -2,8 +2,10 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { EmptyState } from '@/components/shared';
+import { AiInsightsPage } from '@/pages/AiInsightsPage';
 import { AeoGeoAuditPage, SeoAuditPage } from '@/pages/AuditPage';
 import { ComingSoonPage } from '@/pages/ComingSoonPage';
+import { ContentStudioPage } from '@/pages/ContentStudioPage';
 import { CrawlDetailPage } from '@/pages/CrawlDetailPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { HistoryPage } from '@/pages/HistoryPage';
@@ -35,7 +37,11 @@ export default function App() {
         <Route path="crawls/:jobId/pages/:pageId" element={<PageDetailPage />} />
         <Route path="seo" element={<SeoAuditPage />} />
         <Route path="aeo-geo" element={<AeoGeoAuditPage />} />
+        <Route path="ai" element={<AiInsightsPage />} />
+        <Route path="content" element={<ContentStudioPage />} />
         <Route path="soon/aeo-geo" element={<Navigate to="/aeo-geo" replace />} />
+        <Route path="soon/ai-insights" element={<Navigate to="/ai" replace />} />
+        <Route path="soon/content" element={<Navigate to="/content" replace />} />
         <Route path="soon/:feature" element={<ComingSoonPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

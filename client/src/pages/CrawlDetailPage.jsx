@@ -9,6 +9,7 @@ import {
   Gauge,
   Heading1,
   ImageOff,
+  Bot,
   Loader2,
   Square,
   Type,
@@ -20,12 +21,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AiInsights } from '@/components/analysis/AiInsights';
 import { PillarReport } from '@/components/analysis/PillarReport';
 import { ScoreBadge } from '@/components/analysis/ScoreRing';
 import { ScoreOverview } from '@/components/analysis/ScoreOverview';
 import { PagesTable } from '@/components/crawl/PagesTable';
 import { SiteChecks } from '@/components/crawl/SiteChecks';
 import { JobStatusBadge, PageHeader, StatCard } from '@/components/shared';
+import { useAiInsights } from '@/hooks/useAiInsights';
 import { useCrawlJob } from '@/hooks/useCrawlJob';
 import { api } from '@/lib/api';
 import { duration, formatMs, formatNumber, hostnameOf } from '@/lib/format';
@@ -75,8 +78,11 @@ export function CrawlDetailPage() {
   const { jobId } = useParams();
   const { job, error } = useCrawlJob(jobId);
   const [searchParams, setSearchParams] = useSearchParams();
-  const pillar = PILLARS.some((p) => p.key === searchParams.get('tab')) ? searchParams.get('tab') : 'seo';
+  const TABS = [...PILLARS.map((p) => p.key), 'ai'];
+  const pillar = TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'seo';
   const selectPillar = (key) => setSearchParams({ tab: key }, { replace: true, preventScrollReset: true });
+  // Only fetched once the AI tab is actually opened, so viewing a crawl never triggers a lookup
+  const ai = useAiInsights(jobId, { enabled: pillar === 'ai' && Boolean(job?.analysis) });
 
   if (error && !job) {
     return (
@@ -201,12 +207,18 @@ export function CrawlDetailPage() {
                   <ScoreBadge score={job.analysis[key]?.score} className="ml-1 min-w-0 px-1 py-0 text-[10px]" />
                 </TabsTrigger>
               ))}
+              <TabsTrigger value="ai">
+                <Bot className="size-3.5" /> AI Insights
+              </TabsTrigger>
             </TabsList>
             {PILLARS.map(({ key }) => (
               <TabsContent key={key} value={key}>
                 <PillarReport pillar={key} report={job.analysis[key]} jobId={job.id} />
               </TabsContent>
             ))}
+            <TabsContent value="ai">
+              <AiInsights insights={ai.insights} loading={ai.loading} error={ai.error} onGenerate={ai.generate} />
+            </TabsContent>
           </Tabs>
         </section>
       )}

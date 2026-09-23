@@ -1,0 +1,213 @@
+import { generateJson, isGrounded } from '../../ai/aiClient.js';
+import { buildKeywordReport, textOf } from '../keywordReport.js';
+import { briefFor, lengthFor, systemFor } from '../prompts.js';
+
+/**
+ * Blog article: SEO metadata, a key-takeaways box, H2/H3 sections, an FAQ and internal link suggestions.
+ *
+ * The article is written to pass our own AEO/GEO rules: question-shaped H2s, a 40–60 word direct answer
+ * opening each section, and a TL;DR near the top are exactly what `aeo/rules.js` and `geo/rules.js` grade.
+ */
+
+const RULES = [
+  'You are writing a blog article built to be quoted by answer engines.',
+  '',
+  'Structure rules, which exist because answer engines lift whole blocks:',
+  '- Phrase most H2 headings as the question a reader would actually type or ask.',
+  '- Open each section with a direct 40–60 word answer to its heading, then expand. The first block after a heading',
+  '  has to stand alone as a complete answer if it is lifted out of the page.',
+  '- `keyTakeaways`: 3–5 one-sentence points, each meaningful on its own, for a TL;DR box near the top.',
+  '- The FAQ holds 4–6 questions the article does not already answer under a heading. Answers are 40–60 words.',
+  '- `body` is prose only. Never put a markdown heading (#, ##, ###) inside it — subheadings belong in the',
+  '  `subheadings` array, or they will be rendered twice.',
+  '- `slug` is lowercase, hyphenated, under 60 characters, with no stop words.',
+  '- `metaDescription` is 140–160 characters and reads as a search snippet, not a summary of the summary.',
+  '- `internalLinks` suggests anchor text plus the kind of page it should point to. You do not know this site\'s',
+  '  URLs, so describe the target ("your pricing page"), never invent a path.',
+].join('\n');
+
+const SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', description: 'SEO title, 30-60 characters, keyword first' },
+    h1: { type: 'string', description: 'On-page H1, may differ from the SEO title' },
+    slug: { type: 'string' },
+    metaDescription: { type: 'string', description: '140-160 characters' },
+    keyTakeaways: { type: 'array', items: { type: 'string' } },
+    intro: { type: 'string', description: 'Opening paragraphs, answering the topic within the first 100 words' },
+    sections: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          heading: { type: 'string', description: 'H2, usually phrased as a question' },
+          directAnswer: { type: 'string', description: '40-60 words that stand alone if lifted out' },
+          body: { type: 'string', description: 'The rest of the section, in markdown' },
+          subheadings: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { heading: { type: 'string' }, body: { type: 'string' } },
+              required: ['heading', 'body'],
+            },
+          },
+        },
+        required: ['heading', 'directAnswer', 'body', 'subheadings'],
+      },
+    },
+    faq: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { question: { type: 'string' }, answer: { type: 'string', description: '40-60 words' } },
+        required: ['question', 'answer'],
+      },
+    },
+    conclusion: { type: 'string' },
+    internalLinks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          anchorText: { type: 'string' },
+          target: { type: 'string', description: 'The kind of page this should link to, not a URL' },
+        },
+        required: ['anchorText', 'target'],
+      },
+    },
+  },
+  required: ['title', 'h1', 'slug', 'metaDescription', 'keyTakeaways', 'intro', 'sections', 'faq', 'conclusion', 'internalLinks'],
+};
+
+/**
+ * Built here rather than asked of the model: schema.org shape is fixed, so generating it in code is
+ * always valid, costs no tokens, and cannot drift from the FAQ actually rendered on the page.
+ */
+export function faqPageJsonLd(faq = []) {
+  if (!faq.length) return null;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map(({ question, answer }) => ({
+      '@type': 'Question',
+      name: question,
+      acceptedAnswer: { '@type': 'Answer', text: answer },
+    })),
+  };
+}
+
+/** Perplexity returns either `search_results` objects or a bare `citations` URL array. */
+function normalizeSources(sources) {
+  if (!Array.isArray(sources) || !sources.length) return null;
+  return sources.map((entry, index) =>
+    typeof entry === 'string'
+      ? { index: index + 1, url: entry, title: null }
+      : { index: index + 1, url: entry.url ?? null, title: entry.title ?? null },
+  );
+}
+
+const slugify = (value) =>
+  String(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/g, '');
+
+export async function generateBlog(options) {
+  const { data, usage, sources, model, provider } = await generateJson({
+    label: 'content:blog',
+    system: systemFor(RULES, { grounded: isGrounded() }),
+    schema: SCHEMA,
+    prompt: `${briefFor(options)}\n\nWrite the article. Target length: ${lengthFor('blog', options.length)}.`,
+  });
+
+  const sections = data.sections || [];
+  const faq = data.faq || [];
+  const content = {
+    ...data,
+    // A model-written slug can still come back with spaces or punctuation
+    slug: slugify(data.slug || data.title || options.topic),
+    sections,
+    faq,
+    faqJsonLd: faqPageJsonLd(faq),
+  };
+
+  const headings = [
+    { level: 1, text: data.h1 ?? '' },
+    ...sections.flatMap((section) => [
+      { level: 2, text: section.heading },
+      ...(section.subheadings || []).map((sub) => ({ level: 3, text: sub.heading })),
+    ]),
+    ...faq.map((item) => ({ level: 3, text: item.question })),
+  ];
+
+  return {
+    content,
+    keywordReport: buildKeywordReport(
+      {
+        meta: { title: data.title ?? '', description: data.metaDescription ?? '' },
+        headings: { items: headings },
+        url: content.slug,
+        content: {
+          text: textOf(
+            data.intro,
+            data.keyTakeaways,
+            sections.flatMap((section) => [
+              section.directAnswer,
+              section.body,
+              ...(section.subheadings || []).map((sub) => sub.body),
+            ]),
+            faq.map((item) => `${item.question} ${item.answer}`),
+            data.conclusion,
+          ),
+        },
+      },
+      options.keywords[0] ?? null,
+    ),
+    meta: { usage, sources, model, provider },
+  };
+}
+
+export function blogToMarkdown(content) {
+  const { title, h1, slug, metaDescription, keyTakeaways, intro, sections, faq, conclusion, internalLinks, faqJsonLd } = content;
+  const parts = [
+    `<!-- SEO title: ${title} -->`,
+    `<!-- Slug: /${slug} -->`,
+    `<!-- Meta description: ${metaDescription} -->`,
+    `# ${h1}`,
+  ];
+
+  if (keyTakeaways?.length) {
+    parts.push('> **Key takeaways**', (keyTakeaways || []).map((point) => `> - ${point}`).join('\n'));
+  }
+  parts.push(intro);
+
+  for (const section of sections || []) {
+    parts.push(`## ${section.heading}`, section.directAnswer, section.body);
+    for (const sub of section.subheadings || []) parts.push(`### ${sub.heading}`, sub.body);
+  }
+
+  if (faq?.length) {
+    parts.push('## Frequently asked questions');
+    for (const item of faq) parts.push(`### ${item.question}`, item.answer);
+  }
+  parts.push(conclusion);
+
+  if (internalLinks?.length) {
+    parts.push(
+      '## Suggested internal links',
+      internalLinks.map(({ anchorText, target }) => `- "${anchorText}" → ${target}`).join('\n'),
+    );
+  }
+  if (content.sources?.length) {
+    parts.push(
+      '## Sources',
+      content.sources.map(({ index, url, title }) => `${index}. [${title || url}](${url})`).join('\n'),
+    );
+  }
+  if (faqJsonLd) {
+    parts.push('## FAQPage JSON-LD', ['```html', '<script type="application/ld+json">', JSON.stringify(faqJsonLd, null, 2), '</script>', '```'].join('\n'));
+  }
+  return parts.filter(Boolean).join('\n\n');
+}

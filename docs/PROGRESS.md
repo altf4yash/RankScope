@@ -1,7 +1,7 @@
 # Progress Tracker
 
 > Single source of truth for "where are we?". Update at the end of every work session.
-> Last updated: **2026-09-22**. Phases 1, 2 and 3 are complete.
+> Last updated: **2026-09-23**. Phases 1 to 5 are complete.
 
 ## Status at a glance
 
@@ -10,9 +10,9 @@
 | 1 — Foundation / Crawler | 1 | Crawl page & site, extraction, HTTPS/robots/sitemap, basic UI | ✅ **Done** |
 | 2 — SEO analysis | 2 | 20+ rule-based checks, keywords, scores, prioritized issues | ✅ **Done** |
 | 3 — AEO + GEO | 3 | 10+ AEO checks, 10+ GEO checks, `/api/analysis/full`, 3 scores | ✅ **Done** |
-| 4 — AI agent | 4 | GPT-4o summary, prioritized recs, quick wins vs strategic, fallback | ⏭️ **Next** |
-| 5 — Content generation | 5 | LinkedIn, YouTube, blog, content optimization | ⬜ Not started |
-| 6 — Dashboard | 6 | Score circles, expandable issues, SEO/AEO/GEO/AI tabs, content page, copy/export | ⬜ Not started (base UI exists) |
+| 4 — AI agent | 4 | AI summary, prioritized recs, quick wins vs strategic, fallback | ✅ **Done** |
+| 5 — Content generation | 5 | LinkedIn, YouTube, blog, content optimization | ✅ **Done** (unverified against a live model, see below) |
+| 6 — Dashboard | 6 | Score circles, expandable issues, SEO/AEO/GEO/AI tabs, content page, copy/export | ⏭️ **Next** (base UI exists) |
 | 7–8 — DB + polish | 7–8 | MongoDB persistence, integration tests, bug fixes, production readiness | ⬜ Not started |
 
 Detailed specs for each phase: [ROADMAP.md](ROADMAP.md).
@@ -102,21 +102,92 @@ Demo 3 script: *"We now analyze for AEO and GEO too. Three separate scores."*
 
 ---
 
-## Next task: Phase 4 (AI Agent)
+## Phase 4: Done ✅
 
-Follow [ROADMAP.md § Phase 4](ROADMAP.md#phase-4-ai-agent-week-4). **Needs `OPENAI_API_KEY` in `server/.env`**
-(the fallback path must work without it, so build and test that first). Suggested order:
+Checkpoint (verified on 2026-09-23 against a 6-page nodejs.org crawl, SEO 93 / AEO 25 / GEO 45, overall 54):
 
-1. `services/ai/fallback.js`: deterministic summary + quick wins / strategic split from `job.analysis` (all three pillars), with tests
-2. `npm install -w server openai`; `services/ai/aiClient.js` (60s timeout, 1 retry, JSON output)
-3. Agents in `services/ai/agents/` (summarizer, planner, quick-win classifier) fed a compact digest:
-   `analysisScores()` + top issues per pillar (`toAnalysisDetail`), never raw HTML; `orchestrator.js` merges them
-4. Cache on `job.analysis.ai` (note `toAnalysisSummary`/`PILLARS` only iterate seo/aeo/geo, so `ai` won't leak into lists)
-5. `POST /api/ai/insights/:jobId`, `GET /api/ai/insights/:jobId`; `source: 'ai' | 'fallback'`
-6. UI: "AI Insights" tab on the crawl page next to SEO/AEO/GEO + enable the sidebar item
+- [x] AI generates an executive summary (3–5 sentences, business language, plus a one-line headline)
+- [x] AI provides prioritized recommendations (`title, why, how, impact, effort, pillar, ruleIds`)
+- [x] AI identifies quick wins vs strategic tasks
+- [x] Rule-based + AI analysis combined (agents only ever see rule results, never HTML)
+- [x] Works even if the AI API fails — verified live, not just in tests
+
+Delivered:
+
+- [x] **Provider-agnostic**, one env var (`AI_PROVIDER` = gemini | anthropic | openai). Plain `fetch` adapters in
+  `providers.js`, no vendor SDK added. Each rewrites the JSON Schema into that provider's dialect
+  (Gemini rejects `additionalProperties`; OpenAI strict mode requires it plus all-keys-required).
+- [x] `digest.js`: token-bounded agent input (~3k tokens/call) — scores, top 8 issues per pillar, site facts,
+  5 weakest pages by URL. A test asserts no markup can reach it.
+- [x] `fallback.js`: deterministic summary + recommendations from rule results alone. Effort comes from the rule
+  category, impact from its priority; quick win = low effort and not low impact. Same key set as the AI path.
+- [x] Three agents (`summarizer`, `planner`, `classifier`). Summarizer and planner run in parallel; the classifier
+  depends on the planner. **Degradation is per-agent**: one failing falls back for its section only, `warnings[]`
+  says what degraded, and only an all-agent failure makes the whole response `source: 'fallback'`.
+- [x] Cached on `job.analysis.ai`; `?refresh=true` regenerates. `POST` returns the cache rather than paying twice.
+- [x] API: `GET`/`POST /api/ai/insights/:jobId`.
+- [x] UI: "AI Insights" tab on the crawl page (fetched only when the tab is opened), `/ai` page with a crawl picker,
+  sidebar item promoted out of the roadmap list. Quick wins and strategic tasks render as impact/effort cards;
+  a badge always says whether the report came from a model or the rule engine.
+- [x] 55 unit tests pass (`ai.test.js` adds 11).
+
+**Measured on gemini-3.6-flash:** ~15–28s and ~13k tokens for the three agents. `thinkingLevel: low` was worth it —
+same output quality at 4.4s vs 10.9s and 510 vs 1707 tokens on the summarizer, because the input is already a
+distilled rule digest with little left to reason about.
+
+Demo 4 script: *"The AI agent generates an executive summary and prioritized recommendations, quick wins vs strategic."*
+→ New Crawl → Analysis section → AI Insights tab → Generate insights → quick wins → Regenerate.
 
 ---
+## Phase 5: Done ✅ (code complete, generation quality not yet verified)
 
+Checkpoint:
+
+- [x] LinkedIn post generation (hook, body, CTA, hashtags, 2 alternative hooks to A/B test)
+- [x] YouTube script generation (5 title options, 0–15s hook, timestamped chapters with b-roll, description, tags)
+- [x] Blog article generation (SEO title/slug/description, key takeaways, question-shaped H2s with 40–60 word
+  direct answers, FAQ, FAQPage JSON-LD, internal link suggestions)
+- [x] Existing content optimization (rewrites a crawled page from its own SEO/AEO/GEO issues, with before/after)
+- [x] All content is keyword-optimized — and *checked*: every generation runs back through the Phase 2
+  `analyzePageKeywords`, returning density, placement and a verdict band
+
+> ⚠️ **Not verified against a live model.** The Gemini free tier allows 20 requests/day and it was exhausted
+> during Phase 4 testing. Every deterministic part is tested (74 tests) and the API contract, validation, error
+> mapping and UI were verified live, but **no generator has produced real content yet**. First thing next session:
+> run one of each format and check the output actually reads well and passes our own AEO/GEO rules.
+
+Delivered:
+
+- [x] `services/content/`: `options.js` (validation), `prompts.js` (house rules + brief), `keywordReport.js`,
+  `generators/{linkedin,youtube,blog,optimize}.js`, `index.js` (dispatch + provider-error mapping)
+- [x] **The generators are written to pass our own analyzers.** `prompts.js` asks for exactly what `aeo/rules.js`
+  and `geo/rules.js` grade, and forbids inventing statistics (it asks for `[bracketed placeholders]` instead).
+- [x] **FAQPage JSON-LD is built in code from the FAQ items**, not requested from the model, so it is always
+  valid schema.org, costs no tokens, and cannot drift from the FAQ rendered on the page.
+- [x] **No fallback, deliberately.** A templated article would be worse than none, so an unconfigured provider is a
+  503 and a failing one goes through `describeProviderError()` — which also stops the provider's HTTP status from
+  becoming ours (its 400 means *we* built a bad request: that is a 502 from this API, not a 400).
+- [x] API: `GET /api/content/formats`, `POST /api/content/:format`
+- [x] UI: `/content` Content Studio — format picker, brief form (`optimize` swaps topic for crawl+page pickers),
+  per-format preview, raw Markdown tab, copy + download, and the keyword check. Sidebar gained a "Create" group;
+  the roadmap nav list is now empty because every phase-gated item has shipped.
+- [x] 74 unit tests pass (`content.test.js` adds 18)
+
+Demo 5 script: *"Enter a topic and keywords and get LinkedIn posts, YouTube scripts or full blog articles, already optimized."*
+→ Content Studio → Blog article → topic + keywords → Generate → preview → Markdown tab → copy → keyword check.
+
+---
+## Next task: verify Phase 5 output, then Phase 6 (Dashboard)
+
+**First, and before any new feature:** generate one piece of content in each of the four formats against a working
+model and read the output. Nothing in Phase 5 has produced real content yet. Check that a blog article actually
+passes our own AEO/GEO rules (question headings, 40–60 word direct answers, TL;DR) — if the rules and the prompts
+disagree, one of them is wrong, and that is worth knowing before Phase 6 builds UI on top.
+This needs the Gemini daily quota to have reset, billing enabled, or `AI_PROVIDER=anthropic`.
+
+Then follow [ROADMAP.md § Phase 6](ROADMAP.md#phase-6-dashboard-week-6): score-ring animation, expandable issue
+cards, Recharts score history, `React.lazy` route code-splitting (the bundle is 608 kB in one chunk), dark-mode
+toggle, and Markdown/PDF report + CSV issue export.
 ## Open issues / tech debt
 
 - Jobs are in memory (max 50, finished ones evicted first) and lost on server restart. Fixed in Week 7 (MongoDB).
@@ -131,6 +202,8 @@ Follow [ROADMAP.md § Phase 4](ROADMAP.md#phase-4-ai-agent-week-4). **Needs `OPE
 - Keyword stats include visible UI text (buttons like "Copy to clipboard", nav labels); boilerplate removal could come later.
 - Changing a rule doesn't re-score existing crawls; re-run the crawl (or add a re-analyze endpoint later).
 - Page IDs can have gaps (IDs are consumed by skipped redirect duplicates). Harmless.
+- Gemini free tier returns `503 UNAVAILABLE` ("high demand") on roughly 1 in 3 calls; the AI client needs 2–3 retries
+  with backoff, not 1. `gemini-2.5-*` 404s for new keys ("no longer available to new users").
 - Not yet committed to git.
 
 ## Decisions log
@@ -148,6 +221,9 @@ Follow [ROADMAP.md § Phase 4](ROADMAP.md#phase-4-ai-agent-week-4). **Needs `OPE
 | 2026-09-21 | Keyword rules are `na` without a primary keyword / the element they check; density `na` under 100 words | Avoid double-penalizing (e.g. missing description) and noisy density on tiny pages |
 | 2026-09-21 | Auto primary keyword: title phrase repeated most in the body, then H1 | The title is the page's declared topic; H1-derived guesses produced misleading "not in title" fails |
 | 2026-09-22 | Overall score = plain average of SEO, AEO, GEO | Simple to explain in a demo; no spec for weights |
+| 2026-09-23 | AI layer will be provider-agnostic: `AI_PROVIDER` = gemini, anthropic or openai | Gemini free tier for dev, stronger model for demos; switching is one env line |
+| 2026-09-23 | Gemini `thinkingLevel: low` for the audit agents | Input is already a distilled rule digest: same output, 4.4s vs 10.9s, 510 vs 1707 tokens |
+| 2026-09-23 | Perplexity added as a provider, and selected globally | Sonar is search-grounded, so generated content can carry real cited statistics instead of `[placeholders]` — which is what `geo/rules.js` grades. Costs search fees on the audit agents, which was accepted as a tradeoff for one simple config |
 | 2026-09-22 | Article-only GEO/AEO rules are `na` on non-editorial pages | A home or product page shouldn't fail "no author" / "no publish date" |
 | 2026-09-22 | Blocking AI *training* bots = warn, blocking AI *search* bots = fail | Opting out of training is a legitimate policy; opting out of search hides the site from AI answers |
 | 2026-09-22 | AI-crawler verdicts computed during the crawl and stored on `siteChecks` | The robots parser isn't serializable; re-parsing later would duplicate logic |
@@ -170,3 +246,21 @@ Follow [ROADMAP.md § Phase 4](ROADMAP.md#phase-4-ai-agent-week-4). **Needs `OPE
   (3) duplicate title/description rules are `na` when < 2 pages have the field (was a false "all unique" pass);
   (4) prose "collected by Acme Insurance" no longer counts as an author byline. Added a page warning for
   JavaScript-app shells (suggests JS rendering). 44 tests pass.
+
+- **2026-09-23 (session 4):** Built Phase 4. Chose a provider-agnostic AI layer (`AI_PROVIDER`) over hard-wiring one
+  vendor, with plain `fetch` adapters instead of an SDK dependency. Built the deterministic fallback and its tests
+  first, so the no-key path was proven before any API call. Found and worked around two real Gemini free-tier
+  behaviours: `503 "high demand"` on roughly 1 in 3 calls, and two quotas (5/minute and **20/day**) whose 429 carries an
+  exact `retryDelay` even for the daily one, where waiting cannot possibly help. The client honours short hints, treats a
+  `PerDay` violation as non-retryable, and gives up once `AI_BUDGET_MS` would be exceeded, which cut
+  a rate-limited request from 79s to 37s. Verified end to end on live nodejs.org crawls in both states (AI and
+  fallback) plus desktop/mobile screenshots. 55 tests pass.
+
+- **2026-09-23 (session 4, continued):** Built Phase 5. Reused the Phase 4 `generateJson()` plumbing, so the
+  generators are just prompts plus JSON schemas. Two decisions worth keeping: the prompts ask for exactly what our
+  own AEO/GEO rules grade (so generated content should pass our own audit), and FAQPage JSON-LD is built in code
+  rather than requested from the model. Also corrected a Phase 4 mistake found while testing: the Gemini quota that
+  keeps firing is **20 requests/day**, not 5/minute as first recorded, and it returns a misleading 13s `retryDelay`
+  — the client now reads `quotaId` and refuses to retry a `PerDay` violation, which would only spend more quota.
+  Provider errors are now mapped to our own status and wording instead of leaking Google's prose and URLs to users.
+  74 tests pass; the Content Studio was verified live at desktop and mobile widths, including its error state.

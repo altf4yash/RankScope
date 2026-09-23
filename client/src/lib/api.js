@@ -24,4 +24,9 @@ export const api = {
   exportUrl: (jobId) => `/api/crawl/jobs/${jobId}/export`,
   getAnalysis: (jobId, pillar) => request(`/analysis/${jobId}/${pillar}`),
   getFullAnalysis: (jobId) => request(`/analysis/${jobId}/full`),
+  getAiInsights: (jobId) => request(`/ai/insights/${jobId}`).then((data) => data.insights),
+  generateAiInsights: (jobId, { refresh = false } = {}) =>
+    request(`/ai/insights/${jobId}${refresh ? '?refresh=true' : ''}`, { method: 'POST' }).then((data) => data.insights),
+  contentFormats: () => request('/content/formats'),
+  generateContent: (format, body) => request(`/content/${format}`, { method: 'POST', body: JSON.stringify(body) }),
 };

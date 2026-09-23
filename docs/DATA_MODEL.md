@@ -206,6 +206,71 @@ finally served from. Crawls made before Phase 3 lack `llmsTxt`/`aiCrawlers`; tho
 }
 ```
 
+## AI insights (`job.analysis.ai`, Phase 4)
+
+Written by `POST /api/ai/insights/:jobId`. The same key set is returned whether the answer came from a
+model or the deterministic fallback, so the client renders it identically.
+
+```js
+{
+  source: 'ai' | 'fallback',
+  generatedAt, provider, model,              // provider/model are null on the fallback path
+  durationMs,                                 // AI path only
+  usage: { input, output, thoughts, total } | null,
+  scores: { seo, aeo, geo, overall },
+  headline,                                   // one short sentence; null on the fallback path
+  summary,                                    // 3-5 sentences of plain prose
+  recommendations: [{
+    title, why, how,
+    impact: 'high' | 'medium' | 'low',
+    effort: 'low' | 'medium' | 'high',
+    pillar: 'seo' | 'aeo' | 'geo',
+    ruleIds: [string],                        // AI path: the input rules this covers
+    ruleId, pageCount,                        // fallback path: the single rule it came from
+    rationale,                                // added by the classifier agent
+  }],
+  quickWins: [Recommendation],                // every recommendation appears in exactly one list
+  strategic: [Recommendation],
+  warnings: [string],                         // present only when an agent failed and its part degraded
+  reason,                                     // fallback only: why there is no AI output
+}
+```
+
+The agents never see a page object. They see `buildDigest(job)`: site facts, the three scores, the top 8
+issues per pillar (id, priority, title, message, fix, reach) and the five weakest pages by URL.
+
+## Generated content (`POST /api/content/:format`, Phase 5)
+
+Not persisted: content is returned to the caller and never stored on the job.
+
+```js
+{
+  format: 'linkedin' | 'youtube' | 'blog' | 'optimize',
+  generatedAt, durationMs, provider, model,
+  usage: { input, output, thoughts, total } | null,
+  options: { topic, keywords, audience, tone, length },
+  content: { ... },        // format-specific, see below
+  markdown,                // what the copy and download buttons use
+  keywordReport: {         // from the Phase 2 analyzer, run on the generated copy
+    primary: { term, source, count, density, placement: { title, description, h1, h2, firstWords, url, imageAlt } } | null,
+    topKeywords, topPhrases, wordCount,
+    band: 'low' | 'ok' | 'high' | 'none',   // density under 0.5% / 0.5-2.5% / over 2.5% / no keyword given
+    verdict,               // one sentence of plain advice
+  },
+}
+```
+
+`content` per format:
+
+| Format | Fields |
+|--------|--------|
+| `linkedin` | `hook`, `body`, `callToAction`, `hashtags[]` (no `#`), `hookAlternatives[]` |
+| `youtube` | `titles[]` (5), `hook`, `chapters[{ timestamp, title, script, bRoll }]`, `description`, `tags[]` |
+| `blog` | `title`, `h1`, `slug`, `metaDescription`, `keyTakeaways[]`, `intro`, `sections[{ heading, directAnswer, body, subheadings[] }]`, `faq[{ question, answer }]`, `faqJsonLd`, `conclusion`, `internalLinks[{ anchorText, target }]` |
+| `optimize` | `before: { url, title, metaDescription, h1 }`, `title`, `metaDescription`, `h1`, `intro`, `headingSuggestions[{ current, suggested, why }]`, `faq[]`, `changes[{ what, addresses }]` |
+
+`faqJsonLd` is built in code from `faq`, not returned by the model, so it is always valid schema.org.
+
 ## Socket.io events
 
 Client → server: `crawl:subscribe` (jobId), `crawl:unsubscribe` (jobId). Room = `job:<id>`.

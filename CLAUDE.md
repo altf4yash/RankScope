@@ -26,7 +26,7 @@ It's built in phases, and each phase ends with a demo (see ROADMAP).
 | Monorepo | npm workspaces (`server`, `client`); root has `concurrently` |
 | Backend | Node 24, ESM (`"type": "module"`), **Express 5**, Socket.io 4, Cheerio 1.2, robots-parser, Puppeteer 25, dotenv |
 | Frontend | React 19, **Vite 8**, **Tailwind CSS v4** (via `@tailwindcss/vite`, no tailwind.config), **shadcn/ui** (style `radix-nova`, JSX, not TSX), React Router 7, socket.io-client, lucide-react, sonner |
-| AI (Phase 4+) | OpenAI GPT-4o (`OPENAI_API_KEY`) |
+| AI (Phase 4+) | Provider-agnostic: `AI_PROVIDER` = `gemini` | `anthropic` | `openai` | `perplexity`. Plain `fetch` adapters in `services/ai/providers.js`, **no vendor SDK** |
 | DB (Week 7) | MongoDB. Until then there's an in-memory store behind an async interface |
 
 ## Commands
@@ -123,6 +123,21 @@ client/src/
 - Tailwind v4 has no config file. Theme lives in `@theme inline` + `:root` in `index.css`.
 - If port 5000 is busy from an old run (PowerShell):
   `Stop-Process -Id (Get-NetTCPConnection -LocalPort 5000 -State Listen).OwningProcess -Force`
+- **Gemini free tier: 20 requests/day per model** (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`), plus 5/minute.
+  One AI-insights generation costs 3 requests, so roughly 6 per day. Both quotas return a short `retryDelay` (13s),
+  which is misleading for the daily one — `providers.js` reads `quotaId` and refuses to retry a `PerDay` violation.
+  For real testing, enable billing on the Google Cloud project or set `AI_PROVIDER=anthropic`.
+- Gemini also answers `503 "high demand"` on roughly 1 in 3 calls. Retries are not optional.
+- **`lucide-react` has no brand icons** (no `Linkedin`, no `Youtube`) as of v1.47. The build fails with
+  `[MISSING_EXPORT]`, not a lint warning. Use generic icons.
+- **`npx shadcn@latest add <name> -y` can hang** on an interactive "file already exists, overwrite?" prompt, and it
+  wants to write `.tsx` into this JSX project. If it hangs, write the component by hand from the shadcn source
+  (see `components/ui/textarea.jsx`) and keep the `import { cn } from "cn"` convention.
+- **Background dev servers started from a Bash tool call get reaped** between calls, and `node --watch` restarts on
+  unrelated file activity — both wipe the in-memory job store mid-test. Start long-running servers with the tool's
+  own background mode and without `--watch` when verifying.
+- Source files are **CRLF**. A `
+`-only search string will not match when patching them with a script.
 
 ## Verifying UI changes
 

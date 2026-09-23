@@ -21,11 +21,11 @@ const WORKSPACE_NAV = [
 const ANALYSIS_NAV = [
   { to: '/seo', label: 'SEO Audit', icon: FileSearch },
   { to: '/aeo-geo', label: 'AEO & GEO', icon: Telescope },
+  { to: '/ai', label: 'AI Insights', icon: Bot },
 ];
 
-const ROADMAP_NAV = [
-  { to: '/soon/ai-insights', label: 'AI Insights', icon: Bot, phase: 4 },
-  { to: '/soon/content', label: 'Content Studio', icon: PenLine, phase: 5 },
+const CREATE_NAV = [
+  { to: '/content', label: 'Content Studio', icon: PenLine },
 ];
 
 function NavItem({ to, label, icon: Icon, end, badge, onNavigate }) {
@@ -80,17 +80,14 @@ export function AppSidebar({ onNavigate }) {
           {ANALYSIS_NAV.map((item) => (
             <NavItem key={item.to} {...item} onNavigate={onNavigate} />
           ))}
-          {ROADMAP_NAV.map((item) => (
-            <NavItem
-              key={item.to}
-              {...item}
-              onNavigate={onNavigate}
-              badge={
-                <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  P{item.phase}
-                </span>
-              }
-            />
+        </div>
+
+        <div className="space-y-1">
+          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            Create
+          </p>
+          {CREATE_NAV.map((item) => (
+            <NavItem key={item.to} {...item} onNavigate={onNavigate} />
           ))}
         </div>
       </nav>
@@ -98,10 +95,10 @@ export function AppSidebar({ onNavigate }) {
       <div className="m-3 rounded-xl border bg-gradient-to-br from-primary/10 via-primary/5 to-transparent p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Sparkles className="size-4 text-primary" />
-          Phase 3 · AEO & GEO
+          Phase 5 · Content Studio
         </div>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Every crawl now gets SEO, AEO and GEO scores. AI insights and content generation ship next.
+          Turn any audit into an executive summary, then generate content built to rank and be quoted.
         </p>
       </div>
     </div>
