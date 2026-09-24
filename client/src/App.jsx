@@ -11,6 +11,8 @@ import { DashboardPage } from '@/pages/DashboardPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { NewCrawlPage } from '@/pages/NewCrawlPage';
 import { PageDetailPage } from '@/pages/PageDetailPage';
+import { SiteDetailPage } from '@/pages/SiteDetailPage';
+import { SitesPage } from '@/pages/SitesPage';
 
 function NotFound() {
   return (
@@ -32,6 +34,8 @@ export default function App() {
       <Route element={<AppLayout />}>
         <Route index element={<DashboardPage />} />
         <Route path="crawl/new" element={<NewCrawlPage />} />
+        <Route path="sites" element={<SitesPage />} />
+        <Route path="sites/:siteId" element={<SiteDetailPage />} />
         <Route path="crawls" element={<HistoryPage />} />
         <Route path="crawls/:jobId" element={<CrawlDetailPage />} />
         <Route path="crawls/:jobId/pages/:pageId" element={<PageDetailPage />} />

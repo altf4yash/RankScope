@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Check, Copy, ExternalLink, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { PageTitle } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PagePillarTab } from '@/components/analysis/PagePillarTab';
 import { ScoreBadge } from '@/components/analysis/ScoreRing';
-import { EmptyState, HttpStatusBadge, KeyValue, PageHeader, StatCard } from '@/components/shared';
+import { EmptyState, HttpStatusBadge, KeyValue, StatCard, StatRow } from '@/components/shared';
 import { api } from '@/lib/api';
 import { formatBytes, formatMs, formatNumber, pathOf } from '@/lib/format';
 import { PILLARS } from '@/lib/pillars';
@@ -193,12 +194,12 @@ function ContentTab({ page }) {
   const { content } = page;
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <StatRow>
         <StatCard label="Word count" value={formatNumber(content.wordCount)} hint={page.rawWordCount != null ? `${formatNumber(page.rawWordCount)} before JS rendering` : undefined} />
         <StatCard label="Reading time" value={`${content.readingTimeMinutes} min`} />
         <StatCard label="Paragraphs" value={formatNumber(content.paragraphCount)} hint={`~${content.avgParagraphWords} words each`} />
         <StatCard label="Text / HTML ratio" value={`${content.textToHtmlRatio}%`} hint={`${formatBytes(page.sizeBytes)} HTML`} />
-      </div>
+      </StatRow>
       <Card>
         <CardHeader>
           <CardTitle>Extracted text</CardTitle>
@@ -428,7 +429,7 @@ export function PageDetailPage() {
 
   return (
     <>
-      <PageHeader
+      <PageTitle
         eyebrow={backLink}
         title={page.meta?.title || pathOf(page.url)}
         description={

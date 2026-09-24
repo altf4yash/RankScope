@@ -247,31 +247,176 @@ freshness is `na` without a date (publish-date already reports it); AI crawlers 
 
 ---
 
-## Phase 6: Dashboard (Week 6)
+## Direction change (2026-09-24)
 
-**Checkpoint**
-- [ ] Professional dashboard with sidebar navigation (base exists)
-- [ ] Score circles with animations (SVG ring, animate stroke-dashoffset, color by grade)
-- [ ] Expandable issue cards with fix instructions (shadcn Collapsible/Accordion)
-- [ ] Tabbed view for SEO/AEO/GEO/AI
-- [ ] Content generation page
-- [ ] Copy/export functionality (JSON exists; add a Markdown/PDF report and CSV of issues)
+Phases 1–5 built a **tool that audits any site**. From here the product becomes an **agent that operates
+our own sites**: tommyandfurry.com (insurance, B2C), regtechapi.in (RegTech API, B2B developer) and
+docboyz.in (financial document verification, B2B fintech).
 
-Also: Recharts (`npm i -w client recharts`) for score history and issue distribution charts, `React.lazy`
-route code-splitting, dark mode toggle (tokens already defined under `.dark`), empty/loading states.
+The goal is an agent that finds ranking opportunities, writes and publishes content against them, tracks
+whether AI answer engines cite us, and runs on a daily/weekly/monthly cadence without being asked.
 
-**Demo 6:** *"Here's the full dashboard. Everything in one place."*
+### The constraint that shapes everything
+
+Most of what the agent needs **cannot be derived from crawling**. The phases below are ordered by
+value-per-effort of unlocking each data source:
+
+| Data | Source | Cost |
+|------|--------|------|
+| Our ranking queries, impressions, position, CTR | **Google Search Console API** (we own the sites) | Free |
+| Are we cited by AI engines for a query? | **Perplexity API** — `search_results` names its sources | ~$0.006/query |
+| Competitor content, structure, gaps | **Our own crawler** (already built) | Free |
+| Competitor ranking keywords, precise | DataForSEO / Ahrefs / Semrush | $50–200/mo |
+| Publishing | Per-site repo or API | Build cost |
+
+### Portfolio facts (checked 2026-09-24)
+
+| Site | robots.txt | sitemap.xml | Platform |
+|------|-----------|-------------|----------|
+| tommyandfurry.com | ❌ 404 | ❌ missing | Not WordPress |
+| regtechapi.in | ✅ 200 | ❌ 404 | Not WordPress |
+| docboyz.in | ❌ 404 | ❌ 404 | React SPA |
+
+**None of the three has a sitemap, and two have no robots.txt.** No agent sophistication compensates for a
+site search engines cannot crawl properly — fix this before Phase 7 data collection starts, or the baseline
+measures a handicapped site.
+
+**They are three different businesses**, not one niche. Keyword strategy, competitors and content types
+differ completely between a B2C insurance site and a B2B developer API. Every site therefore carries its own
+profile (industry, audience, categories, competitors) that the agent reads — one generic prompt will not
+serve all three.
 
 ---
 
-## Weeks 7–8: Database + Polish
+## Phase 6: Multi-site foundation (persistence)
 
-- `npm i -w server mongoose`, `MONGODB_URI`
-- `store/mongoJobStore.js` implementing the same interface as `InMemoryJobStore`
-  (`create/get/list/update/remove`). Pick the store via env and fall back to memory if Mongo is unreachable
-- Store pages in a separate collection (`pages`, indexed by `jobId`) because jobs can exceed 16 MB with pages embedded
-- Collections: `jobs`, `pages`, `analyses`, `contents`
-- Google PageSpeed Insights (`PAGESPEED_API_KEY`) for Core Web Vitals on the start page
-- Integration tests (supertest against the app with a local fixture site and `ALLOW_PRIVATE_URLS=true`)
-- Rate limiting (express-rate-limit), request logging, Dockerfile + docker-compose (api, client, mongo)
-- Optional auth/workspaces if needed for production
+Everything downstream needs history and scheduling, and neither works on an in-memory store. This supersedes
+the old "Weeks 7–8 MongoDB" plan — **MySQL**, because `DATABASE_URL` already points at a local MySQL and the
+access pattern is key-value with JSON blobs, not document queries.
+
+**Checkpoint**
+- [ ] `store/mysqlJobStore.js` implements the same `create/get/list/update/remove` interface as `InMemoryJobStore`
+- [ ] Store chosen by env, falling back to memory when the DB is unreachable
+- [ ] `sites` table: domain, name, industry, audience, categories (e.g. Motor/Life/Health/Pet), competitors, publish config
+- [ ] Crawls belong to a site; score history per site over time
+- [ ] Pages in their own table keyed by job (a 200-page crawl is megabytes; the jobs list must not drag it)
+- [ ] Promoted scalar columns (`seo_score`, `aeo_score`, `geo_score`, `overall_score`) so lists and charts never parse JSON
+
+**Demo:** *"Three sites, each with score history since we started tracking."*
+
+---
+
+## Phase 7: Google Search Console (real ranking data)
+
+The single biggest unlock, and free. Turns "we should target pet insurance" into "we rank #14 for
+*pet insurance india* with 2,400 impressions at 0.8% CTR."
+
+**Checkpoint**
+- [ ] OAuth against the Search Console API, refresh tokens stored per site
+- [ ] Daily pull: query, page, impressions, clicks, position, CTR
+- [ ] Join GSC queries to crawled pages, so a page shows what it actually ranks for
+- [ ] "Striking distance" report: positions 8–20 with real impressions — the cheapest wins on the site
+- [ ] Position and CTR trend per query
+
+> Verify all three domains in Search Console **now**, before building this. GSC collects from the day of
+> verification and cannot backfill, so every week of delay is a week of history permanently lost.
+
+**Demo:** *"These 12 keywords sit on page 2 with real traffic behind them. Push them and here is the expected gain."*
+
+---
+
+## Phase 8: AI visibility tracker (the AEO/GEO answer)
+
+Answers "which queries are we cited for by answer engines, and who beats us". Perplexity returns
+`search_results` — the sources behind its answer — so asking it a question and checking whether our domain
+appears is a direct, repeatable AEO/GEO rank measurement. The adapter already captures `sources`.
+
+**Checkpoint**
+- [ ] Query sets per site and category, seeded from GSC queries and from the agent
+- [ ] Scheduled sweep: run each query, record whether we are cited, at what position, and which domains are
+- [ ] Share-of-voice per category: how often we appear vs each competitor
+- [ ] Trend over time, and alerting when we drop out of a query we used to hold
+- [ ] Later: the same sweep against other answer engines for cross-engine comparison
+
+**Cost:** ~$0.006 per query. A 50-query weekly sweep per site is about $0.30.
+
+**Demo:** *"We are cited for 8 of 50 pet-insurance questions. Competitor X holds 31. Here are the 12 worth attacking."*
+
+---
+
+## Phase 9: Competitor and keyword-gap intelligence
+
+Competitors come free from Phases 7–8 — whoever outranks us in GSC and whoever gets cited instead of us.
+Then the existing crawler does the rest at no cost.
+
+**Checkpoint**
+- [ ] Discover and rank the top 10–20 competitors per site/category
+- [ ] Crawl them with the existing crawler; store their structure, topics and schema coverage
+- [ ] Content gap: topics and page types they cover and we do not
+- [ ] Page gap: "no FAQ page, no About, no comparison pages" — with what each should contain
+- [ ] Keyword gap: queries where they are cited or ranking and we are absent
+- [ ] Prioritise gaps by impressions (GSC) and citation share (Phase 8), not by gut feel
+
+**Demo:** *"Competitors all have a pet-insurance claims FAQ. We do not, and it is cited in 14 of our tracked queries."*
+
+---
+
+## Phase 10: Autonomous content pipeline
+
+The Phase 5 generators already work; what changes is that **the agent chooses the topic itself** from the
+Phase 9 gaps instead of asking for one. Manual fields stay for when a human wants to drive.
+
+**Checkpoint**
+- [ ] One-click generate: no topic or keyword input — the agent picks the highest-value gap and explains why
+- [ ] Briefs carry real data: target query, current position, competitor coverage, the citations to beat
+- [ ] Page-gap content: "you need an FAQ page" plus a button that produces the actual page content
+- [ ] Technical fixes emitted as applicable code, not prose (meta tags, JSON-LD blocks, heading restructures)
+- [ ] **Draft → review queue → publish.** Nothing reaches a live site unreviewed (see the guardrail below)
+- [ ] Every draft scored by our own SEO/AEO/GEO rules before it reaches the queue
+
+> **Guardrail: insurance is YMYL content.** Google holds money/health/insurance pages to a higher accuracy bar,
+> and a wrong statement about what a policy covers carries real liability. The pipeline is built
+> draft-then-approve; relaxing the gate later is a config change, and it is not reversible after publication.
+
+**Demo:** *"One button. The agent picked the topic, wrote the article against a real ranking gap, and it is waiting for approval."*
+
+---
+
+## Phase 11: Publishing and scheduled autonomy
+
+None of the three sites is WordPress, so there is no ready-made CMS API. Publishing is per-site integration —
+likely a Git commit for the React sites, or a small endpoint each site exposes.
+
+**Checkpoint**
+- [ ] Per-site publish adapter behind one interface, so each site plugs in without touching the pipeline
+- [ ] Scheduled playbooks: daily (GSC pull, rank alerts), weekly (AI visibility sweep, competitor recrawl,
+      content drafts), monthly (full audit, strategy review)
+- [ ] Alerts on ranking drops, lost citations and new competitors
+- [ ] Every autonomous action logged with its reasoning, and reversible
+- [ ] LinkedIn posts and YouTube scripts generated from the same calendar, on the same cadence
+
+**Demo:** *"It ran all week on its own. Here is what it published, what moved, and what it wants approved next."*
+
+---
+
+## Open questions blocking specific phases
+
+1. **What are the three sites built on?** docboyz.in is React; the other two are unidentified and not WordPress.
+   Blocks Phase 11 only.
+2. **Is Search Console verified for all three domains?** Blocks Phase 7, and every week of delay loses history.
+3. **Budget for competitor keyword data?** The free path approximates via Perplexity plus crawling; DataForSEO
+   (~$50/mo) is materially more precise. Changes how good Phase 9 can be, not whether it ships.
+
+---
+
+## Folded in from the old plan
+
+The original Phase 6 (dashboard polish) and Weeks 7–8 (MongoDB, Docker, rate limiting) are not dropped, but
+they are no longer standalone phases:
+
+- **Persistence** moved into Phase 6 above, as MySQL rather than MongoDB.
+- **Charts and score history** land with Phase 6/7, when there is finally history worth charting.
+- **Recharts, `React.lazy` code-splitting (the bundle is 608 kB in one chunk), dark mode, Markdown/PDF export,
+  CSV issue export** stay as UI work, done alongside whichever phase needs them.
+- **PageSpeed Insights, rate limiting, Docker, integration tests** move to a hardening pass before the agent
+  is allowed to publish unattended.

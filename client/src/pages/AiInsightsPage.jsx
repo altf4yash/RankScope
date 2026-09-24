@@ -1,10 +1,11 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Bot, Plus } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { PageTitle } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AiInsights, AiInsightsSkeleton } from '@/components/analysis/AiInsights';
-import { EmptyState, PageHeader } from '@/components/shared';
+import { EmptyState } from '@/components/shared';
 import { useAiInsights } from '@/hooks/useAiInsights';
 import { useJobs } from '@/hooks/useJobs';
 import { hostnameOf, timeAgo } from '@/lib/format';
@@ -20,7 +21,7 @@ export function AiInsightsPage() {
   const ai = useAiInsights(jobId);
 
   const header = (
-    <PageHeader
+    <PageTitle
       title="AI Insights"
       description="An AI agent reads the SEO, AEO and GEO findings and turns them into an executive summary, quick wins and strategic tasks."
       actions={

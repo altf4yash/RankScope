@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, PenLine } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { PageTitle } from '@/components/shell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ContentForm } from '@/components/content/ContentForm';
 import { ContentOutput } from '@/components/content/ContentOutput';
-import { EmptyState, PageHeader } from '@/components/shared';
+import { EmptyState } from '@/components/shared';
 import { useJobs } from '@/hooks/useJobs';
 import { api } from '@/lib/api';
 
@@ -73,7 +74,7 @@ export function ContentStudioPage() {
 
   return (
     <>
-      <PageHeader
+      <PageTitle
         title="Content Studio"
         description="Generate LinkedIn posts, YouTube scripts and blog articles built to rank and to be quoted by answer engines — or rewrite a page you already crawled."
       />

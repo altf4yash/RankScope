@@ -265,3 +265,36 @@ test('a grounded provider\'s inline [1] markers get a reference list to point at
   // An ungrounded provider returns no sources, so the section must not appear at all
   assert.ok(!blogToMarkdown(BLOG).includes('## Sources'));
 });
+
+test('optimize leads with a keyword mismatch instead of bending the page', () => {
+  // Forcing "pet insurance" onto a general insurance homepage makes the page worse for every visitor
+  // and dilutes its topic, so the warning has to come before the rewrite it qualifies.
+  const markdown = optimizeToMarkdown({
+    before: { url: 'https://example.com/', title: 'All insurance', metaDescription: null, h1: 'Insurance' },
+    keywordFit: {
+      matches: false,
+      reason: 'This is a general insurance homepage covering car, bike, health and life.',
+      recommendation: 'Target "pet insurance india" on a dedicated pet insurance page.',
+    },
+    title: 'Compare Insurance Online',
+    metaDescription: 'Compare plans.',
+    h1: 'Compare insurance',
+    intro: 'Rewritten.',
+    headingSuggestions: [],
+    faq: [],
+    changes: [],
+  });
+
+  assert.match(markdown, /\*\*Keyword mismatch\.\*\*/);
+  assert.match(markdown, /dedicated pet insurance page/);
+  // It must appear before the metadata table, or it reads as a footnote to advice already given
+  assert.ok(markdown.indexOf('Keyword mismatch') < markdown.indexOf('## Metadata'));
+
+  // A matching keyword produces no warning at all
+  const ok = optimizeToMarkdown({
+    before: { url: 'https://example.com/', title: 'x', metaDescription: null, h1: 'x' },
+    keywordFit: { matches: true, reason: 'The page is about pet insurance.', recommendation: '' },
+    title: 'x', metaDescription: 'x', h1: 'x', intro: 'x', headingSuggestions: [], faq: [], changes: [],
+  });
+  assert.ok(!ok.includes('Keyword mismatch'));
+});

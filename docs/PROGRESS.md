@@ -1,7 +1,11 @@
 # Progress Tracker
 
 > Single source of truth for "where are we?". Update at the end of every work session.
-> Last updated: **2026-09-23**. Phases 1 to 5 are complete.
+>
+> **The product changed direction on 2026-09-24**: from a tool that audits any site, to an agent that
+> operates our own three sites (tommyandfurry.com, regtechapi.in, docboyz.in). Phases 6–11 in
+> [ROADMAP.md](ROADMAP.md) were rewritten around that. Phases 1–5 are unaffected and still stand.
+> Last updated: **2026-09-24**. Phases 1 to 5 are complete.
 
 ## Status at a glance
 
@@ -11,9 +15,13 @@
 | 2 — SEO analysis | 2 | 20+ rule-based checks, keywords, scores, prioritized issues | ✅ **Done** |
 | 3 — AEO + GEO | 3 | 10+ AEO checks, 10+ GEO checks, `/api/analysis/full`, 3 scores | ✅ **Done** |
 | 4 — AI agent | 4 | AI summary, prioritized recs, quick wins vs strategic, fallback | ✅ **Done** |
-| 5 — Content generation | 5 | LinkedIn, YouTube, blog, content optimization | ✅ **Done** (unverified against a live model, see below) |
-| 6 — Dashboard | 6 | Score circles, expandable issues, SEO/AEO/GEO/AI tabs, content page, copy/export | ⏭️ **Next** (base UI exists) |
-| 7–8 — DB + polish | 7–8 | MongoDB persistence, integration tests, bug fixes, production readiness | ⬜ Not started |
+| 5 — Content generation | 5 | LinkedIn, YouTube, blog, content optimization | ✅ **Done** (all 4 formats verified live) |
+| 6 — Multi-site foundation | — | MySQL persistence, `sites` entity, score history per site | ✅ **Done** |
+| 7 — Google Search Console | — | Real ranking queries, impressions, position, striking-distance report | ⏭️ **Next** |
+| 8 — AI visibility tracker | — | Which queries cite us vs competitors, share of voice, trends | ⬜ Not started |
+| 9 — Competitor & gap intelligence | — | Discover + crawl competitors, content/page/keyword gaps | ⬜ Not started |
+| 10 — Autonomous content pipeline | — | Agent picks its own topic, draft → review → publish | ⬜ Not started |
+| 11 — Publishing & scheduling | — | Per-site publish adapters, daily/weekly/monthly playbooks | ⬜ Not started |
 
 Detailed specs for each phase: [ROADMAP.md](ROADMAP.md).
 
@@ -139,7 +147,7 @@ Demo 4 script: *"The AI agent generates an executive summary and prioritized rec
 → New Crawl → Analysis section → AI Insights tab → Generate insights → quick wins → Regenerate.
 
 ---
-## Phase 5: Done ✅ (code complete, generation quality not yet verified)
+## Phase 5: Done ✅
 
 Checkpoint:
 
@@ -151,10 +159,23 @@ Checkpoint:
 - [x] All content is keyword-optimized — and *checked*: every generation runs back through the Phase 2
   `analyzePageKeywords`, returning density, placement and a verdict band
 
-> ⚠️ **Not verified against a live model.** The Gemini free tier allows 20 requests/day and it was exhausted
-> during Phase 4 testing. Every deterministic part is tested (74 tests) and the API contract, validation, error
-> mapping and UI were verified live, but **no generator has produced real content yet**. First thing next session:
-> run one of each format and check the output actually reads well and passes our own AEO/GEO rules.
+**Verified live on 2026-09-24** (perplexity/sonar-pro), all four formats, with measured cost:
+
+| Format | Time | Cost | Structural checks |
+|--------|------|------|-------------------|
+| LinkedIn | 9.5s | $0.0124 | hook carries no hashtag, 4 hashtags (3–5), keyword density in band |
+| YouTube | 14.4s | $0.0231 | 5 titles all ≤60 chars, first chapter at 0:00, 10 tags (8–12) |
+| Blog | 23.9s | $0.0399 | 17 cited sources, keyword band ok, FAQPage JSON-LD valid |
+| Optimize | 29.5s | $0.0354 | kept only figures present on the page, 12 changes each mapped to a ruleId |
+
+The grounded provider earns its premium here: the LinkedIn post cited Bajaj General and HDFC ERGO by name
+on what they actually exclude, and `optimize` explicitly stated it added no unsupported market figure.
+
+**One flaw found and fixed while verifying.** Given a general-insurance homepage and the keyword
+"pet insurance india", `optimize` rewrote the title to "Pet Insurance India Plans" — bending a
+whole-portfolio page towards a keyword that does not belong on it. A consultant would push back. The
+generator now returns `keywordFit`, refuses to bend the page, and the markdown leads with the mismatch
+warning before any rewrite.
 
 Delivered:
 
@@ -177,17 +198,62 @@ Demo 5 script: *"Enter a topic and keywords and get LinkedIn posts, YouTube scri
 → Content Studio → Blog article → topic + keywords → Generate → preview → Markdown tab → copy → keyword check.
 
 ---
-## Next task: verify Phase 5 output, then Phase 6 (Dashboard)
+## Phase 6: Done ✅
 
-**First, and before any new feature:** generate one piece of content in each of the four formats against a working
-model and read the output. Nothing in Phase 5 has produced real content yet. Check that a blog article actually
-passes our own AEO/GEO rules (question headings, 40–60 word direct answers, TL;DR) — if the rules and the prompts
-disagree, one of them is wrong, and that is worth knowing before Phase 6 builds UI on top.
-This needs the Gemini daily quota to have reset, billing enabled, or `AI_PROVIDER=anthropic`.
+Checkpoint (verified against live MySQL 8.0.46 on 2026-09-24, surviving a full server restart):
 
-Then follow [ROADMAP.md § Phase 6](ROADMAP.md#phase-6-dashboard-week-6): score-ring animation, expandable issue
-cards, Recharts score history, `React.lazy` route code-splitting (the bundle is 608 kB in one chunk), dark-mode
-toggle, and Markdown/PDF report + CSV issue export.
+- [x] `store/mysqlJobStore.js` exposes the same `create/get/list/update/remove` interface as `InMemoryJobStore`
+- [x] Store chosen at boot by `DATABASE_URL`, falling back to memory when MySQL is unreachable
+- [x] `sites` table with domain, name, industry, audience, categories, competitors, publish config
+- [x] Crawls belong to a site (`siteId`); score history per site
+- [x] Pages in `crawl_pages`, keyed by job
+- [x] Promoted score columns so lists and charts never parse JSON
+- [x] `/api/sites` CRUD + `/history`; Sites list, site detail with trend chart, add/edit form, crawl-form site picker
+- [x] 84 tests pass; 20 screenshots at 1440×900 and 390×844 with no page errors and no horizontal overflow
+
+**Two bugs found by screenshotting rather than by tests**, both introduced by the MySQL store:
+
+1. `pagesCrawled` always 0 — `toJobSummary` computed it as `job.pages.length`, but `list()` deliberately
+   returns no page objects. It now reads the `pages_crawled` column and falls back to `pages.length`.
+2. `ER_OUT_OF_SORTMEMORY` on the jobs list. The scores were promoted to columns precisely so lists would
+   not read JSON, and then `list()` was written as `SELECT *`, pulling the multi-megabyte `analysis` blob
+   into the sort buffer. It only surfaced once a 100-page crawl existed — small test data would have
+   shipped it. `list()` now selects named columns and rebuilds the scores from them.
+
+**UI rebuilt around data density** after feedback that it looked generated. What actually caused that, and
+what replaced it: an empty topbar with a floating CTA → breadcrumbs with clickable parents; everything a
+padded `Card` → dense tables in bordered panels (36px rows, 13px text, tabular numerals); colour everywhere
+→ colour only for scores, states and deltas; a centred `max-w-7xl` column → `max-w-[1600px]`; oversized stat
+cards with tinted icon tiles → bordered metric strips. Mobile gets stacked card lists, because a ten-column
+table at 390px hides the scores behind a horizontal scroll.
+
+`recharts` was installed and then dropped: ~400 kB for four polylines on a bundle already flagged at 633 kB.
+`ScoreTrend` is plain SVG with hover, crosshair and tooltip, and its Y axis is pinned to 0–100 so a flat
+quarter looks flat instead of being auto-scaled into a fake climb.
+
+**Demo 6:** *"Three sites, each with its own scores, history and agent context — and the dashboard says which one needs attention."*
+
+---
+## Next task: Phase 7 (Google Search Console)
+
+**Two things outside the codebase come first, and one of them is losing value every day:**
+
+1. **Verify all three domains in Google Search Console.** It records from the day of verification and cannot
+   backfill, so every week of delay is a week of ranking history gone permanently. Phase 7 is the single
+   biggest data unlock in the plan and it is free.
+2. **Give all three sites a sitemap.xml, and robots.txt where missing.** A 100-page crawl of
+   turtlemintinsurance.com next to a 1-page crawl of tommyandfurry.com shows the cost: a competitor exposes
+   100 crawlable pages, we expose one. Google sees what our crawler sees. Starting GSC collection before
+   this is fixed means the baseline measures a handicapped site.
+
+Then [ROADMAP.md § Phase 7](ROADMAP.md#phase-7-google-search-console-real-ranking-data): OAuth, daily pull of
+query/page/impressions/clicks/position, joined to crawled pages, plus the striking-distance report.
+
+**Still open, not blocking:** `AI_PROVIDER=perplexity` globally. Measured cost says Claude Sonnet 5 is roughly
+half the price for the audit agents and the LinkedIn/YouTube generators (no per-request search fee), while
+Perplexity earns its premium on blog and optimize where live citations are real. The per-purpose override
+(~15 lines in `aiClient.js`) was proposed and not built.
+
 ## Open issues / tech debt
 
 - Jobs are in memory (max 50, finished ones evicted first) and lost on server restart. Fixed in Week 7 (MongoDB).
@@ -204,6 +270,11 @@ toggle, and Markdown/PDF report + CSV issue export.
 - Page IDs can have gaps (IDs are consumed by skipped redirect duplicates). Harmless.
 - Gemini free tier returns `503 UNAVAILABLE` ("high demand") on roughly 1 in 3 calls; the AI client needs 2–3 retries
   with backoff, not 1. `gemini-2.5-*` 404s for new keys ("no longer available to new users").
+- **Portfolio health (checked 2026-09-24): none of the three sites has a sitemap.xml**, and
+  tommyandfurry.com and docboyz.in have no robots.txt. docboyz.in is a React SPA; none is WordPress, so
+  publishing (Phase 11) has no ready-made CMS API and will be per-site integration.
+- Quick wins in the AI Insights UI can carry a "medium effort" badge while the section promises low-effort
+  work — the classifier agent overrides the impact/effort grid without revising the labels it shows.
 - Not yet committed to git.
 
 ## Decisions log
@@ -224,6 +295,10 @@ toggle, and Markdown/PDF report + CSV issue export.
 | 2026-09-23 | AI layer will be provider-agnostic: `AI_PROVIDER` = gemini, anthropic or openai | Gemini free tier for dev, stronger model for demos; switching is one env line |
 | 2026-09-23 | Gemini `thinkingLevel: low` for the audit agents | Input is already a distilled rule digest: same output, 4.4s vs 10.9s, 510 vs 1707 tokens |
 | 2026-09-23 | Perplexity added as a provider, and selected globally | Sonar is search-grounded, so generated content can carry real cited statistics instead of `[placeholders]` — which is what `geo/rules.js` grades. Costs search fees on the audit agents, which was accepted as a tradeoff for one simple config |
+| 2026-09-24 | Product pivots from general audit tool to an agent operating our own 3 sites | The sites are the customer; ranking them is the goal, not selling an auditor |
+| 2026-09-24 | Persistence is MySQL, not MongoDB | `DATABASE_URL` already points at MySQL; access is key-value with JSON blobs, not document queries, and Phase 6/7 want indexed score history |
+| 2026-09-24 | Phases reordered around data unlocks, not features | Crawling cannot produce ranking or citation data; GSC (free) and Perplexity citations are the two unlocks that make an agent possible |
+| 2026-09-24 | Content publishes through draft → review → publish, not straight to live | Insurance is YMYL: Google holds it to a higher accuracy bar and wrong coverage claims carry liability. Relaxing the gate later is a config change; publishing wrong content is not reversible |
 | 2026-09-22 | Article-only GEO/AEO rules are `na` on non-editorial pages | A home or product page shouldn't fail "no author" / "no publish date" |
 | 2026-09-22 | Blocking AI *training* bots = warn, blocking AI *search* bots = fail | Opting out of training is a legitimate policy; opting out of search hides the site from AI answers |
 | 2026-09-22 | AI-crawler verdicts computed during the crawl and stored on `siteChecks` | The robots parser isn't serializable; re-parsing later would duplicate logic |
@@ -264,3 +339,20 @@ toggle, and Markdown/PDF report + CSV issue export.
   — the client now reads `quotaId` and refuses to retry a `PerDay` violation, which would only spend more quota.
   Provider errors are now mapped to our own status and wording instead of leaking Google's prose and URLs to users.
   74 tests pass; the Content Studio was verified live at desktop and mobile widths, including its error state.
+
+- **2026-09-24 (session 5):** Direction change. The product becomes an agent that operates tommyandfurry.com,
+  regtechapi.in and docboyz.in rather than a general-purpose auditor, so ROADMAP phases 6–11 were rewritten
+  around unlocking data the crawler cannot produce: Google Search Console (free, our own ranking queries),
+  Perplexity citations as a real AEO/GEO visibility measure, and the existing crawler pointed at competitors.
+  Checked all three sites: none has a sitemap, two have no robots.txt, none is WordPress (docboyz.in is a React
+  SPA), and they are three different businesses needing per-site profiles rather than one generic prompt.
+  Also shipped this session: Perplexity's exact per-request `cost` is now captured instead of discarded and
+  renders in both AI Insights and Content Studio, so provider cost is measured rather than estimated. 75 tests pass.
+
+- **2026-09-24 (session 5, continued):** Closed Phases 5 and 6. Ran the three unverified content generators
+  against the live model and measured each one's cost; all four formats now verified. Found and fixed a real
+  judgement gap in `optimize`: it bent a general-insurance homepage towards a keyword that did not belong on
+  it rather than pushing back, so it now returns `keywordFit` and leads with the mismatch. Completed the UI
+  density pass across every screen and migrated all pages off `PageHeader`. Fixed two MySQL-store regressions
+  the screenshots caught (`pagesCrawled` always 0, and `SELECT *` blowing the sort buffer on the jobs list).
+  84 tests pass.

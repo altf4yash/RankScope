@@ -61,6 +61,8 @@ export async function generateContent(options, context = {}) {
     provider: meta.provider,
     model: meta.model,
     usage: meta.usage ?? null,
+    // Perplexity reports exact dollars per request; other providers don't, so this stays null
+    costUsd: meta.usage?.cost?.total_cost ?? null,
     // Present only for a search-grounded provider: the pages the figures in the copy came from
     sources: meta.sources ?? null,
     options: { topic: options.topic, keywords: options.keywords, audience: options.audience, tone: options.tone, length: options.length },

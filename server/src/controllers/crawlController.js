@@ -2,7 +2,7 @@ import { pageAnalyses } from '../services/analysis/runAnalysis.js';
 import { crawlPage } from '../services/crawler/crawler.js';
 import { runSiteChecks } from '../services/crawler/siteChecks.js';
 import { startCrawlJob, toJobDetail, toJobSummary } from '../services/crawlJobService.js';
-import { jobStore } from '../store/jobStore.js';
+import { jobStore } from '../store/index.js';
 import { HttpError } from '../utils/errors.js';
 import { parseCrawlOptions } from './crawlOptions.js';
 

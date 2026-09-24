@@ -1,5 +1,5 @@
 import { generateInsights } from '../services/ai/orchestrator.js';
-import { jobStore } from '../store/jobStore.js';
+import { jobStore } from '../store/index.js';
 import { HttpError } from '../utils/errors.js';
 import { findJob } from './crawlController.js';
 

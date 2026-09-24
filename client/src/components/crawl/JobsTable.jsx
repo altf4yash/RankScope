@@ -1,100 +1,129 @@
-import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, FileText, Network, Trash2, XCircle } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ScoreTrio } from '@/components/analysis/ScoreOverview';
-import { JobStatusBadge } from '@/components/shared';
+import { DataTable, LinkRow, RowLink, ScoreCell, StateDot, Td, Th } from '@/components/shell';
 import { duration, formatNumber, hostnameOf, timeAgo } from '@/lib/format';
 
-function CheckDot({ ok, label }) {
-  if (ok == null) return <span className="text-muted-foreground/50">—</span>;
+/**
+ * Crawl list, in the dense idiom: one row per crawl, numbers right-aligned and tabular so a column
+ * of scores scans vertically. The previous version wrapped each score in a badge and each mode in an
+ * icon tile, which is a lot of chrome around six characters of data.
+ */
+
+const STATUS_TONE = {
+  completed: 'success',
+  running: 'info',
+  queued: 'neutral',
+  cancelled: 'warning',
+  failed: 'danger',
+};
+
+/** Site checks as three letters, coloured. Missing is the finding, so it has to read at a glance. */
+function Checks({ siteChecks }) {
+  if (!siteChecks) return <span className="text-muted-foreground/50">—</span>;
+  const items = [
+    ['S', 'HTTPS', siteChecks.https],
+    ['R', 'robots.txt', siteChecks.robots],
+    ['M', 'sitemap.xml', siteChecks.sitemap],
+  ];
   return (
-    <span className="inline-flex items-center gap-1" title={`${label}: ${ok ? 'OK' : 'Missing'}`}>
-      {ok ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <XCircle className="size-3.5 text-red-500" />}
-      <span className="text-xs text-muted-foreground">{label}</span>
+    <span className="flex items-center gap-1">
+      {items.map(([letter, label, ok]) => (
+        <span
+          key={label}
+          title={`${label}: ${ok == null ? 'not checked' : ok ? 'present' : 'missing'}`}
+          className={
+            ok == null
+              ? 'flex size-4 items-center justify-center rounded text-[10px] font-medium text-muted-foreground/50'
+              : ok
+                ? 'flex size-4 items-center justify-center rounded bg-emerald-500/10 text-[10px] font-medium text-emerald-600 dark:text-emerald-400'
+                : 'flex size-4 items-center justify-center rounded bg-red-500/10 text-[10px] font-medium text-red-600 dark:text-red-400'
+          }
+        >
+          {letter}
+        </span>
+      ))}
     </span>
   );
 }
 
 export function JobsTable({ jobs, compact = false, onDelete }) {
-  const navigate = useNavigate();
-
   return (
-    <div className="overflow-hidden rounded-xl border">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-muted/40 hover:bg-muted/40">
-            <TableHead className="pl-4">Website</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead className="text-right">Pages</TableHead>
-            <TableHead className="text-right">Scores</TableHead>
-            {!compact && <TableHead>Site checks</TableHead>}
-            {!compact && <TableHead className="text-right">Duration</TableHead>}
-            <TableHead className="text-right">Started</TableHead>
-            {onDelete && <TableHead className="w-10" />}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {jobs.map((job) => {
-            const ModeIcon = job.options.mode === 'site' ? Network : FileText;
-            return (
-              <TableRow key={job.id} className="cursor-pointer" onClick={() => navigate(`/crawls/${job.id}`)}>
-                <TableCell className="max-w-[280px] pl-4">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-                      <ModeIcon className="size-4 text-muted-foreground" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">{hostnameOf(job.url)}</div>
-                      <div className="truncate text-xs text-muted-foreground">
-                        {job.options.mode === 'site' ? 'Full website' : 'Single page'}
-                        {job.options.render && ' · JS rendered'}
-                      </div>
-                    </div>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <JobStatusBadge status={job.status} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{formatNumber(job.pagesCrawled)}</TableCell>
-                <TableCell className="text-right">
-                  <ScoreTrio scores={{ seo: job.analysis?.seo?.score, aeo: job.analysis?.aeo?.score, geo: job.analysis?.geo?.score }} />
-                </TableCell>
-                {!compact && (
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <CheckDot ok={job.siteChecks?.https} label="HTTPS" />
-                      <CheckDot ok={job.siteChecks?.robots} label="Robots" />
-                      <CheckDot ok={job.siteChecks?.sitemap} label="Sitemap" />
-                    </div>
-                  </TableCell>
-                )}
-                {!compact && (
-                  <TableCell className="text-right tabular-nums text-muted-foreground">
-                    {duration(job.startedAt, job.finishedAt)}
-                  </TableCell>
-                )}
-                <TableCell className="text-right text-muted-foreground">{timeAgo(job.createdAt)}</TableCell>
-                {onDelete && (
-                  <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Delete crawl"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete(job);
-                      }}
-                    >
-                      <Trash2 className="text-muted-foreground" />
-                    </Button>
-                  </TableCell>
-                )}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+    <DataTable>
+      <thead>
+        <tr>
+          <Th>Website</Th>
+          <Th>Status</Th>
+          <Th numeric>Pages</Th>
+          <Th numeric>SEO</Th>
+          <Th numeric>AEO</Th>
+          <Th numeric>GEO</Th>
+          {!compact && <Th>Checks</Th>}
+          {!compact && <Th numeric>Duration</Th>}
+          <Th numeric>Started</Th>
+          {onDelete && <Th className="w-8" />}
+        </tr>
+      </thead>
+      <tbody>
+        {jobs.map((job) => (
+          <LinkRow key={job.id} to={`/crawls/${job.id}`}>
+            <Td className="max-w-[260px]">
+              <RowLink>
+                <div className="truncate font-medium">{hostnameOf(job.url)}</div>
+                <div className="truncate text-xs text-muted-foreground">
+                  {job.options.mode === 'site' ? 'Full site' : 'Single page'}
+                  {job.options.render && ' · JS'}
+                  {job.options.targetKeyword && ` · "${job.options.targetKeyword}"`}
+                </div>
+              </RowLink>
+            </Td>
+            <Td>
+              <StateDot tone={STATUS_TONE[job.status] ?? 'neutral'}>{job.status}</StateDot>
+            </Td>
+            <Td numeric className="text-muted-foreground">
+              {formatNumber(job.pagesCrawled)}
+            </Td>
+            <Td numeric>
+              <ScoreCell score={job.analysis?.seo?.score} />
+            </Td>
+            <Td numeric>
+              <ScoreCell score={job.analysis?.aeo?.score} />
+            </Td>
+            <Td numeric>
+              <ScoreCell score={job.analysis?.geo?.score} />
+            </Td>
+            {!compact && (
+              <Td>
+                <Checks siteChecks={job.siteChecks} />
+              </Td>
+            )}
+            {!compact && (
+              <Td numeric className="text-muted-foreground">
+                {duration(job.startedAt, job.finishedAt)}
+              </Td>
+            )}
+            <Td numeric className="whitespace-nowrap text-muted-foreground">
+              {timeAgo(job.createdAt)}
+            </Td>
+            {onDelete && (
+              <Td>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="relative z-10 size-6"
+                  aria-label="Delete crawl"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    event.preventDefault();
+                    onDelete(job);
+                  }}
+                >
+                  <Trash2 className="size-3.5 text-muted-foreground" />
+                </Button>
+              </Td>
+            )}
+          </LinkRow>
+        ))}
+      </tbody>
+    </DataTable>
   );
 }

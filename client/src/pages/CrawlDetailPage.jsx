@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { PageTitle } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -27,7 +28,7 @@ import { ScoreBadge } from '@/components/analysis/ScoreRing';
 import { ScoreOverview } from '@/components/analysis/ScoreOverview';
 import { PagesTable } from '@/components/crawl/PagesTable';
 import { SiteChecks } from '@/components/crawl/SiteChecks';
-import { JobStatusBadge, PageHeader, StatCard } from '@/components/shared';
+import { JobStatusBadge, StatCard, StatRow } from '@/components/shared';
 import { useAiInsights } from '@/hooks/useAiInsights';
 import { useCrawlJob } from '@/hooks/useCrawlJob';
 import { api } from '@/lib/api';
@@ -117,7 +118,7 @@ export function CrawlDetailPage() {
 
   return (
     <>
-      <PageHeader
+      <PageTitle
         eyebrow={
           <Link to="/crawls" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-3" /> All crawls
@@ -160,7 +161,7 @@ export function CrawlDetailPage() {
       )}
 
       {summary && (
-        <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatRow className="mb-5">
           <StatCard
             icon={FileText}
             label="Pages crawled"
@@ -187,7 +188,7 @@ export function CrawlDetailPage() {
             hint={`of ${formatNumber(summary.images.total)} images`}
             tone={summary.images.missingAlt ? 'danger' : 'success'}
           />
-        </div>
+        </StatRow>
       )}
 
       {job.analysis && (

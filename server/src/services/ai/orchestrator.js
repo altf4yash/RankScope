@@ -17,16 +17,25 @@ import { buildFallbackInsights, isQuickWin } from './fallback.js';
  */
 
 const sumUsage = (usages) => {
-  const totals = usages.filter(Boolean).reduce(
+  const present = usages.filter(Boolean);
+  const totals = present.reduce(
     (acc, usage) => ({
       // Gemini, Anthropic and OpenAI each name these differently
       input: acc.input + (usage.promptTokenCount ?? usage.input_tokens ?? usage.prompt_tokens ?? 0),
       output: acc.output + (usage.candidatesTokenCount ?? usage.output_tokens ?? usage.completion_tokens ?? 0),
       thoughts: acc.thoughts + (usage.thoughtsTokenCount ?? 0),
+      // Perplexity bills per request on top of tokens and reports the exact figure; nothing else does
+      costUsd: acc.costUsd + (usage.cost?.total_cost ?? 0),
+      requests: acc.requests + 1,
     }),
-    { input: 0, output: 0, thoughts: 0 },
+    { input: 0, output: 0, thoughts: 0, costUsd: 0, requests: 0 },
   );
-  return { ...totals, total: totals.input + totals.output + totals.thoughts };
+  return {
+    ...totals,
+    total: totals.input + totals.output + totals.thoughts,
+    // Only providers that report cost get a number; the rest stay null rather than guess a rate card
+    costUsd: totals.costUsd > 0 ? Number(totals.costUsd.toFixed(5)) : null,
+  };
 };
 
 /** Runs one agent, returning `null` instead of throwing so a single failure can't sink the response. */

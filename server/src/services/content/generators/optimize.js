@@ -24,11 +24,30 @@ const RULES = [
   '  specific number or proof point it does not have, write a bracketed placeholder like [add your figure].',
   '- `changes` explains what you changed and which issue it addresses, one entry per meaningful edit.',
   '- The added FAQ answers questions this page plainly leaves open, in 40–60 words each.',
+  '',
+  'One judgement you must make before rewriting:',
+  '- If the target keyword does not match what this page is actually about, say so in `keywordFit` and do NOT',
+  '  bend the page towards it. Forcing "pet insurance" onto a general insurance homepage makes the page worse',
+  '  for every visitor and dilutes the topic for search engines. Optimize for the page\'s real subject instead,',
+  '  and recommend a dedicated page for the keyword.',
 ].join('\n');
 
 const SCHEMA = {
   type: 'object',
   properties: {
+    keywordFit: {
+      type: 'object',
+      description: 'Whether the target keyword genuinely belongs on this page',
+      properties: {
+        matches: { type: 'boolean' },
+        reason: { type: 'string', description: 'One sentence. When false, say what the page is actually about.' },
+        recommendation: {
+          type: 'string',
+          description: 'When false, where the keyword should live instead. Empty string when it matches.',
+        },
+      },
+      required: ['matches', 'reason', 'recommendation'],
+    },
     title: { type: 'string', description: 'Rewritten SEO title, 30-60 characters' },
     metaDescription: { type: 'string', description: 'Rewritten meta description, 140-160 characters' },
     h1: { type: 'string' },
@@ -65,7 +84,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ['title', 'metaDescription', 'h1', 'intro', 'headingSuggestions', 'faq', 'changes'],
+  required: ['keywordFit', 'title', 'metaDescription', 'h1', 'intro', 'headingSuggestions', 'faq', 'changes'],
 };
 
 const clipWords = (text, max) => {
@@ -150,9 +169,18 @@ export async function generateOptimization(options, { page, analyses }) {
 }
 
 export function optimizeToMarkdown(content) {
-  const { before, title, metaDescription, h1, intro, headingSuggestions, faq, changes } = content;
-  const parts = [
-    `# Optimization for ${before?.url ?? 'this page'}`,
+  const { before, title, metaDescription, h1, intro, headingSuggestions, faq, changes, keywordFit } = content;
+  const parts = [`# Optimization for ${before?.url ?? 'this page'}`];
+
+  // A keyword that does not belong on this page is the most important thing to say, so it leads.
+  // Bending a page towards a mismatched keyword makes it worse for readers and dilutes it for search.
+  if (keywordFit && keywordFit.matches === false) {
+    parts.push(
+      ['> **Keyword mismatch.**', keywordFit.reason, keywordFit.recommendation].filter(Boolean).join(' '),
+    );
+  }
+
+  parts.push(
     '## Metadata',
     [
       '| Field | Before | After |',
@@ -163,7 +191,7 @@ export function optimizeToMarkdown(content) {
     ].join('\n'),
     '## Rewritten intro',
     intro,
-  ];
+  );
 
   if (headingSuggestions?.length) {
     parts.push(

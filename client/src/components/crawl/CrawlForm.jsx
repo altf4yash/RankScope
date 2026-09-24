@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FileText, Globe, KeyRound, Loader2, Network, ScanSearch } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -37,7 +38,10 @@ function OptionSwitch({ id, label, description, checked, onCheckedChange }) {
  */
 export function CrawlForm({ compact = false }) {
   const navigate = useNavigate();
-  const [url, setUrl] = useState('');
+  const [searchParams] = useSearchParams();
+  const { sites } = useSites();
+  const [siteId, setSiteId] = useState(searchParams.get('siteId') ?? '');
+  const [url, setUrl] = useState(searchParams.get('url') ?? '');
   const [mode, setMode] = useState('page');
   const [maxPages, setMaxPages] = useState('25');
   const [maxDepth, setMaxDepth] = useState('3');
@@ -46,6 +50,13 @@ export function CrawlForm({ compact = false }) {
   const [useSitemap, setUseSitemap] = useState(true);
   const [targetKeyword, setTargetKeyword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Choosing a site fills in its URL unless the user already typed one
+  useEffect(() => {
+    if (!siteId || !sites) return;
+    const site = sites.find((entry) => entry.id === siteId);
+    if (site && !url.trim()) setUrl(`https://${site.domain}`);
+  }, [siteId, sites, url]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -61,6 +72,8 @@ export function CrawlForm({ compact = false }) {
         respectRobots,
         useSitemap,
         targetKeyword: targetKeyword.trim() || undefined,
+        // Links the crawl to a site we operate, which is what builds its score history
+        siteId: siteId || undefined,
       });
       toast.success('Crawl started', { description: url });
       navigate(`/crawls/${jobId}`);
@@ -117,6 +130,30 @@ export function CrawlForm({ compact = false }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
+      {sites?.length > 0 && (
+        <div className="space-y-2">
+          <Label className="text-sm font-medium">
+            Site <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Select value={siteId || 'none'} onValueChange={(value) => setSiteId(value === 'none' ? '' : value)}>
+            <SelectTrigger className="w-full bg-card">
+              <SelectValue placeholder="Not linked to a site" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Not linked to a site</SelectItem>
+              {sites.map((site) => (
+                <SelectItem key={site.id} value={site.id}>
+                  {site.name} · {site.domain}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Linking a crawl to a site is what builds its score history and trend over time.
+          </p>
+        </div>
+      )}
+
       <div className="space-y-2">
         <Label className="text-sm font-medium">Website URL</Label>
         {urlBar}

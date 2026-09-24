@@ -322,6 +322,7 @@ export function ContentOutput({ result }) {
               <CardDescription className="mt-1 flex flex-wrap gap-3 tabular-nums">
                 {result.model && <span>{result.model}</span>}
                 {result.usage?.total > 0 && <span>{formatNumber(result.usage.total)} tokens</span>}
+                {result.costUsd > 0 && <span>${result.costUsd.toFixed(4)}</span>}
                 {result.durationMs > 0 && <span>{(result.durationMs / 1000).toFixed(1)}s</span>}
               </CardDescription>
             </div>

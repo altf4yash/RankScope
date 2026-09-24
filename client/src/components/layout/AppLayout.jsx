@@ -1,10 +1,67 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { Menu, Plus, X } from 'lucide-react';
+import { ChevronRight, Menu, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PageLabelProvider } from '@/components/shell';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { AppSidebar } from './AppSidebar';
+
+/**
+ * Application shell.
+ *
+ * The topbar carries where you are, not just a button: an empty bar with a call to action floating in
+ * it is the clearest tell of a generated UI. Breadcrumbs come from the route table so every page gets
+ * them without wiring anything.
+ */
+
+const CRUMBS = [
+  { match: /^\/$/, trail: ['Dashboard'] },
+  { match: /^\/sites$/, trail: ['Sites'] },
+  { match: /^\/sites\/[^/]+$/, trail: ['Sites', 'Site'] },
+  { match: /^\/crawls$/, trail: ['Crawls'] },
+  { match: /^\/crawls\/[^/]+$/, trail: ['Crawls', 'Crawl'] },
+  { match: /^\/crawls\/[^/]+\/pages\/[^/]+$/, trail: ['Crawls', 'Crawl', 'Page'] },
+  { match: /^\/crawl\/new$/, trail: ['New crawl'] },
+  { match: /^\/seo$/, trail: ['Analysis', 'SEO'] },
+  { match: /^\/aeo-geo$/, trail: ['Analysis', 'AEO & GEO'] },
+  { match: /^\/ai$/, trail: ['Analysis', 'AI Insights'] },
+  { match: /^\/content$/, trail: ['Create', 'Content Studio'] },
+];
+
+function Breadcrumbs({ pathname, pageLabel }) {
+  const entry = CRUMBS.find(({ match }) => match.test(pathname));
+  if (!entry) return null;
+
+  // A single crumb would just repeat the page's own heading, so the topbar stays empty on top-level pages
+  if (entry.trail.length < 2) return null;
+
+  // The page knows what it is showing; the route only knows it is "a site"
+  const trail = pageLabel ? [...entry.trail.slice(0, -1), pageLabel] : entry.trail;
+
+  return (
+    <nav className="flex min-w-0 items-center gap-1 text-[13px]" aria-label="Breadcrumb">
+      {trail.map((crumb, index) => (
+        <span key={`${crumb}-${index}`} className="flex min-w-0 items-center gap-1">
+          {index > 0 && <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/50" />}
+          {index < trail.length - 1 ? (
+            <Link to={CRUMB_LINKS[crumb] ?? '#'} className="truncate text-muted-foreground hover:text-foreground">
+              {crumb}
+            </Link>
+          ) : (
+            <span className="truncate font-medium">{crumb}</span>
+          )}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+/** Parent crumbs that are real destinations. Anything absent renders as plain text. */
+const CRUMB_LINKS = {
+  Sites: '/sites',
+  Crawls: '/crawls',
+};
 
 function ApiStatus() {
   const [online, setOnline] = useState(null);
@@ -24,75 +81,80 @@ function ApiStatus() {
     };
   }, []);
 
+  // Quiet when healthy — a permanent green pill is visual noise that stops being read
+  if (online !== false) {
+    return (
+      <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex" title="API connected">
+        <span className={cn('size-1.5 rounded-full', online === null ? 'bg-muted-foreground/40' : 'bg-emerald-500')} />
+      </span>
+    );
+  }
   return (
-    <div className="hidden items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground sm:flex">
-      <span
-        className={cn(
-          'size-2 rounded-full',
-          online === null && 'bg-muted-foreground/40',
-          online === true && 'bg-emerald-500 shadow-[0_0_0_3px] shadow-emerald-500/20',
-          online === false && 'bg-red-500 shadow-[0_0_0_3px] shadow-red-500/20',
-        )}
-      />
-      {online === false ? 'API offline' : 'API connected'}
-    </div>
+    <span className="flex items-center gap-1.5 rounded-md bg-red-500/10 px-2 py-1 text-xs font-medium text-red-600 dark:text-red-400">
+      <span className="size-1.5 rounded-full bg-red-500" />
+      API offline
+    </span>
   );
 }
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pageLabel, setPageLabel] = useState(null);
   const location = useLocation();
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
   return (
     <div className="min-h-svh bg-background">
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r bg-sidebar lg:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 border-r bg-sidebar lg:block">
         <AppSidebar />
       </aside>
 
-      {/* Mobile sidebar */}
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 border-r bg-sidebar shadow-xl">
+          <aside className="absolute inset-y-0 left-0 w-64 border-r bg-sidebar shadow-xl">
             <Button
               variant="ghost"
               size="icon"
-              className="absolute right-2 top-3"
+              className="absolute right-2 top-2.5 size-7"
               onClick={() => setMobileOpen(false)}
               aria-label="Close menu"
             >
-              <X />
+              <X className="size-4" />
             </Button>
             <AppSidebar onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       )}
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur sm:px-6 lg:px-8">
+      <div className="lg:pl-56">
+        <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur sm:px-6">
           <Button
             variant="ghost"
             size="icon"
-            className="lg:hidden"
+            className="size-7 lg:hidden"
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"
           >
-            <Menu />
+            <Menu className="size-4" />
           </Button>
-          <div className="flex-1" />
-          <ApiStatus />
-          <Button asChild>
-            <Link to="/crawl/new">
-              <Plus /> New crawl
-            </Link>
-          </Button>
+          <Breadcrumbs pathname={location.pathname} pageLabel={pageLabel} />
+          <div className="ml-auto flex items-center gap-2">
+            <ApiStatus />
+            <Button asChild size="sm" className="h-7 text-[13px]">
+              <Link to="/crawl/new">
+                <Plus className="size-3.5" /> New crawl
+              </Link>
+            </Button>
+          </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          <Outlet />
+        {/* Wider and tighter than a centred marketing column: tables want the horizontal room */}
+        <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6">
+          <PageLabelProvider value={setPageLabel}>
+            <Outlet />
+          </PageLabelProvider>
         </main>
       </div>
     </div>

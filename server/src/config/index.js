@@ -26,6 +26,10 @@ export const config = {
     maxBodyBytes: 10 * 1024 * 1024,
     allowPrivateUrls: process.env.ALLOW_PRIVATE_URLS === 'true',
   },
+  database: {
+    // Empty means "use the in-memory store"; see store/index.js for the fallback behaviour
+    url: (process.env.DATABASE_URL || '').trim(),
+  },
   ai: {
     // 'gemini' | 'anthropic' | 'openai'. Each provider is a small adapter over its REST API.
     provider: (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase(),

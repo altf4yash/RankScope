@@ -1,4 +1,4 @@
-import { jobStore } from '../store/jobStore.js';
+import { jobStore } from '../store/index.js';
 import { logger } from '../utils/logger.js';
 import { PILLARS, runAnalysis, toAnalysisDetail, toAnalysisSummary } from './analysis/runAnalysis.js';
 import { runCrawl } from './crawler/crawler.js';
@@ -8,7 +8,7 @@ export const jobRoom = (jobId) => `job:${jobId}`;
 
 /** Creates a crawl job and runs it in the background, streaming progress over Socket.io. */
 export async function startCrawlJob(options, io) {
-  const job = await jobStore.create({ url: options.startUrl, options });
+  const job = await jobStore.create({ url: options.startUrl, options, siteId: options.siteId ?? null });
   const emit = (event, payload = {}) => io.to(jobRoom(job.id)).emit(event, { jobId: job.id, ...payload });
 
   queueMicrotask(async () => {
@@ -62,6 +62,7 @@ export async function startCrawlJob(options, io) {
 export function toJobSummary(job) {
   return {
     id: job.id,
+    siteId: job.siteId ?? null,
     url: job.url,
     status: job.status,
     options: job.options,
@@ -69,7 +70,8 @@ export function toJobSummary(job) {
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
     progress: job.progress,
-    pagesCrawled: job.pages.length,
+    // A persisted store lists jobs without their pages, so it supplies the count separately
+    pagesCrawled: job.pagesCrawled ?? job.pages.length,
     summary: job.summary,
     siteChecks: job.siteChecks
       ? {

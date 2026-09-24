@@ -3,42 +3,41 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
-export function PageHeader({ title, description, actions, eyebrow }) {
+/**
+ * @deprecated Use `PageTitle` from `@/components/shell`, which is denser and registers the page
+ * label for the topbar breadcrumb. Kept only so nothing breaks if a page is missed.
+ */
+export { PageTitle as PageHeader } from '@/components/shell';
+
+/**
+ * A single statistic.
+ *
+ * Denser than it was: the 36px tinted icon tile is gone, because an icon next to "Pages crawled" adds
+ * decoration, not meaning, and it was costing more visual weight than the number it sat beside.
+ * `tone` still colours the value where the value itself is a verdict (slow response, missing alt text).
+ */
+export function StatCard({ icon: Icon, label, value, hint, tone = 'default' }) {
+  const tones = {
+    default: '',
+    success: 'text-emerald-600 dark:text-emerald-400',
+    warning: 'text-amber-600 dark:text-amber-400',
+    danger: 'text-red-600 dark:text-red-400',
+  };
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
-        {eyebrow && <div className="mb-1.5">{eyebrow}</div>}
-        <h1 className="truncate text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+    <div className="min-w-0 border-b px-4 py-3 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0">
+      <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        {Icon && <Icon className="size-3 shrink-0" />}
+        <span className="truncate">{label}</span>
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      <div className={cn('mt-0.5 text-xl font-semibold leading-none tabular-nums', tones[tone])}>{value}</div>
+      {hint && <div className="mt-1 truncate text-xs text-muted-foreground">{hint}</div>}
     </div>
   );
 }
 
-export function StatCard({ icon: Icon, label, value, hint, tone = 'default' }) {
-  const tones = {
-    default: 'bg-primary/10 text-primary',
-    success: 'bg-emerald-500/10 text-emerald-600',
-    warning: 'bg-amber-500/10 text-amber-600',
-    danger: 'bg-red-500/10 text-red-600',
-  };
-  return (
-    <Card className="gap-0 py-0">
-      <CardContent className="flex items-start justify-between gap-3 p-5">
-        <div className="min-w-0">
-          <p className="text-sm text-muted-foreground">{label}</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-          {hint && <p className="mt-1 truncate text-xs text-muted-foreground">{hint}</p>}
-        </div>
-        {Icon && (
-          <div className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg', tones[tone])}>
-            <Icon className="size-4.5" />
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
+/** Wrapper that turns a set of StatCards into one bordered strip rather than four floating boxes. */
+export function StatRow({ children, className }) {
+  return <div className={cn('grid rounded-lg border bg-card sm:grid-cols-2 lg:grid-cols-4', className)}>{children}</div>;
 }
 
 const JOB_STATUS = {

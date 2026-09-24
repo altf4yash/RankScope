@@ -41,5 +41,7 @@ export async function parseCrawlOptions(body = {}) {
     respectRobots: body.respectRobots !== false,
     useSitemap: body.useSitemap !== false,
     targetKeyword: parseTargetKeyword(body.targetKeyword),
+    // Optional: links the crawl to a site we operate, which is what gives it score history
+    siteId: body.siteId ? String(body.siteId).trim() : null,
   };
 }

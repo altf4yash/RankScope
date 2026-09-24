@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, FileSearch, Plus } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { PageTitle } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PillarReport } from '@/components/analysis/PillarReport';
 import { ScoreBadge } from '@/components/analysis/ScoreRing';
-import { EmptyState, PageHeader } from '@/components/shared';
+import { EmptyState } from '@/components/shared';
 import { useJobs } from '@/hooks/useJobs';
 import { api } from '@/lib/api';
 import { hostnameOf, timeAgo } from '@/lib/format';
@@ -51,7 +52,7 @@ function AuditPage({ pillars, title, description, emptyTitle }) {
   const scoreLabel = (j) => pillars.map((p) => `${pillarMeta(p).label} ${j.analysis[p].score ?? '—'}`).join(' · ');
 
   const header = (
-    <PageHeader
+    <PageTitle
       title={title}
       description={description}
       actions={

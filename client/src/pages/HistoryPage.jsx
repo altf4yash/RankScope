@@ -1,16 +1,42 @@
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { History, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { JobsTable } from '@/components/crawl/JobsTable';
-import { EmptyState, PageHeader } from '@/components/shared';
+import { EmptyState } from '@/components/shared';
+import { PageTitle, Panel, ScoreCell, StateDot, Toolbar } from '@/components/shell';
 import { useJobs } from '@/hooks/useJobs';
+import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
-import { hostnameOf } from '@/lib/format';
+import { formatNumber, hostnameOf, timeAgo } from '@/lib/format';
+
+const STATUS_TONE = {
+  completed: 'success',
+  running: 'info',
+  queued: 'neutral',
+  cancelled: 'warning',
+  failed: 'danger',
+};
 
 export function HistoryPage() {
   const { jobs, loading, error, refresh } = useJobs();
+  const { sites } = useSites();
+  const [search, setSearch] = useState('');
+
+  const siteName = useMemo(() => Object.fromEntries((sites ?? []).map((site) => [site.id, site.name])), [sites]);
+
+  const filtered = useMemo(() => {
+    if (!jobs) return null;
+    const needle = search.trim().toLowerCase();
+    if (!needle) return jobs;
+    return jobs.filter((job) =>
+      [job.url, job.status, siteName[job.siteId], job.options?.targetKeyword]
+        .filter(Boolean)
+        .some((field) => String(field).toLowerCase().includes(needle)),
+    );
+  }, [jobs, search, siteName]);
 
   async function handleDelete(job) {
     if (!window.confirm(`Delete the crawl of ${hostnameOf(job.url)}?`)) return;
@@ -25,22 +51,18 @@ export function HistoryPage() {
 
   return (
     <>
-      <PageHeader
-        title="Crawl history"
-        description="Every crawl run in this workspace. Results are kept in memory until the server restarts."
-      />
-      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
-      {loading ? (
-        <Skeleton className="h-72 rounded-xl" />
-      ) : jobs?.length ? (
-        <div className="rounded-xl bg-card">
-          <JobsTable jobs={jobs} onDelete={handleDelete} />
-        </div>
-      ) : (
+      {/* "New crawl" is in the topbar on every screen, so repeating it here would be noise */}
+      <PageTitle title="Crawls" description="Every crawl in this workspace, newest first." />
+
+      {error && <p className="mb-3 text-[13px] text-red-600">{error}</p>}
+
+      {loading && <Skeleton className="h-72 rounded-lg" />}
+
+      {!loading && jobs?.length === 0 && (
         <EmptyState
           icon={History}
           title="No crawls yet"
-          description="Your crawl history will appear here."
+          description="Crawl a site to see its SEO, AEO and GEO scores here."
           action={
             <Button asChild>
               <Link to="/crawl/new">
@@ -49,6 +71,55 @@ export function HistoryPage() {
             </Button>
           }
         />
+      )}
+
+      {!loading && jobs?.length > 0 && (
+        <>
+          <Toolbar search={search} onSearch={setSearch} placeholder="Filter crawls…" />
+
+          {/* Small screens get a stacked list: the wide table would hide the scores behind a scroll */}
+          <div className="space-y-2 md:hidden">
+            {filtered.map((job) => (
+              <Link
+                key={job.id}
+                to={`/crawls/${job.id}`}
+                className="block rounded-lg border bg-card p-3 transition-colors hover:bg-muted/40"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-medium">{hostnameOf(job.url)}</div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      {job.options.mode === 'site' ? 'Full site' : 'Single page'} · {formatNumber(job.pagesCrawled)} pages
+                    </div>
+                  </div>
+                  <StateDot tone={STATUS_TONE[job.status] ?? 'neutral'}>
+                    <span className="text-xs">{job.status}</span>
+                  </StateDot>
+                </div>
+                <div className="mt-2 flex items-center gap-4 border-t pt-2 text-xs text-muted-foreground">
+                  <span>
+                    SEO <ScoreCell score={job.analysis?.seo?.score} />
+                  </span>
+                  <span>
+                    AEO <ScoreCell score={job.analysis?.aeo?.score} />
+                  </span>
+                  <span>
+                    GEO <ScoreCell score={job.analysis?.geo?.score} />
+                  </span>
+                  <span className="ml-auto whitespace-nowrap">{timeAgo(job.createdAt)}</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+
+          <Panel className="hidden md:block">
+            <JobsTable jobs={filtered} onDelete={handleDelete} />
+          </Panel>
+
+          <p className="mt-3 text-xs text-muted-foreground">
+            {filtered.length} of {jobs.length} crawl{jobs.length === 1 ? '' : 's'}.
+          </p>
+        </>
       )}
     </>
   );

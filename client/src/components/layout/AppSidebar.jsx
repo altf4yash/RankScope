@@ -1,34 +1,38 @@
 import { NavLink } from 'react-router-dom';
-import {
-  Bot,
-  FileSearch,
-  History,
-  LayoutDashboard,
-  PenLine,
-  Plus,
-  ScanSearch,
-  Sparkles,
-  Telescope,
-} from 'lucide-react';
+import { Bot, FileSearch, Globe, History, LayoutDashboard, PenLine, Plus, ScanSearch, Telescope } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const WORKSPACE_NAV = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/crawl/new', label: 'New Crawl', icon: Plus },
-  { to: '/crawls', label: 'Crawl History', icon: History },
+/**
+ * Product navigation.
+ *
+ * Deliberately dense: 12–13px labels, 28px rows, small icons. A sidebar is a map, not a landing page,
+ * and every pixel it takes is one the data does not get.
+ */
+
+const NAV = [
+  {
+    label: 'Workspace',
+    items: [
+      { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+      { to: '/sites', label: 'Sites', icon: Globe },
+      { to: '/crawls', label: 'Crawls', icon: History },
+    ],
+  },
+  {
+    label: 'Analysis',
+    items: [
+      { to: '/seo', label: 'SEO', icon: FileSearch },
+      { to: '/aeo-geo', label: 'AEO & GEO', icon: Telescope },
+      { to: '/ai', label: 'AI Insights', icon: Bot },
+    ],
+  },
+  {
+    label: 'Create',
+    items: [{ to: '/content', label: 'Content Studio', icon: PenLine }],
+  },
 ];
 
-const ANALYSIS_NAV = [
-  { to: '/seo', label: 'SEO Audit', icon: FileSearch },
-  { to: '/aeo-geo', label: 'AEO & GEO', icon: Telescope },
-  { to: '/ai', label: 'AI Insights', icon: Bot },
-];
-
-const CREATE_NAV = [
-  { to: '/content', label: 'Content Studio', icon: PenLine },
-];
-
-function NavItem({ to, label, icon: Icon, end, badge, onNavigate }) {
+function NavItem({ to, label, icon: Icon, end, onNavigate }) {
   return (
     <NavLink
       to={to}
@@ -36,16 +40,26 @@ function NavItem({ to, label, icon: Icon, end, badge, onNavigate }) {
       onClick={onNavigate}
       className={({ isActive }) =>
         cn(
-          'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+          'group relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors',
           isActive
             ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+            : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
         )
       }
     >
-      <Icon className="size-4 shrink-0" />
-      <span className="flex-1 truncate">{label}</span>
-      {badge}
+      {({ isActive }) => (
+        <>
+          {/* A 2px rail reads as "you are here" without the weight of a filled pill */}
+          <span
+            className={cn(
+              'absolute left-0 h-4 w-0.5 rounded-r-full bg-primary transition-opacity',
+              isActive ? 'opacity-100' : 'opacity-0',
+            )}
+          />
+          <Icon className="size-4 shrink-0" />
+          <span className="truncate">{label}</span>
+        </>
+      )}
     </NavLink>
   );
 }
@@ -53,53 +67,38 @@ function NavItem({ to, label, icon: Icon, end, badge, onNavigate }) {
 export function AppSidebar({ onNavigate }) {
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center gap-2.5 border-b px-5">
-        <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-          <ScanSearch className="size-4.5" />
+      <div className="flex h-14 items-center gap-2.5 px-4">
+        <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <ScanSearch className="size-4" />
         </div>
-        <div className="leading-tight">
-          <div className="text-sm font-semibold tracking-tight">RankScope</div>
-          <div className="text-[11px] text-muted-foreground">SEO · AEO · GEO Agent</div>
+        <div className="min-w-0 leading-tight">
+          <div className="truncate text-[13px] font-semibold tracking-tight">RankScope</div>
+          <div className="truncate text-[10px] uppercase tracking-wider text-muted-foreground">SEO · AEO · GEO</div>
         </div>
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
-        <div className="space-y-1">
-          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-            Workspace
-          </p>
-          {WORKSPACE_NAV.map((item) => (
-            <NavItem key={item.to} {...item} onNavigate={onNavigate} />
-          ))}
-        </div>
-
-        <div className="space-y-1">
-          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-            Analysis
-          </p>
-          {ANALYSIS_NAV.map((item) => (
-            <NavItem key={item.to} {...item} onNavigate={onNavigate} />
-          ))}
-        </div>
-
-        <div className="space-y-1">
-          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-            Create
-          </p>
-          {CREATE_NAV.map((item) => (
-            <NavItem key={item.to} {...item} onNavigate={onNavigate} />
-          ))}
-        </div>
+      <nav className="flex-1 space-y-5 overflow-y-auto px-2 pb-4">
+        {NAV.map((group) => (
+          <div key={group.label} className="space-y-0.5">
+            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+              {group.label}
+            </p>
+            {group.items.map((item) => (
+              <NavItem key={item.to} {...item} onNavigate={onNavigate} />
+            ))}
+          </div>
+        ))}
       </nav>
 
-      <div className="m-3 rounded-xl border bg-gradient-to-br from-primary/10 via-primary/5 to-transparent p-4">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <Sparkles className="size-4 text-primary" />
-          Phase 5 · Content Studio
-        </div>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Turn any audit into an executive summary, then generate content built to rank and be quoted.
-        </p>
+      <div className="border-t p-2">
+        <NavLink
+          to="/crawl/new"
+          onClick={onNavigate}
+          className="flex h-8 items-center gap-2 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+        >
+          <Plus className="size-4" />
+          New crawl
+        </NavLink>
       </div>
     </div>
   );

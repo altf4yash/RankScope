@@ -195,6 +195,7 @@ export function AiInsights({ insights, loading, error, onGenerate }) {
             <span>{recommendations.length} recommendations</span>
             <span>{quickWins.length} quick wins</span>
             {insights.usage?.total > 0 && <span>{insights.usage.total.toLocaleString()} tokens</span>}
+            {insights.usage?.costUsd > 0 && <span>${insights.usage.costUsd.toFixed(4)}</span>}
             {insights.durationMs > 0 && <span>{(insights.durationMs / 1000).toFixed(1)}s</span>}
           </div>
         </CardContent>

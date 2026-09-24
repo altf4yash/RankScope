@@ -1,7 +1,8 @@
 import { Code2, FileCode2, Heading, Image, Link2, Lock, Map as MapIcon, Tags, Type } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageTitle } from '@/components/shell';
 import { CrawlForm } from '@/components/crawl/CrawlForm';
-import { PageHeader } from '@/components/shared';
+
 
 const EXTRACTED = [
   { icon: Tags, label: 'Meta tags', detail: 'Title, description, canonical, robots, Open Graph, Twitter' },
@@ -18,7 +19,7 @@ const EXTRACTED = [
 export function NewCrawlPage() {
   return (
     <>
-      <PageHeader title="New crawl" description="Configure a crawl for a single page or an entire website." />
+      <PageTitle title="New crawl" description="Configure a crawl for a single page or an entire website." />
 
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
         <Card>

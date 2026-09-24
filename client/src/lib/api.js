@@ -29,4 +29,10 @@ export const api = {
     request(`/ai/insights/${jobId}${refresh ? '?refresh=true' : ''}`, { method: 'POST' }).then((data) => data.insights),
   contentFormats: () => request('/content/formats'),
   generateContent: (format, body) => request(`/content/${format}`, { method: 'POST', body: JSON.stringify(body) }),
+  listSites: () => request('/sites').then((data) => data.sites),
+  getSite: (id) => request(`/sites/${id}`).then((data) => data.site),
+  createSite: (body) => request('/sites', { method: 'POST', body: JSON.stringify(body) }).then((data) => data.site),
+  updateSite: (id, body) => request(`/sites/${id}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.site),
+  deleteSite: (id) => request(`/sites/${id}`, { method: 'DELETE' }),
+  siteHistory: (id) => request(`/sites/${id}/history`).then((data) => data.history),
 };
