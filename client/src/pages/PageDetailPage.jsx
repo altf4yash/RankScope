@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PagePillarTab } from '@/components/analysis/PagePillarTab';
 import { ScoreBadge } from '@/components/analysis/ScoreRing';
+import { PageSearchTab } from '@/components/search/PageSearchTab';
 import { EmptyState, HttpStatusBadge, KeyValue, StatCard, StatRow } from '@/components/shared';
 import { api } from '@/lib/api';
 import { formatBytes, formatMs, formatNumber, pathOf } from '@/lib/format';
@@ -467,6 +468,7 @@ export function PageDetailPage() {
                   {data[key]?.score != null && <ScoreBadge score={data[key].score} className="ml-1 min-w-0 px-1 py-0 text-[10px]" />}
                 </TabsTrigger>
               ))}
+              <TabsTrigger value="search">Search</TabsTrigger>
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="headings">Headings ({page.headings.total})</TabsTrigger>
               <TabsTrigger value="content">Content</TabsTrigger>
@@ -479,6 +481,9 @@ export function PageDetailPage() {
           {PILLARS.map(({ key }) => (
             <TabsContent key={key} value={key}><PagePillarTab pillar={key} analysis={data[key]} /></TabsContent>
           ))}
+          <TabsContent value="search">
+            <PageSearchTab siteId={data.job?.siteId} url={page.finalUrl || page.url} />
+          </TabsContent>
           <TabsContent value="overview"><OverviewTab page={page} /></TabsContent>
           <TabsContent value="headings"><HeadingsTab headings={page.headings} /></TabsContent>
           <TabsContent value="content"><ContentTab page={page} /></TabsContent>

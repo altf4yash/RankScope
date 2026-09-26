@@ -271,6 +271,77 @@ Not persisted: content is returned to the caller and never stored on the job.
 
 `faqJsonLd` is built in code from `faq`, not returned by the model, so it is always valid schema.org.
 
+## Search Console (`store/gscStore.js`, Phase 7)
+
+Three MySQL tables hold the same numbers at three levels of detail, each pulled separately, because each
+finer split makes the coarser numbers less accurate:
+
+| Table | Grain | Used for |
+|-------|-------|----------|
+| `gsc_daily` | site × day | True totals. The only level that includes anonymized queries |
+| `gsc_queries` | site × day × query | Per-query clicks, impressions and **position**. With pages split out, one search that shows two of our URLs counts two impressions and averages their positions |
+| `gsc_rows` | site × day × query × page | Which URL served which query (`topPage`), page views, and the join to crawled pages via `page_key` |
+
+`gsc_properties` holds sync state per site: `{ property, permission, status: 'never'|'ok'|'error', lastSyncedAt,
+lastError, dataFrom, dataTo }`. "Syncing" is in memory only (`isSyncing(siteId)`), so a restart cannot leave it stuck.
+CTR is never stored; it is always recomputed from summed clicks ÷ impressions. Position is always weighted by impressions.
+
+`GET /api/sites/:id/gsc?days=28` returns:
+
+```js
+{
+  configured, serviceAccount, state,          // state includes `syncing`
+  coverage: { from, to },                     // days we hold; the period is anchored on `to`, not today (GSC lags 2–3 days)
+  period: { from, to, days, previous: { from, to } },
+  hasPrevious,                                // false until we hold data for the previous window
+  totals, previousTotals,                     // { clicks, impressions, ctr, position } from gsc_daily
+  brandSplit: { brand, nonBrand },            // from gsc_queries; sums to less than totals (anonymized queries)
+  daily: [{ day, clicks, impressions, ctr, position }],
+  queries: [{ query, clicks, impressions, ctr, position, brand, topPage, pageCount }],   // top 200
+  queryCount,
+  pages: [{ page, clicks, impressions, ctr, position, queryCount }],                    // top 200
+  strikingDistance: [{ ...query, estimatedGain }],   // #8–#20, ≥3 impressions; gain = impressions × CTR(#3) − clicks
+}
+```
+
+`period` is `null` when nothing has been synced. `/gsc/query?q=` returns `{ query, brand, coverage, period, totals,
+daily, pages }`; `/gsc/page?url=` returns `{ url, coverage, period, totals, queries, strikingDistance }`, and the
+positions there are that page's own, not the site's best result.
+
+## PageSpeed runs (`store/pagespeedStore.js`)
+
+`pagespeed_runs`, one row per finished Lighthouse run (`status: 'done' | 'error'`; queued/running is in memory):
+
+```js
+{ id, siteId, url, strategy: 'mobile' | 'desktop', status, createdAt, durationMs, error,
+  scores: { performance, seo, accessibility, bestPractices },           // 0–100
+  lab: { lcpMs, fcpMs, tbtMs, cls, siMs },
+  finalUrl, lighthouseVersion,
+  field: null | { scope: 'url' | 'origin', overall, metrics: { lcp|inp|cls|fcp|ttfb: { p75, category } } },
+  opportunities: [{ id, title, displayValue, savingsMs, score }],       // biggest saving first, max 10
+  failedAudits: [{ category, id, title }] }                             // binary fails outside performance
+```
+
+`GET /api/sites/:id/pagespeed` → `{ configured, pending[], pages: [{ url, strategy, impressions, latest, lastGood,
+previousPerformance, trend[], runs }] }`, sorted by GSC impressions (28 days).
+
+## AI visibility (`store/visibilityStore.js`, Phase 8)
+
+| Table | Row |
+|-------|-----|
+| `visibility_queries` | `{ id, siteId, query, category, source: 'gsc'|'ai'|'manual', createdAt }` (unique per site, case-insensitive) |
+| `visibility_sweeps` | `{ id, siteId, engine: 'perplexity/sonar', startedAt, finishedAt, total, succeeded, cited, retrieved, mentioned, costUsd }` |
+| `visibility_checks` | `{ id, sweepId, queryId, query, category, status, cited, citedRank, retrieved, retrievedRank, mentioned, costUsd, error, answer, sources[], domains[], ourUrls[], citedCount }` |
+
+**Cited** = the answer text has a `[n]` marker pointing at one of our URLs, and `citedRank` is our position in the
+answer's citation order. **Retrieved** = our URL is among the ~20 `search_results` the engine read. `domains` groups
+sources by registrable domain (`get.pawcover.in` → `pawcover.in`, `sbi.co.in` stays whole).
+
+`GET /api/sites/:id/visibility` → `{ configured, engine, schedule, estimate: { questions, usd, cap }, running,
+sweeps[] (oldest first), latest: { sweep, shareOfVoice: { queries, rows[] }, lost[], gained[], nearMisses[],
+categories[] }, queries: [{ ...question, latest: { id, status, cited, citedRank, retrieved, retrievedRank,
+mentioned, topCited[] }, history: [{ sweepId, status, cited, citedRank, retrieved }] }] }`.
+
 ## Socket.io events
 
 Client → server: `crawl:subscribe` (jobId), `crawl:unsubscribe` (jobId). Room = `job:<id>`.

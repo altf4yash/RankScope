@@ -1,5 +1,17 @@
 import { NavLink } from 'react-router-dom';
-import { Bot, FileSearch, Globe, History, LayoutDashboard, PenLine, Plus, ScanSearch, Telescope } from 'lucide-react';
+import {
+  Bot,
+  FileSearch,
+  Globe,
+  History,
+  LayoutDashboard,
+  PenLine,
+  Plus,
+  Radar,
+  ScanSearch,
+  Telescope,
+  TrendingUp,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -15,6 +27,8 @@ const NAV = [
     items: [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
       { to: '/sites', label: 'Sites', icon: Globe },
+      { to: '/search', label: 'Search performance', icon: TrendingUp },
+      { to: '/visibility', label: 'AI visibility', icon: Radar },
       { to: '/crawls', label: 'Crawls', icon: History },
     ],
   },

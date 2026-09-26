@@ -3,3 +3,8 @@ dist/
 .env
 *.log
 .DS_Store
+secrets/
+*-service-account*.json
+# Google service-account keys: <project>-<hash>.json, wherever they get saved
+ai-agent-*.json
+*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json

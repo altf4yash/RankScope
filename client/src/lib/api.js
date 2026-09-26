@@ -35,4 +35,19 @@ export const api = {
   updateSite: (id, body) => request(`/sites/${id}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.site),
   deleteSite: (id) => request(`/sites/${id}`, { method: 'DELETE' }),
   siteHistory: (id) => request(`/sites/${id}/history`).then((data) => data.history),
+  gscStatus: () => request('/gsc/status'),
+  searchOverview: (id, days = 28) => request(`/sites/${id}/gsc?days=${days}`),
+  syncSearch: (id, { full = false } = {}) =>
+    request(`/sites/${id}/gsc/sync`, { method: 'POST', body: JSON.stringify({ full }) }).then((data) => data.state),
+  searchQuery: (id, query, days = 90) => request(`/sites/${id}/gsc/query?q=${encodeURIComponent(query)}&days=${days}`),
+  visibility: (id) => request(`/sites/${id}/visibility`),
+  visibilitySuggestions: (id, from) => request(`/sites/${id}/visibility/suggestions?from=${from}`).then((data) => data.suggestions),
+  addVisibilityQuestions: (id, questions) =>
+    request(`/sites/${id}/visibility/questions`, { method: 'POST', body: JSON.stringify({ questions }) }),
+  removeVisibilityQuestion: (id, questionId) => request(`/sites/${id}/visibility/questions/${questionId}`, { method: 'DELETE' }),
+  runVisibilitySweep: (id) => request(`/sites/${id}/visibility/sweep`, { method: 'POST' }).then((data) => data.sweep),
+  visibilityCheck: (id, checkId) => request(`/sites/${id}/visibility/checks/${checkId}`).then((data) => data.check),
+  pageSpeed: (id) => request(`/sites/${id}/pagespeed`),
+  runPageSpeed: (id, body = {}) => request(`/sites/${id}/pagespeed`, { method: 'POST', body: JSON.stringify(body) }),
+  searchPage: (id, url, days = 90) => request(`/sites/${id}/gsc/page?url=${encodeURIComponent(url)}&days=${days}`),
 };

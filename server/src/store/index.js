@@ -2,7 +2,10 @@ import { config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 import { jobStore as memoryStore } from './jobStore.js';
 import { MySqlJobStore, createPool } from './mysqlJobStore.js';
+import { useMySqlGsc } from './gscStore.js';
+import { useMySqlPageSpeed } from './pagespeedStore.js';
 import { useMySqlSites } from './siteStore.js';
+import { useMySqlVisibility } from './visibilityStore.js';
 
 /**
  * Chooses the crawl job store at boot.
@@ -41,8 +44,11 @@ export async function initStore() {
   try {
     pool = await createPool(url);
     active = new MySqlJobStore(pool);
-    // Jobs and sites share one pool
+    // Jobs, sites and Search Console data share one pool
     useMySqlSites(pool);
+    useMySqlGsc(pool);
+    useMySqlPageSpeed(pool);
+    useMySqlVisibility(pool);
     kind = 'mysql';
     logger.info(`Store: MySQL at ${redactUrl(url)}`);
     return { kind };

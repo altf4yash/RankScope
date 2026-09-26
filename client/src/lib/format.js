@@ -7,6 +7,12 @@ export const formatMs = (ms) => {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms}ms`;
 };
 
+/** CTR and other 0–1 ratios. One decimal, because 0.4% and 0.8% are a 2× difference. */
+export const formatPct = (ratio) => (ratio == null ? '—' : `${(ratio * 100).toFixed(1)}%`);
+
+/** Average search position: one decimal, and "—" rather than 0 when there were no impressions. */
+export const formatPosition = (position) => (position == null ? '—' : Number(position).toFixed(1));
+
 export const formatBytes = (bytes) => {
   if (bytes == null) return '—';
   if (bytes < 1024) return `${bytes} B`;

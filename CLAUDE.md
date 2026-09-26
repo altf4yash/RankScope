@@ -71,7 +71,17 @@ server/src/
     siteChecks.js          HTTPS, robots.txt, sitemap, llms.txt, AI-crawler access
     crawler.js             crawlPage() + runCrawl() BFS worker pool
     summary.js             summarizeCrawl(), toPageSummary()
-  store/jobStore.js        InMemoryJobStore (swap for Mongo later, same async API)
+  store/jobStore.js        InMemoryJobStore (fallback when MySQL is unreachable)
+  store/mysqlJobStore.js   MySQL jobs + createPool (applies schema.sql); siteStore.js, gscStore.js share the pool
+  services/google/auth.js  service-account JWT → access token (no googleapis dependency)
+  services/gsc/            client.js (Search Console API), sync.js (pull + hourly scheduler),
+                           metrics.js (pure: brand split, striking distance, pageKey), report.js (read models)
+  controllers/gscController.js  /api/gsc/status + /api/sites/:id/gsc*
+  services/pagespeed/      parse.js (pure, Lighthouse 13), index.js (queue, targets from GSC, report, weekly retest)
+  services/visibility/     engine.js (Perplexity, direct), citations.js (pure: cited vs retrieved, share of voice),
+                           index.js (sweeps, suggestions, report, opt-in weekly schedule)
+  store/pagespeedStore.js, store/visibilityStore.js
+client/src/pages/          SearchPage (/search/:siteId), VisibilityPage (/visibility/:siteId)
   sockets/index.js         crawl:subscribe / crawl:unsubscribe rooms
   utils/                   url.js, ssrf.js, errors.js, logger.js
 server/test/               crawler, extractor, url, seo, aeo, geo tests
@@ -136,6 +146,18 @@ client/src/
 - **Background dev servers started from a Bash tool call get reaped** between calls, and `node --watch` restarts on
   unrelated file activity — both wipe the in-memory job store mid-test. Start long-running servers with the tool's
   own background mode and without `--watch` when verifying.
+- **MySQL80 can fail to start at boot** (a 45s service timeout; the Workbench error is "Unable to connect to localhost:3306").
+  Start it from `services.msc` (admin); the store silently falls back to memory while it is down.
+- **MySQL datetimes are UTC.** The pool uses `timezone: 'Z'`; without it every timestamp read back 5h30 off on this IST machine.
+- **Search Console:** the service account is `ai-agent@ai-agent-509805.iam.gserviceaccount.com`. A site shows no data until
+  that email is added as a user on its GSC property. Per-query numbers must come from `gsc_queries`, never from summing
+  `gsc_rows` (the page split double-counts impressions and averages positions).
+- **AI visibility sweeps cost real money** (~$0.0055 per question on perplexity/sonar). Say what a sweep will cost before
+  running one to verify something, and keep scheduled sweeps opt-in.
+- **Expanded table rows:** wrap detail content in `<div className="w-0 min-w-full">`, and give grid children `min-w-0`.
+  Otherwise long no-wrap lines widen the whole table and push columns off a phone screen.
+- **Secrets:** never put real values in `server/.env.example` (it is committed). Keys go in `server/.env` and key files in
+  `server/secrets/`, which is gitignored.
 - Source files are **CRLF**. A `
 `-only search string will not match when patching them with a script.
 

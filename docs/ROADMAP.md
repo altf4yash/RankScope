@@ -312,11 +312,11 @@ The single biggest unlock, and free. Turns "we should target pet insurance" into
 *pet insurance india* with 2,400 impressions at 0.8% CTR."
 
 **Checkpoint**
-- [ ] OAuth against the Search Console API, refresh tokens stored per site
-- [ ] Daily pull: query, page, impressions, clicks, position, CTR
-- [ ] Join GSC queries to crawled pages, so a page shows what it actually ranks for
-- [ ] "Striking distance" report: positions 8–20 with real impressions — the cheapest wins on the site
-- [ ] Position and CTR trend per query
+- [x] Search Console API access. Done with a **service account**, not OAuth: nothing to refresh, and it works unattended
+- [x] Daily pull: query, page, impressions, clicks, position, CTR
+- [x] Join GSC queries to crawled pages, so a page shows what it actually ranks for
+- [x] "Striking distance" report: positions 8–20 with real impressions — the cheapest wins on the site
+- [x] Position and CTR trend per query
 
 > Verify all three domains in Search Console **now**, before building this. GSC collects from the day of
 > verification and cannot backfill, so every week of delay is a week of history permanently lost.
@@ -332,10 +332,10 @@ Answers "which queries are we cited for by answer engines, and who beats us". Pe
 appears is a direct, repeatable AEO/GEO rank measurement. The adapter already captures `sources`.
 
 **Checkpoint**
-- [ ] Query sets per site and category, seeded from GSC queries and from the agent
-- [ ] Scheduled sweep: run each query, record whether we are cited, at what position, and which domains are
-- [ ] Share-of-voice per category: how often we appear vs each competitor
-- [ ] Trend over time, and alerting when we drop out of a query we used to hold
+- [x] Query sets per site and category, seeded from GSC queries and from the agent (suggestions are reviewed, never auto-added)
+- [x] Sweep: run each query, record whether we are cited, at what position, and which domains are (weekly schedule is opt-in: it costs money)
+- [x] Share-of-voice: how often we appear vs each competitor, plus a per-category cited/asked breakdown
+- [x] Trend over time, and alerting when we drop out of a query we used to hold (lost / gained vs the previous sweep)
 - [ ] Later: the same sweep against other answer engines for cross-engine comparison
 
 **Cost:** ~$0.006 per query. A 50-query weekly sweep per site is about $0.30.

@@ -47,7 +47,14 @@ export function createCrawlController(io) {
       res.json({
         page,
         ...pageAnalyses(job.analysis, page.id),
-        job: { id: job.id, url: job.url, status: job.status, targetKeyword: job.options.targetKeyword ?? null },
+        job: {
+          id: job.id,
+          url: job.url,
+          status: job.status,
+          targetKeyword: job.options.targetKeyword ?? null,
+          // Lets the page screen ask Search Console what this URL actually ranks for
+          siteId: job.siteId ?? null,
+        },
       });
     },
 

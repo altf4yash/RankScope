@@ -67,3 +67,150 @@ CREATE TABLE IF NOT EXISTS crawl_pages (
   PRIMARY KEY (job_id, page_id),
   CONSTRAINT fk_pages_job FOREIGN KEY (job_id) REFERENCES crawl_jobs (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Phase 7: Google Search Console.
+--
+-- New tables rather than new `sites` columns, because `CREATE TABLE IF NOT EXISTS` is the only
+-- migration this schema has: an ALTER on an existing table would need a migration runner.
+
+-- Sync state per site: which property it maps to and how the last pull went
+CREATE TABLE IF NOT EXISTS gsc_properties (
+  site_id         CHAR(36)     NOT NULL,
+  property        VARCHAR(255)     NULL,  -- "sc-domain:tommyandfurry.com" or "https://…/"
+  permission      VARCHAR(40)      NULL,
+  status          VARCHAR(20)  NOT NULL DEFAULT 'never',  -- never | ok | error ("syncing" is in-memory only)
+  last_synced_at  DATETIME(3)      NULL,
+  last_error      TEXT             NULL,
+  data_from       DATE             NULL,
+  data_to         DATE             NULL,
+  PRIMARY KEY (site_id),
+  CONSTRAINT fk_gscprop_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Site totals per day, pulled with only the `date` dimension. These are the true totals: rows with a
+-- query dimension omit anonymized queries, so summing gsc_rows undercounts, sometimes by half.
+CREATE TABLE IF NOT EXISTS gsc_daily (
+  site_id      CHAR(36)      NOT NULL,
+  day          DATE          NOT NULL,
+  clicks       INT           NOT NULL,
+  impressions  INT           NOT NULL,
+  position     DECIMAL(7,2)      NULL,
+  PRIMARY KEY (site_id, day),
+  CONSTRAINT fk_gscdaily_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Phase 8: AI visibility. The questions we track per site, each sweep over them, and one check per
+-- question per sweep: was our domain cited by the answer engine, and who was cited instead.
+CREATE TABLE IF NOT EXISTS visibility_queries (
+  id          CHAR(36)     NOT NULL,
+  site_id     CHAR(36)     NOT NULL,
+  query       VARCHAR(500) NOT NULL,
+  category    VARCHAR(100)     NULL,
+  source      VARCHAR(10)  NOT NULL,  -- gsc | ai | manual: where the question came from
+  created_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_visq_site_query (site_id, query(191)),
+  CONSTRAINT fk_visq_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS visibility_sweeps (
+  id           CHAR(36)      NOT NULL,
+  site_id      CHAR(36)      NOT NULL,
+  engine       VARCHAR(40)   NOT NULL,  -- "perplexity/sonar"; later engines get their own rows
+  started_at   DATETIME(3)   NOT NULL,
+  finished_at  DATETIME(3)       NULL,
+  total        INT           NOT NULL DEFAULT 0,
+  succeeded    INT           NOT NULL DEFAULT 0,
+  cited        INT           NOT NULL DEFAULT 0,
+  retrieved    INT           NOT NULL DEFAULT 0,
+  mentioned    INT           NOT NULL DEFAULT 0,
+  cost_usd     DECIMAL(10,5)     NULL,
+  PRIMARY KEY (id),
+  KEY idx_viss_site (site_id, started_at),
+  CONSTRAINT fk_viss_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS visibility_checks (
+  id              CHAR(36)     NOT NULL,
+  sweep_id        CHAR(36)     NOT NULL,
+  site_id         CHAR(36)     NOT NULL,
+  query_id        CHAR(36)     NOT NULL,  -- no FK: a check outlives the question being deleted
+  query           VARCHAR(500) NOT NULL,
+  category        VARCHAR(100)     NULL,
+  created_at      DATETIME(3)  NOT NULL,
+  status          VARCHAR(10)  NOT NULL,  -- ok | error
+  cited           TINYINT(1)   NOT NULL DEFAULT 0,
+  cited_rank      SMALLINT         NULL,
+  retrieved       TINYINT(1)   NOT NULL DEFAULT 0,
+  retrieved_rank  SMALLINT         NULL,
+  mentioned       TINYINT(1)   NOT NULL DEFAULT 0,
+  cost_usd        DECIMAL(10,5)     NULL,
+  error           TEXT             NULL,
+  details         JSON             NULL,  -- { answer, sources, domains, ourUrls, citedCount }
+  PRIMARY KEY (id),
+  KEY idx_visc_sweep (sweep_id),
+  KEY idx_visc_site_query (site_id, query_id, created_at),
+  CONSTRAINT fk_visc_sweep FOREIGN KEY (sweep_id) REFERENCES visibility_sweeps (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- PageSpeed Insights (Lighthouse) runs. Scores and the Core Web Vitals lab values are columns so the
+-- per-page trend never parses JSON; the fix list and field data stay JSON.
+CREATE TABLE IF NOT EXISTS pagespeed_runs (
+  id              CHAR(36)      NOT NULL,
+  site_id         CHAR(36)      NOT NULL,
+  url             VARCHAR(2048) NOT NULL,
+  page_key        VARCHAR(512)  NOT NULL,
+  strategy        VARCHAR(10)   NOT NULL,  -- mobile | desktop
+  status          VARCHAR(10)   NOT NULL,  -- done | error (queued/running live in memory only)
+  created_at      DATETIME(3)   NOT NULL,
+  duration_ms     INT               NULL,
+  performance     SMALLINT          NULL,
+  seo             SMALLINT          NULL,
+  accessibility   SMALLINT          NULL,
+  best_practices  SMALLINT          NULL,
+  lcp_ms          INT               NULL,
+  fcp_ms          INT               NULL,
+  tbt_ms          INT               NULL,
+  cls             DECIMAL(6,3)      NULL,
+  si_ms           INT               NULL,
+  error           TEXT              NULL,
+  details         JSON              NULL,  -- { finalUrl, lighthouseVersion, field, opportunities, failedAudits }
+  PRIMARY KEY (id),
+  KEY idx_psi_site_page (site_id, page_key(191), strategy, created_at),
+  CONSTRAINT fk_psi_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One row per day × query, pulled without the page dimension. This is the source for every per-query
+-- number: with pages split out, a query showing two of our URLs counts one impression per URL, and
+-- its position becomes an average of both URLs instead of the best one Google actually showed.
+CREATE TABLE IF NOT EXISTS gsc_queries (
+  site_id      CHAR(36)      NOT NULL,
+  day          DATE          NOT NULL,
+  query_hash   CHAR(40)      NOT NULL,
+  query        VARCHAR(512)  NOT NULL,
+  clicks       INT           NOT NULL,
+  impressions  INT           NOT NULL,
+  position     DECIMAL(7,2)  NOT NULL,
+  PRIMARY KEY (site_id, day, query_hash),
+  KEY idx_gscq_query (site_id, query(191)),
+  CONSTRAINT fk_gscq_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One row per day × query × page: which URL served which query. Used for page views and for naming
+-- the page behind a query, never for per-query totals (see gsc_queries). CTR is not stored: it is always recomputed from summed clicks and
+-- impressions, because averaging ratios gives the wrong answer.
+CREATE TABLE IF NOT EXISTS gsc_rows (
+  site_id      CHAR(36)      NOT NULL,
+  day          DATE          NOT NULL,
+  row_hash     CHAR(40)      NOT NULL,  -- sha1(query + "\n" + page): a fixed-width key for the PK
+  query        VARCHAR(512)  NOT NULL,
+  page         VARCHAR(2048) NOT NULL,
+  page_key     VARCHAR(512)  NOT NULL,  -- normalized URL, for joining to crawled pages
+  clicks       INT           NOT NULL,
+  impressions  INT           NOT NULL,
+  position     DECIMAL(7,2)  NOT NULL,
+  PRIMARY KEY (site_id, day, row_hash),
+  KEY idx_gscrows_query (site_id, query(191)),
+  KEY idx_gscrows_page (site_id, page_key(191)),
+  CONSTRAINT fk_gscrows_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

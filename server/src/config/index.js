@@ -30,6 +30,30 @@ export const config = {
     // Empty means "use the in-memory store"; see store/index.js for the fallback behaviour
     url: (process.env.DATABASE_URL || '').trim(),
   },
+  google: {
+    // Service account JSON key, relative to server/. The account must be added as a user on each
+    // Search Console property; there is no OAuth flow and no refresh token to store.
+    keyFile: (process.env.GSC_KEY_FILE || '').trim(),
+    pagespeedApiKey: (process.env.PAGESPEED_API_KEY || '').trim(),
+  },
+  visibility: {
+    // The cheapest Sonar model: it is what most Perplexity users get, which is the point of measuring it
+    model: (process.env.VISIBILITY_MODEL || 'sonar').trim(),
+    // Answers differ by market; our three sites sell in India
+    country: (process.env.VISIBILITY_COUNTRY || 'IN').trim().toUpperCase(),
+    // Hard cap per sweep, so a runaway query list cannot run up a bill
+    maxQueries: num(process.env.VISIBILITY_MAX_QUERIES, 60),
+    // Sweeps cost money, so the schedule is opt-in: 'weekly' to enable
+    schedule: (process.env.VISIBILITY_SCHEDULE || 'off').trim().toLowerCase(),
+    // Measured on sonar, 2026-09-26: $0.005 request fee + ~$0.0005 of tokens
+    estimatedCostPerQuery: 0.0055,
+  },
+  gsc: {
+    // Daily pull. The scheduler wakes hourly and syncs any site older than this.
+    syncEveryHours: num(process.env.GSC_SYNC_EVERY_HOURS, 24),
+    // `GSC_SYNC=off` disables the scheduler (manual sync still works), e.g. while testing
+    schedulerEnabled: process.env.GSC_SYNC !== 'off',
+  },
   ai: {
     // 'gemini' | 'anthropic' | 'openai'. Each provider is a small adapter over its REST API.
     provider: (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase(),

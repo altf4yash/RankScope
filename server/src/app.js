@@ -3,6 +3,7 @@ import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import { config } from './config/index.js';
+import { gscController } from './controllers/gscController.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { createAiRouter } from './routes/aiRoutes.js';
 import { createAnalysisRouter } from './routes/analysisRoutes.js';
@@ -25,6 +26,7 @@ export function createApp(io) {
   app.use('/api/ai', createAiRouter());
   app.use('/api/content', createContentRouter());
   app.use('/api/sites', createSiteRouter());
+  app.get('/api/gsc/status', gscController.status);
   app.use('/api', notFound);
 
   // In production, serve the built React app from the same origin

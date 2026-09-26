@@ -43,6 +43,9 @@ export async function createPool(databaseUrl) {
     connectionLimit: 10,
     // schema.sql is several statements in one string
     multipleStatements: true,
+    // Every DATETIME is written as a UTC string (`toSql`), so it must be read back as UTC. The driver
+    // default is the machine's zone, which on an IST machine shifted every timestamp by 5h30.
+    timezone: 'Z',
   });
 
   try {

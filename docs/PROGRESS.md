@@ -5,7 +5,7 @@
 > **The product changed direction on 2026-09-24**: from a tool that audits any site, to an agent that
 > operates our own three sites (tommyandfurry.com, regtechapi.in, docboyz.in). Phases 6–11 in
 > [ROADMAP.md](ROADMAP.md) were rewritten around that. Phases 1–5 are unaffected and still stand.
-> Last updated: **2026-09-24**. Phases 1 to 5 are complete.
+> Last updated: **2026-09-26**. Phases 1 to 8 are complete (Search Console is connected for tommyandfurry.com only).
 
 ## Status at a glance
 
@@ -17,9 +17,9 @@
 | 4 — AI agent | 4 | AI summary, prioritized recs, quick wins vs strategic, fallback | ✅ **Done** |
 | 5 — Content generation | 5 | LinkedIn, YouTube, blog, content optimization | ✅ **Done** (all 4 formats verified live) |
 | 6 — Multi-site foundation | — | MySQL persistence, `sites` entity, score history per site | ✅ **Done** |
-| 7 — Google Search Console | — | Real ranking queries, impressions, position, striking-distance report | ⏭️ **Next** |
-| 8 — AI visibility tracker | — | Which queries cite us vs competitors, share of voice, trends | ⬜ Not started |
-| 9 — Competitor & gap intelligence | — | Discover + crawl competitors, content/page/keyword gaps | ⬜ Not started |
+| 7 — Google Search Console | — | Real ranking queries, impressions, position, striking-distance report | ✅ **Done** (1 of 3 sites connected) |
+| 8 — AI visibility tracker | — | Which queries cite us vs competitors, share of voice, trends | ✅ **Done** (+ PageSpeed Insights) |
+| 9 — Competitor & gap intelligence | — | Discover + crawl competitors, content/page/keyword gaps | ⏭️ **Next** |
 | 10 — Autonomous content pipeline | — | Agent picks its own topic, draft → review → publish | ⬜ Not started |
 | 11 — Publishing & scheduling | — | Per-site publish adapters, daily/weekly/monthly playbooks | ⬜ Not started |
 
@@ -234,20 +234,97 @@ quarter looks flat instead of being auto-scaled into a fake climb.
 **Demo 6:** *"Three sites, each with its own scores, history and agent context — and the dashboard says which one needs attention."*
 
 ---
-## Next task: Phase 7 (Google Search Console)
+## Phase 7: Done ✅
 
-**Two things outside the codebase come first, and one of them is losing value every day:**
+Checkpoint (verified live on 2026-09-26 against `sc-domain:tommyandfurry.com`, verified in GSC on 2026-09-23):
 
-1. **Verify all three domains in Google Search Console.** It records from the day of verification and cannot
-   backfill, so every week of delay is a week of ranking history gone permanently. Phase 7 is the single
-   biggest data unlock in the plan and it is free.
-2. **Give all three sites a sitemap.xml, and robots.txt where missing.** A 100-page crawl of
-   turtlemintinsurance.com next to a 1-page crawl of tommyandfurry.com shows the cost: a competitor exposes
-   100 crawlable pages, we expose one. Google sees what our crawler sees. Starting GSC collection before
-   this is fixed means the baseline measures a handicapped site.
+- [x] Search Console access through a **service account** (JWT signed with Node `crypto`, no `googleapis`), not OAuth
+- [x] Daily pull of query, page, impressions, clicks, position; first sync imports 16 months, later ones re-pull the last 5 days
+- [x] GSC queries joined to crawled pages: a "Search" tab on every page of a site-linked crawl
+- [x] Striking-distance report (#8–#20, ≥3 impressions) with an estimated click gain
+- [x] Position and CTR trend per query (expand any query row)
+- [x] 92 tests pass (`gsc.test.js` adds 8); desktop + 390px screenshots with no console errors or overflow
 
-Then [ROADMAP.md § Phase 7](ROADMAP.md#phase-7-google-search-console-real-ranking-data): OAuth, daily pull of
-query/page/impressions/clicks/position, joined to crawled pages, plus the striking-distance report.
+**What the first real data says:** 3 days, 75 impressions, 15 clicks, all clicks from brand searches. Non-brand
+is 5 impressions at an average of #18. Two of them are real signals: "term life insurance comparison" (#14) and
+"compare term life" (#8), both landing on `/comparison/`, a page our crawler never found. The striking-distance
+list is empty, which is expected at this volume. The code works; the data needs time.
+
+**Three bugs found by checking against the live data, not by tests:**
+
+1. **Per-query numbers were wrong when pulled with pages split out.** One search that shows two of our URLs
+   counts one impression per URL, and the position became the average of both URLs. "tommy and furry
+   insurance" read 22 impressions at #1.8; the truth is 10 at #1.0. On a real site this would have put top-3
+   queries into striking distance. Fixed with a third pull by `date × query` into `gsc_queries`.
+2. **Every MySQL timestamp was 5h30 off** (all crawl times too, not only GSC). Datetimes were written as UTC
+   strings but read back as local time. Fixed with `timezone: 'Z'` on the pool. Existing rows are correct as stored.
+3. A stored `status: 'syncing'` outlived a server restart. "Syncing" is now in memory only.
+
+**Also caught:** `server/.env.example` (committed) had the real PageSpeed API key pasted into it, and the
+service-account JSON sat in the repo root without being ignored. Neither was ever committed. The example is
+scrubbed and `.gitignore` now covers `secrets/` and Google key filenames.
+
+**Demo 7:** *"Here is every query Google shows us for, split into brand and non-brand. These are the ones on page
+two, and this is what moving them up is worth."* → Sites → Tommy & Furry → Search performance → expand a query.
+
+---
+## PageSpeed Insights: Done ✅ (added alongside Phase 7)
+
+- [x] Lighthouse runs through the PageSpeed API: scores, lab Core Web Vitals, fixes ranked by time saved, failed checks, CrUX field data when it exists
+- [x] Background queue (about 15s per run); default targets are the top 5 pages by GSC impressions; weekly retest
+- [x] "Page speed" panel on Search performance, sorted by impressions, with the trend and an expandable fix list
+
+**Finding:** `/tommyandfurry/` is the site's second most-seen page (31 impressions), and it scores **55 with a 10.8s
+mobile LCP**. The top fix is unused JavaScript (−3.2s). The home page's top fix is render-blocking requests (−2.4s).
+There's no field data for any page, not even for the whole domain, because traffic is too low for Chrome to report.
+One page scored 77 and then 83 on consecutive runs, so the UI says to trust the trend and not a single run.
+
+## Phase 8: Done ✅
+
+Checkpoint (verified live on 2026-09-26, Tommy & Furry, 22 questions, 2 sweeps, $0.22 total):
+
+- [x] Question sets per site and category, seeded from the site profile (AI) or GSC non-brand queries, always reviewed before adding
+- [x] Sweeps record cited (the answer's `[n]` markers) vs retrieved (among the ~20 sources read), rank, and every competing domain
+- [x] Share of voice, per-category breakdown, lost/gained vs the previous sweep, near misses (read but not cited)
+- [x] Per-question history dots and the full answer with its numbered sources
+- [x] Weekly sweeps are opt-in (`VISIBILITY_SCHEDULE=weekly`) because they cost money; each run shows its estimate first
+- [x] 105 tests pass (`pagespeed.test.js` 6, `visibility.test.js` 7)
+
+**Baseline:** Tommy & Furry is **cited in 0 of 22** buyer questions and isn't even among the sources read. Across the
+same questions the answers cite Policybazaar, HDFC ERGO and **joinditto.in (41% each)**. Ditto is an advisory
+broker, the closest like-for-like competitor, so it's the one Phase 9 should study first.
+
+**Things the live runs taught, all fixed:**
+
+1. Perplexity reads ~20 sources but cites ~12 in the answer. Counting "among the sources" as a win would have
+   overstated visibility, so the two are tracked separately.
+2. Three requests in parallel hit Perplexity's rate limit (4 of 22 questions failed). Now it runs 2 at a time with
+   3s/8s/20s backoff that honours `Retry-After`: the second sweep got 22 of 22.
+3. Questions imported from GSC ("term life insurance comparison") returned US sources (wsj.com, statefarm.com). Google
+   localises those searches; the answer engine does not, even with `country: IN`. The import note now says to add the market.
+
+---
+## Next task
+
+**Outside the codebase (you, not code):**
+
+1. **Add the service account to regtechapi.in and docboyz.in** once they're verified in Search Console: property →
+   Settings → Users and permissions → Add user → `ai-agent@ai-agent-509805.iam.gserviceaccount.com` (Restricted).
+   The Search performance screen shows this exact instruction, with a copy button.
+2. **Sitemap and robots.txt for all three sites, still outstanding.** The 30-page crawl of
+   `insurance.tommyandfurry.com` found only 5 pages, yet Google already shows `/comparison/`. Its links are
+   invisible without JavaScript. Then submit the sitemap in GSC → Sitemaps.
+3. **The Tommy & Furry site's domain is `tommyandfurry.com`, but the real site is `insurance.tommyandfurry.com`.**
+   "Crawl now" on the site page crawls the one-page root. Either change the crawl start URL or add a crawl default.
+
+4. **Decide on weekly AI-visibility sweeps.** 22 questions a week is about $0.12/week per site. Set
+   `VISIBILITY_SCHEDULE=weekly` in `server/.env` to turn it on; until then sweeps only run when you click.
+5. **Hand the /tommyandfurry/ speed findings to whoever builds the site** (unused JavaScript, image delivery, render-blocking CSS).
+
+**In code:** [Phase 9](ROADMAP.md#phase-9-competitor-and-keyword-gap-intelligence). Competitors are no longer a
+guess: the share-of-voice table names them per category. Start with joinditto.in. Small open items: brand
+detection misses "tommy insurance" (a per-site brand-terms field would fix it), and re-queuing PageSpeed
+runs lost to a restart relies on the weekly scheduler.
 
 **Still open, not blocking:** `AI_PROVIDER=perplexity` globally. Measured cost says Claude Sonnet 5 is roughly
 half the price for the audit agents and the LinkedIn/YouTube generators (no per-request search fee), while
@@ -256,7 +333,9 @@ Perplexity earns its premium on blog and optimize where live citations are real.
 
 ## Open issues / tech debt
 
-- Jobs are in memory (max 50, finished ones evicted first) and lost on server restart. Fixed in Week 7 (MongoDB).
+- ~~Jobs are in memory and lost on restart~~: fixed in Phase 6 (MySQL); in memory only when MySQL is unreachable.
+- GSC striking-distance gain uses an industry CTR curve and ignores the extra impressions page one brings, so it is a
+  conservative estimate rather than a forecast.
 - `.xml.gz` sitemaps are not parsed (skipped).
 - Client bundle is ~575 kB (one chunk). Code-split routes with `React.lazy` in Phase 6.
 - AEO/GEO heuristics are regex/markup based: `lists-present` counts nav `<ul>`s, byline detection is best-effort
@@ -299,6 +378,12 @@ Perplexity earns its premium on blog and optimize where live citations are real.
 | 2026-09-24 | Persistence is MySQL, not MongoDB | `DATABASE_URL` already points at MySQL; access is key-value with JSON blobs, not document queries, and Phase 6/7 want indexed score history |
 | 2026-09-24 | Phases reordered around data unlocks, not features | Crawling cannot produce ranking or citation data; GSC (free) and Perplexity citations are the two unlocks that make an agent possible |
 | 2026-09-24 | Content publishes through draft → review → publish, not straight to live | Insurance is YMYL: Google holds it to a higher accuracy bar and wrong coverage claims carry liability. Relaxing the gate later is a config change; publishing wrong content is not reversible |
+| 2026-09-26 | GSC via a service account, not OAuth | The agent runs unattended: no consent screen, no refresh tokens per site. Access is one "Add user" per property |
+| 2026-09-26 | Three GSC pulls (day, day×query, day×query×page) | Each finer split undercounts or misstates the coarser number; per-query position must come from the query-only pull |
+| 2026-09-26 | AI visibility asks Perplexity directly, as a plain user question | It measures Perplexity's own citations; a system prompt or schema would change the answer being measured |
+| 2026-09-26 | "Cited" means the answer text links us, not "among the sources" | The engine reads ~20 sources and cites ~12; only the cited ones reach the reader |
+| 2026-09-26 | Weekly visibility sweeps are opt-in | They spend money unattended; a person should turn that on |
+| 2026-09-26 | Keep our own copy of GSC data | Google deletes data after 16 months; our copy keeps it, and reports never wait on the API |
 | 2026-09-22 | Article-only GEO/AEO rules are `na` on non-editorial pages | A home or product page shouldn't fail "no author" / "no publish date" |
 | 2026-09-22 | Blocking AI *training* bots = warn, blocking AI *search* bots = fail | Opting out of training is a legitimate policy; opting out of search hides the site from AI answers |
 | 2026-09-22 | AI-crawler verdicts computed during the crawl and stored on `siteChecks` | The robots parser isn't serializable; re-parsing later would duplicate logic |
@@ -356,3 +441,18 @@ Perplexity earns its premium on blog and optimize where live citations are real.
   density pass across every screen and migrated all pages off `PageHeader`. Fixed two MySQL-store regressions
   the screenshots caught (`pagesCrawled` always 0, and `SELECT *` blowing the sort buffer on the jobs list).
   84 tests pass.
+
+- **2026-09-26 (session 6):** Built Phase 7. MySQL80 had failed to start at boot (a 45s service timeout), so the
+  fix was to start it and set it to Automatic (Delayed Start). tommyandfurry.com was verified in GSC on 2026-09-23;
+  set up a Google Cloud service account plus a PageSpeed key and verified both live before writing code. Built the
+  service-account auth, a sync with a daily scheduler, three GSC tables, reports (brand split, striking
+  distance, per-query trends, page join) and the Search performance UI. Checking the numbers against the live data
+  caught a per-query double-count and a 5h30 timezone shift across every MySQL timestamp; both fixed. Also
+  scrubbed a real API key out of the committed `.env.example`. 92 tests pass.
+
+- **2026-09-26 (session 6, continued):** Added PageSpeed Insights, with the parser built against a real Lighthouse 13
+  response (its advice moved into `metricSavings` insights), a background queue, and a panel ordered by GSC
+  impressions. Built Phase 8: question sets (suggested from the site profile or GSC, reviewed before adding),
+  Perplexity sweeps that separate cited from retrieved, share of voice, lost/gained, and the AI visibility screen.
+  Two live sweeps ($0.22): 0 of 22 cited, with Policybazaar, HDFC ERGO and joinditto.in leading. Fixed a rate-limit
+  loss (4 of 22 failed, then 22 of 22 after the fix) and a table-widening bug on mobile. 105 tests pass.

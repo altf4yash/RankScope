@@ -1,3 +1,4 @@
+import { gscStore } from '../store/gscStore.js';
 import { jobStore } from '../store/index.js';
 import { parseSiteInput, siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
@@ -18,12 +19,14 @@ async function findSite(id) {
 
 /** Latest crawl plus the score trend, so the sites list is useful without a second round trip. */
 async function withLatest(site) {
-  const history = await jobStore.history(site.id, 30);
+  const [history, gsc] = await Promise.all([jobStore.history(site.id, 30), gscStore.getState(site.id)]);
   const latest = history.at(-1) ?? null;
   return {
     ...site,
     latest,
     history,
+    // Search Console sync state, so lists can show which sites are connected without another request
+    gsc,
     // Movement since the previous crawl — the number that says whether the work is paying off
     delta: history.length >= 2 && latest?.overall != null && history.at(-2)?.overall != null
       ? latest.overall - history.at(-2).overall

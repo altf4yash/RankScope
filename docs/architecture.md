@@ -204,6 +204,70 @@ is the plain average of the pillar scores that exist. Site checks gained `llmsTx
 `aiCrawlers` (robots.txt verdict per AI bot, split into search vs training bots), computed during the crawl
 because the robots parser is not serialized onto the job.
 
+## Phase 7 — Google Search Console (implemented)
+
+**Auth** is a service account (`services/google/auth.js`): it signs its own JWT with Node's `crypto` and swaps
+it for a one-hour token, cached per scope. Chosen over OAuth because the agent runs unattended, so there is no
+user to click "Allow" and no refresh token to store; access is granted by adding the account's email as a
+user on each Search Console property. There is no `googleapis` dependency. The only scope requested is
+`webmasters.readonly`.
+
+**Sync** (`services/gsc/sync.js`): the property is auto-matched to the site's domain (a Domain property wins,
+since it covers subdomains; tommyandfurry.com's traffic lands on `insurance.`). The first sync imports 16
+months; later syncs re-pull the last 5 days, because GSC revises recent days. Each run makes three pulls
+(`date`, `date×query`, `date×query×page`; see DATA_MODEL) and replaces the whole date range in one
+transaction. It deletes and re-inserts instead of upserting, because a revised day can lose rows. An
+in-process scheduler checks hourly and syncs any site older than `GSC_SYNC_EVERY_HOURS` (24). A
+Google-side failure never throws: it is saved as `status: 'error'` with an actionable `lastError`.
+
+**Reports** (`services/gsc/report.js` → pure `metrics.js`): brand vs non-brand (brand spellings come from the
+domain label and site name, compared letters-only), striking distance with an estimated gain from an
+industry CTR curve, per-query trends, and the page join (`pageKey` normalizes protocol, `www.`, trailing slash
+and fragment).
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| GET | `/api/gsc/status` | Configured? Which service account? Which properties can it see? |
+| GET | `/api/sites/:id/gsc?days=28` | Overview (totals, comparison, brand split, striking distance, queries, pages) |
+| POST | `/api/sites/:id/gsc/sync` `{ full? }` | Pull now. Google errors come back as 200 with `state.status = 'error'` |
+| GET | `/api/sites/:id/gsc/query?q=&days=90` | One query's daily position/CTR and the pages it lands on |
+| GET | `/api/sites/:id/gsc/page?url=&days=90` | What one URL ranks for |
+
+UI: `/search/:siteId` (Search performance), a "Search" tab on the page detail screen, and a link from the site page.
+
+### PageSpeed Insights (with Phase 7)
+
+`services/pagespeed/`: `parse.js` (pure) reads Lighthouse 13, where speed advice moved into "insights" audits
+that report `metricSavings` per metric instead of `details.overallSavingsMs`. A run takes about 15s, so runs go
+through an in-process queue (2 at a time) and `POST` returns 202. Default targets are the site's top 5 pages
+by GSC impressions. URLs must be on the site's own domain, so the endpoint can't be pointed elsewhere. It
+retests weekly, and there's no field data (CrUX) until a page has enough Chrome traffic.
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| GET | `/api/sites/:id/pagespeed` | Latest run per page + trend, sorted by impressions |
+| POST | `/api/sites/:id/pagespeed` `{ urls?, strategy? }` | Queue runs (mobile default; `both` for desktop too) |
+
+## Phase 8 — AI visibility (implemented)
+
+`services/visibility/engine.js` asks Perplexity **directly**, whatever `AI_PROVIDER` is, because Perplexity's own
+citations are what is measured. It sends the question as a user would: no system prompt, no schema, only
+`user_location.country`. `citations.js` (pure) separates *retrieved* (among the sources read) from *cited*
+(an `[n]` marker in the answer), groups sources by registrable domain, and computes share of voice and
+lost/gained queries. `index.js` runs sweeps with 2 in parallel. The first live sweep at 3 in parallel lost 4
+of 22 questions to 429s, so retries now back off 3s/8s/20s and honour `Retry-After`. Suggested questions
+come from the site profile (one model call) or GSC non-brand queries. A person always reviews them before
+they're added, because each one is a recurring cost. Weekly sweeps are opt-in (`VISIBILITY_SCHEDULE=weekly`).
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| GET | `/api/sites/:id/visibility` | Report: latest sweep, share of voice, per-question history |
+| POST | `/api/sites/:id/visibility/questions` `{ questions }` | Track questions |
+| DELETE | `/api/sites/:id/visibility/questions/:questionId` | Stop tracking (past checks kept) |
+| GET | `/api/sites/:id/visibility/suggestions?from=ai\|gsc` | Candidates to review |
+| POST | `/api/sites/:id/visibility/sweep` | Start a sweep (202; poll the report) |
+| GET | `/api/sites/:id/visibility/checks/:checkId` | One full answer with its sources |
+
 ## Development Phases
 
 Phase 1: Foundation → Phase 2: SEO → Phase 3: AEO/GEO → Phase 4: AI Agent → Phase 5: Content → Phase 6: Dashboard

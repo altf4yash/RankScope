@@ -19,6 +19,8 @@ const CRUMBS = [
   { match: /^\/$/, trail: ['Dashboard'] },
   { match: /^\/sites$/, trail: ['Sites'] },
   { match: /^\/sites\/[^/]+$/, trail: ['Sites', 'Site'] },
+  { match: /^\/search(\/[^/]+)?$/, trail: ['Search performance'] },
+  { match: /^\/visibility(\/[^/]+)?$/, trail: ['AI visibility'] },
   { match: /^\/crawls$/, trail: ['Crawls'] },
   { match: /^\/crawls\/[^/]+$/, trail: ['Crawls', 'Crawl'] },
   { match: /^\/crawls\/[^/]+\/pages\/[^/]+$/, trail: ['Crawls', 'Crawl', 'Page'] },

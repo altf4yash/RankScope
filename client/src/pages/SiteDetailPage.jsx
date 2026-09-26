@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ExternalLink, Pencil, Play, Trash2 } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Pencil, Play, Trash2, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -74,6 +74,11 @@ export function SiteDetailPage() {
               <a href={`https://${site.domain}`} target="_blank" rel="noreferrer">
                 {site.domain} <ExternalLink className="size-3.5" />
               </a>
+            </Button>
+            <Button variant="outline" size="sm" className="h-8" asChild>
+              <Link to={`/search/${site.id}`}>
+                <TrendingUp className="size-3.5" /> Search performance
+              </Link>
             </Button>
             <Button variant="outline" size="sm" className="h-8" onClick={() => setEditing((value) => !value)}>
               <Pencil className="size-3.5" /> {editing ? 'Cancel' : 'Edit'}
