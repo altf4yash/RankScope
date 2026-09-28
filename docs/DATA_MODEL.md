@@ -342,6 +342,102 @@ sweeps[] (oldest first), latest: { sweep, shareOfVoice: { queries, rows[] }, los
 categories[] }, queries: [{ ...question, latest: { id, status, cited, citedRank, retrieved, retrievedRank,
 mentioned, topCited[] }, history: [{ sweepId, status, cited, citedRank, retrieved }] }] }`.
 
+## Competitors and gaps (`store/competitorStore.js`, Phase 9)
+
+| Table | Row |
+|-------|-----|
+| `competitors` | `{ id, siteId, domain, name, kind: 'competitor'|'reference', status: 'tracked'|'ignored', source: 'citation'|'manual', firstSeenAt, updatedAt, cited, retrieved, queries, bestCitedRank, lastJobId, crawledAt, profile }` (unique per site+domain) |
+
+Rows are **upserted**: discovery refreshes `cited`/`retrieved`/`queries`/`bestCitedRank` and nothing else, so a
+`kind` or `status` someone corrected by hand survives the next sweep. A competitor's crawl is a normal
+`crawl_jobs` row with `site_id = NULL`; `lastJobId` points at the newest one.
+
+`profile` (built by `services/competitors/profile.js` from a finished crawl, and cached so the report never
+loads pages):
+
+```js
+{
+  pagesCrawled, pagesSucceeded, avgWordCount,
+  pageTypes: [{ type: 'faq', label: 'FAQ', count, pages: [{ url, title }] }],  // max 5 example pages
+  schemaTypes: { FAQPage: 3, Organization: 1 },
+  topics: [{ phrase: 'pet insurance claim', count, pages }],   // `pages` = how many pages carry it
+  scores: { seo, aeo, geo, overall },
+}
+```
+
+`GET /api/sites/:id/competitors` →
+
+```js
+{
+  baseline: { jobId, url, finishedAt, pagesCrawled } | null,   // our crawl the gaps are measured against
+  ourProfile,                                                   // same shape as a competitor profile
+  sources: { citations: { sweepId, startedAt, questions } | null,
+             searchConsole: { from, to, queries } | null },
+  competitors: [{ ...row, profile: <counts only>, running: { jobId, startedAt } | null }],
+  counts: { tracked, crawled, total, thin: [{ domain, pages }] },  // `thin` = crawled but under 3 pages
+  gaps: {
+    pages:    [{ type, label, needs, competitors: [{ domain, cited, example }], coverage, citedBy }],
+    content:  [{ topic, competitors: [{ domain, pages }], pages, citedBy, coverage }],
+    keywords: [{ query, category, nearMiss, retrievedRank, competitors: [domain],
+                 impressions, clicks, position, evidence: ['citations'|'search-console'] }],
+  },
+  queue: [{ kind: 'page'|'topic'|'query', title, detail, priority: 0-100, reasons: [string] }],  // max 50
+}
+```
+
+A gap needs **two or more** competitors to appear. `coverage` is the share of *usable* competitor profiles that
+have it — a competitor whose crawl produced fewer than 3 pages (a JavaScript shell) is excluded from both sides
+rather than counted as not having it, and is listed in `counts.thin`. `citedBy` sums the citations held by the competitors who have it — what the gap is plausibly costing.
+
+## Drafts and the review queue (`store/draftStore.js`, Phase 10)
+
+| Table | Row |
+|-------|-----|
+| `drafts` | `{ id, siteId, kind: 'page'|'topic'|'query', format: 'page'|'blog'|'linkedin'|'youtube', status: 'draft'|'approved'|'rejected'|'published', title, topic, brief, content, markdown, scores, priority, provider, model, costUsd, reviewNotes, reviewedAt, createdAt, updatedAt }` |
+
+`topic` stores the **gap's own key** (the page type, the query, or the topic phrase), not a display
+title — it is what `pickNextGap` compares against so the agent never drafts the same gap twice.
+`list()` never selects `content` or `markdown`: a queue of 40 drafts is megabytes of article text the
+list view shows none of.
+
+`brief` (from `services/pipeline/briefs.js`) is kept alongside the content so "why did we write this?"
+is answerable from the row months later, after the gap report has moved on:
+
+```js
+{
+  kind, format, topic, keywords: [string],   // [] for a page gap: it has no phrase to rank for
+  audience, pageType, priority,
+  rationale: [string],                        // the Phase 9 `reasons`, verbatim
+  evidence: {                                 // shape varies by kind
+    targetQuery, category, googlePosition, googleImpressions, googleClicks,
+    nearMiss,                                 // read by the engine, cited elsewhere
+    citedInstead: [domain],
+    competitorPages: [url],                   // page gaps: the URLs to read first
+    pageType, mustContain, coverage,          // page gaps
+    topic, competitorPageCount,               // topic gaps
+  },
+  notes,                                      // the evidence rendered as instructions for the model
+}
+```
+
+`scores` (from `services/pipeline/scoreDraft.js`) is each pillar exactly as `analyzePageRules`
+returns it, plus `overall`, `wordCount` and `excluded`:
+
+```js
+{ seo: { score, grade, counts, issues[], passed[] }, aeo: {…}, geo: {…},
+  overall, wordCount, excluded: ['technical', 'images', 'links'] }
+```
+
+`GET /api/sites/:id/pipeline` → `{ configured, counts: { draft, approved, rejected, published },
+costUsd, drafts[], competitors[], nextUp: { baseline, counts, queueSize, alreadyDrafted, next, alternatives[] } }`.
+`next` is a queue entry plus its `brief` and a `queueIndex`; the queue is rebuilt per request, so
+position is how a caller names a gap. `next` is null when every gap already has a draft.
+
+`GET /api/sites/:id/pipeline/fixes` → `{ job: { id, url, finishedAt }, totalFixes, readyToPaste,
+pages: [{ pageId, url, title, fixes: [{ ruleId, pillar, priority, title, problem, language, code,
+needsWriting, note }] }] }`. `needsWriting` marks a fix that still needs a human sentence (a seeded
+meta description) as opposed to one that can be pasted unchanged (a canonical tag).
+
 ## Socket.io events
 
 Client → server: `crawl:subscribe` (jobId), `crawl:unsubscribe` (jobId). Room = `job:<id>`.

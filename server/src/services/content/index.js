@@ -5,6 +5,7 @@ import { HttpError } from '../../utils/errors.js';
 import { blogToMarkdown, generateBlog } from './generators/blog.js';
 import { generateLinkedIn, linkedInToMarkdown } from './generators/linkedin.js';
 import { generateOptimization, optimizeToMarkdown } from './generators/optimize.js';
+import { generatePage, pageToMarkdown } from './generators/page.js';
 import { generateYouTube, youTubeToMarkdown } from './generators/youtube.js';
 
 /**
@@ -20,6 +21,8 @@ const GENERATORS = {
   youtube: { generate: generateYouTube, toMarkdown: youTubeToMarkdown },
   blog: { generate: generateBlog, toMarkdown: blogToMarkdown },
   optimize: { generate: generateOptimization, toMarkdown: optimizeToMarkdown },
+  // Phase 10: a whole site page of a named type, for a Phase 9 page gap
+  page: { generate: generatePage, toMarkdown: pageToMarkdown },
 };
 
 /** Markdown for the copy and download buttons. */
@@ -65,7 +68,14 @@ export async function generateContent(options, context = {}) {
     costUsd: meta.usage?.cost?.total_cost ?? null,
     // Present only for a search-grounded provider: the pages the figures in the copy came from
     sources: meta.sources ?? null,
-    options: { topic: options.topic, keywords: options.keywords, audience: options.audience, tone: options.tone, length: options.length },
+    options: {
+      topic: options.topic,
+      keywords: options.keywords,
+      audience: options.audience,
+      tone: options.tone,
+      length: options.length,
+      pageType: options.pageType ?? null,
+    },
     content,
     markdown: generator.toMarkdown(content),
     keywordReport,

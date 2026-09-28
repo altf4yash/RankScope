@@ -223,7 +223,7 @@ test('buildPageBrief handles a page with no analysis at all', () => {
 test('toMarkdown dispatches per format and rejects unknown ones', () => {
   assert.match(toMarkdown('blog', BLOG), /^# How to pick trail shoes$/m);
   assert.throws(() => toMarkdown('tiktok', {}), /Unknown content format/);
-  assert.deepEqual(FORMATS, ['linkedin', 'youtube', 'blog', 'optimize']);
+  assert.deepEqual(FORMATS, ['linkedin', 'youtube', 'blog', 'optimize', 'page']);
 });
 
 test('provider errors become our status and our wording, not the provider\'s', () => {

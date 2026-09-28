@@ -139,11 +139,9 @@ export class MySqlJobStore {
   async get(id) {
     const [rows] = await this.#pool.execute('SELECT * FROM crawl_jobs WHERE id = ?', [id]);
     if (!rows.length) return null;
-    const [pages] = await this.#pool.execute(
-      'SELECT data FROM crawl_pages WHERE job_id = ? ORDER BY CAST(page_id AS UNSIGNED), page_id',
-      [id],
-    );
-    return this.#toJob(rows[0], pages.map((row) => parseJson(row.data, {})));
+    // Ordered in Node, not by MySQL: see `orderPageRows`
+    const [pages] = await this.#pool.execute('SELECT page_id, data FROM crawl_pages WHERE job_id = ?', [id]);
+    return this.#toJob(rows[0], orderPageRows(pages).map((row) => parseJson(row.data, {})));
   }
 
   /**
@@ -280,4 +278,26 @@ export class MySqlJobStore {
       cancelRequested: false,
     };
   }
+}
+
+/**
+ * Crawl pages in crawl order, sorted here rather than by MySQL.
+ *
+ * `crawl_pages.data` holds a page's full extracted text, so a content-heavy 25-page crawl is several
+ * megabytes; an `ORDER BY` over rows that wide blows the sort buffer (`ER_OUT_OF_SORTMEMORY`) and the
+ * whole crawl fails to open. bajajgeneralinsurance.com was the first crawl big enough to trip it. The
+ * rows are parsed into memory anyway, so sorting on the small key costs nothing.
+ *
+ * Page ids are numeric strings ("1", "2", … "25") and must sort numerically: lexical order puts page
+ * 10 before page 2. Anything non-numeric sorts after the numbers, by text.
+ */
+export function orderPageRows(rows) {
+  return [...rows].sort((a, b) => {
+    const left = Number(a.page_id);
+    const right = Number(b.page_id);
+    return (
+      (Number.isNaN(left) ? Infinity : left) - (Number.isNaN(right) ? Infinity : right) ||
+      String(a.page_id).localeCompare(String(b.page_id))
+    );
+  });
 }

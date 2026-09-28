@@ -15,6 +15,8 @@ export function createApp(io) {
   const app = express();
 
   app.disable('x-powered-by');
+  // Competitor crawls are started from the sites router, which is not built per-io like the crawl one
+  app.set('io', io);
   app.use(cors({ origin: config.clientOrigins }));
   app.use(express.json({ limit: '1mb' }));
 

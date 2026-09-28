@@ -268,6 +268,84 @@ they're added, because each one is a recurring cost. Weekly sweeps are opt-in (`
 | POST | `/api/sites/:id/visibility/sweep` | Start a sweep (202; poll the report) |
 | GET | `/api/sites/:id/visibility/checks/:checkId` | One full answer with its sources |
 
+## Phase 9 — Competitors and gap intelligence (implemented)
+
+Nothing here is bought. Competitors come from the Phase 8 sweeps (`services/competitors/discovery.js`
+ranks the domains cited instead of us, over the last 4 finished sweeps), their content comes from the
+Phase 1 crawler, and demand comes from Search Console. The whole phase is a join over data the earlier
+phases already pay for, which is why it was scheduled after 7 and 8.
+
+A competitor's crawl is an ordinary `crawl_jobs` row with `site_id = NULL` — a competitor is not one of
+our sites — so it streams progress, is analyzed and is browsable like any other crawl. `startCrawlJob`
+grew an `onFinish` hook for this; the competitor row keeps `last_job_id` and a cached `profile`, so
+building the report never loads a competitor's pages.
+
+`profile.js` (pure) classifies each page into the types in `PAGE_TYPES` (FAQ, About, Contact, comparison,
+pricing, guide, blog, glossary, reviews, claims, legal) by URL path first and title second — and counts an
+FAQ *block* (3+ question headings, or `FAQPage` markup) as FAQ coverage even without an `/faq` URL,
+because that is what actually gets quoted. Topics are the phrases recurring across a site's own headings,
+ranked by how many pages carry them rather than by raw count, so nav boilerplate does not become a topic.
+The same function builds our baseline, so both sides of every gap are measured identically.
+
+`gaps.js` (pure) needs **two** competitors before calling something a gap: one competitor doing something
+is their strategy, most of them doing it is the shape of the market. `prioritize()` scores each gap 0–100
+from log-scaled GSC impressions (40%), competitors cited where we are not (35%), competitor coverage (15%)
+and a near-miss bonus (10%), and returns `reasons` in words — a priority nobody can argue with is a
+priority nobody trusts.
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| GET | `/api/sites/:id/competitors` | The gap report: competitors, three gap lists, ranked queue |
+| POST | `/api/sites/:id/competitors/discover` | Refresh the list from recent sweeps (free, idempotent) |
+| POST | `/api/sites/:id/competitors` `{ domain }` | Track one by hand |
+| GET | `/api/sites/:id/competitors/:competitorId` | One competitor's full profile |
+| PATCH | `/api/sites/:id/competitors/:competitorId` `{ kind?, status?, name? }` | Reclassify or ignore |
+| DELETE | `/api/sites/:id/competitors/:competitorId` | Stop tracking (its crawl is kept) |
+| POST | `/api/sites/:id/competitors/:competitorId/crawl` `{ maxPages?, render? }` | Queue a crawl (202) |
+
+## Phase 10 — Autonomous content pipeline (implemented)
+
+The agent picks its own topic, writes against a brief carrying real evidence, scores what it wrote
+with our own rules, and leaves it in a review queue. **Nothing in this phase publishes, and there is
+no code path that could** — see the guardrail below.
+
+`services/pipeline/briefs.js` (pure) turns a Phase 9 queue entry into a brief. That is the whole of
+"the agent picks its topic": Phase 9 already ranks what is worth writing and why, so choosing is a
+read from that queue rather than a fresh judgement. What the brief adds is the evidence — the query we
+lose, our position for it, who is cited instead, and which of their pages to read — rendered as
+*instructions* rather than background, because a model will nod at context and ignore it.
+`pickNextGap` skips anything already drafted, matching on the gap's own text since a rebuilt queue has
+no stable ids.
+
+`services/pipeline/scoreDraft.js` renders the draft to HTML (`draftHtml.js`) and pushes it through
+**the crawler's own extractor and the real page rules**. Nothing reimplements a check, so a draft
+scoring 82 means what a crawled page scoring 82 means. The `technical`, `images` and `links` rule
+categories are excluded — HTTPS, redirects, canonicals, real assets and real URLs belong to the site,
+not the writing — and they are *excluded*, not auto-passed, because a fake pass inflates the number.
+
+`services/content/generators/page.js` is a new format for a Phase 9 **page gap**: a comparison page is
+a decision tool built around a table, a pricing page has to carry real figures, an FAQ page is a list
+of answers. Running all of those through the article prompt produces a blog post with the wrong title.
+
+`services/pipeline/technicalFixes.js` (pure) emits applicable code per rule id — the actual canonical
+tag, the FAQPage JSON-LD built from the questions already on the page, a keep/demote list for two H1s.
+Each fix is marked `needsWriting` or paste-ready, so a truncated description never gets shipped as if
+it were finished. Issues with no emitter are dropped rather than passed through as prose.
+
+> **Guardrail — insurance is YMYL.** Google holds money/health/insurance pages to a higher accuracy
+> bar, and a wrong statement about what a policy covers carries real liability. Drafts are created as
+> `draft`; only a person moves one to `approved`, which means *cleared to publish*, not live. The
+> review endpoint refuses to set `published` at all. Relaxing this is a Phase 11 decision.
+
+| Method | Route | Purpose |
+|--------|-------|---------|
+| GET | `/api/sites/:id/pipeline` | Review queue, spend, and what the agent would write next |
+| POST | `/api/sites/:id/pipeline/drafts` `{ queueIndex?, tone?, length? }` | Write one draft (omit `queueIndex` for one-click) |
+| GET | `/api/sites/:id/pipeline/drafts/:draftId` | One draft in full, with its markdown and brief |
+| PATCH | `/api/sites/:id/pipeline/drafts/:draftId` `{ status, notes? }` | Approve / reject (never `published`) |
+| DELETE | `/api/sites/:id/pipeline/drafts/:draftId` | Discard |
+| GET | `/api/sites/:id/pipeline/fixes` | Technical fixes as pasteable code, from the newest crawl |
+
 ## Development Phases
 
 Phase 1: Foundation → Phase 2: SEO → Phase 3: AEO/GEO → Phase 4: AI Agent → Phase 5: Content → Phase 6: Dashboard

@@ -5,7 +5,8 @@
 > **The product changed direction on 2026-09-24**: from a tool that audits any site, to an agent that
 > operates our own three sites (tommyandfurry.com, regtechapi.in, docboyz.in). Phases 6–11 in
 > [ROADMAP.md](ROADMAP.md) were rewritten around that. Phases 1–5 are unaffected and still stand.
-> Last updated: **2026-09-26**. Phases 1 to 8 are complete (Search Console is connected for tommyandfurry.com only).
+> Last updated: **2026-09-28**. Phases 1 to 10 are complete. Work is focused on **tommyandfurry.com only** for now;
+> regtechapi.in and docboyz.in are parked (neither is verified in Search Console yet).
 
 ## Status at a glance
 
@@ -19,9 +20,9 @@
 | 6 — Multi-site foundation | — | MySQL persistence, `sites` entity, score history per site | ✅ **Done** |
 | 7 — Google Search Console | — | Real ranking queries, impressions, position, striking-distance report | ✅ **Done** (1 of 3 sites connected) |
 | 8 — AI visibility tracker | — | Which queries cite us vs competitors, share of voice, trends | ✅ **Done** (+ PageSpeed Insights) |
-| 9 — Competitor & gap intelligence | — | Discover + crawl competitors, content/page/keyword gaps | ⏭️ **Next** |
-| 10 — Autonomous content pipeline | — | Agent picks its own topic, draft → review → publish | ⬜ Not started |
-| 11 — Publishing & scheduling | — | Per-site publish adapters, daily/weekly/monthly playbooks | ⬜ Not started |
+| 9 — Competitor & gap intelligence | — | Discover + crawl competitors, content/page/keyword gaps | ✅ **Done** |
+| 10 — Autonomous content pipeline | — | Agent picks its own topic, draft → review → publish | ✅ **Done** |
+| 11 — Publishing & scheduling | — | Per-site publish adapters, daily/weekly/monthly playbooks | ⏭️ **Next** |
 
 Detailed specs for each phase: [ROADMAP.md](ROADMAP.md).
 
@@ -304,32 +305,153 @@ broker, the closest like-for-like competitor, so it's the one Phase 9 should stu
    localises those searches; the answer engine does not, even with `country: IN`. The import note now says to add the market.
 
 ---
+## Phase 9: Done ✅
+
+Checkpoint (verified live on 2026-09-28 against tommyandfurry.com, with hdfcergo.com, acko.com and joinditto.in
+crawled at 25 pages each):
+
+- [x] Discover and rank the top 10–20 competitors per site/category — **30 domains from 2 sweeps / 40 questions**,
+      ranked by citations, with a `reference` class (Wikipedia, regulators, Forbes, Moneycontrol) split off from real competitors
+- [x] Crawl them with the existing crawler; store their structure, topics and schema coverage
+- [x] Content gap: topics and page types they cover and we do not
+- [x] Page gap, with what each page must contain (`PAGE_TYPES[].needs`, written as a brief, not a label)
+- [x] Keyword gap: questions where a tracked competitor is cited and we are not, joined to GSC impressions
+- [x] Prioritised by impressions (GSC) and citation share (Phase 8), with `reasons` in words on every row
+- [x] 126 tests pass (`competitors.test.js` adds 20, plus a page-ordering regression test)
+
+Delivered:
+- [x] `competitors` table; a competitor's crawl is an ordinary `crawl_jobs` row with `site_id = NULL`, so the whole
+      extractor/analysis/UI stack works on them unchanged. `startCrawlJob` grew an `onFinish` hook for it.
+- [x] `services/competitors/`: `discovery.js` (rank + classify), `profile.js` (page types, topics, schema),
+      `gaps.js` (three gaps + `prioritize` + a merged queue), `index.js` (discovery, crawl queue, report)
+- [x] Rows are **upserted**: discovery refreshes citation stats only, so a `kind`/`status` corrected by hand survives
+- [x] API: `GET/POST /api/sites/:id/competitors`, `POST …/discover`, `GET/PATCH/DELETE …/:competitorId`, `POST …/:competitorId/crawl`
+- [x] UI: `/competitors/:siteId` with three tabs (What to do first / Gaps / Competitors), sidebar item, desktop + mobile verified (no overflow, no console errors)
+
+**Baseline:** all three crawled competitors have a **comparison page and a pricing page**; Tommy & Furry has
+neither. Their scores are 85–88 overall (joinditto.in 88, and it is the only one with guides, a blog and a claims
+section). Ours is 46. 22 of 22 tracked questions are lost to a competitor.
+
+**Things the live run taught, all fixed:**
+
+1. **A queued competitor crawl could deadlock.** `execute()` marked the crawl running *after* awaiting
+   `startCrawlJob`, but `onFinish` can fire first on a small site — the poll loop then waited on a key that was
+   deleted before it was set and held the concurrency slot forever. It now marks running first and waits on a
+   promise instead of polling. joinditto.in was the row that exposed it (stuck at `queued`, never started).
+2. **The first content gap was noise.** "Frequently asked questions" came top (the page gap saying the same thing
+   twice), and "insurance plan"/"insurance plans"/"health insurance plan" were three rows for one subject. Plurals
+   now merge, a phrase contained in a nearly-as-common longer one is dropped (the n-gram collapse `keywords.js`
+   already does), and page-type/legal boilerplate is filtered out.
+3. **Ten gaps scored exactly 50 and sat unordered.** `prioritize()` gained a small log-scaled `reach` term
+   (competitor pages behind a topic, citations behind a page type) purely to break ties.
+4. **A one-page crawl is not a profile.** zurichkotak.com and icicilombard.com are JavaScript shells that serve a
+   crawler nothing, and counting them as competitors that "do not have a pricing page" pushed Pricing down to 67%
+   when all four competitors we can actually see have one. Profiles under 3 pages are now excluded from both sides
+   of every gap (`MIN_PROFILE_PAGES`) and named on the screen as "too thin to use" rather than dropped silently.
+   The same crawls put "access denied" and "quick links" in the content gap; error pages and nav furniture are
+   filtered out too.
+5. **Opening a big competitor crawl returned a 500** ("Could not load crawl"). `MySqlJobStore.get()` asked MySQL to
+   `ORDER BY` the pages, and `crawl_pages.data` holds each page's full extracted text — several megabytes for a
+   content-heavy 25-page site — so the sort buffer overflowed (`ER_OUT_OF_SORTMEMORY`). bajajgeneralinsurance.com
+   was the first crawl large enough to trip it. Ordering moved into Node (`orderPageRows`, numeric, with a
+   regression test). This is a **Phase 6 bug**, not a Phase 9 one: Phase 9 only made it reachable by pointing the
+   crawler at sites far heavier than our own. It is the second place the same failure has appeared, after the
+   jobs list.
+
+**Known limitation, not a bug:** the content gap is generic ("insurance plan", "insurance policy") because our
+baseline crawl is **5 pages and mostly legal text**. It will sharpen on its own once the site's links are
+crawlable — the gap is measured against whatever our newest crawl found, and the screen names that crawl and its date.
+
+---
+## Phase 10: Done ✅
+
+Checkpoint (verified live on 2026-09-28 against tommyandfurry.com):
+
+- [x] **One-click generate**: no topic or keyword input — the agent reads the Phase 9 queue, picks the highest-value
+      gap it has not drafted, and shows what it chose and why *before* anyone spends a model call
+- [x] **Briefs carry real data**: target query, our Google position and impressions, who is cited instead, and the
+      competitor URLs to read first — rendered as instructions, not background
+- [x] **Page-gap content**: a new `page` format writes the actual page (FAQ, comparison, pricing, about, contact,
+      claims, glossary, guide, reviews), each with its own rules
+- [x] **Technical fixes as applicable code**: real canonical tags, FAQPage JSON-LD built from the questions already
+      on the page, breadcrumbs from the URL path, a keep/demote list for duplicate H1s
+- [x] **Draft → review queue → publish**: drafts start as `draft`; the review endpoint refuses `published` outright
+- [x] **Every draft scored by our own rules** before it reaches the queue
+- [x] 148 tests pass (`pipeline.test.js` adds 21)
+
+Delivered:
+- [x] `drafts` table + `store/draftStore.js`; `list()` never selects `content`/`markdown`
+- [x] `services/pipeline/`: `briefs.js` (gap → brief, pure), `draftHtml.js` (draft → HTML, pure),
+      `scoreDraft.js` (score with the real extractor + real rules), `technicalFixes.js` (issue → code, pure),
+      `index.js` (choose, write, review, fix report)
+- [x] `services/content/generators/page.js` + `schema.js` (FAQPage / HowTo / Article JSON-LD built in code)
+- [x] API: `GET/POST /api/sites/:id/pipeline*`, `GET …/pipeline/fixes`
+- [x] UI: `/pipeline/:siteId` (Next up / Review queue / Technical fixes) and `/pipeline/:siteId/drafts/:draftId`
+      (Content / Why this / Scoring), sidebar item, desktop + mobile verified with no overflow and no console errors
+
+**The scoring decision worth keeping:** a draft is rendered to HTML and pushed through the crawler's own
+extractor and the real page rules, so a draft scoring 82 means exactly what a crawled page scoring 82 means.
+The `technical`, `images` and `links` categories are excluded (a draft controls none of them) and are excluded
+rather than auto-passed, because a fake pass inflates the number instead of removing it.
+
+**Live proof:** the agent chose the Pricing page gap, wrote a 1,983-word page against it, and scored itself
+**SEO 98 / AEO 94 / GEO 70** for **$0.057** on perplexity/sonar-pro. It marked six things it refused to invent
+(broker licence number, live quote URLs, GST treatment, support phone), which is the YMYL guardrail working as
+intended. The technical-fix report emits **29 fixes across 5 pages, 11 of them paste-ready**, including valid
+FAQPage JSON-LD built from the homepage's own 7 question headings.
+
+**Things the live runs taught, all fixed:**
+
+1. **The brief handed a pricing page the keyword "Motor".** A page gap has no target phrase, so `keywordsFor`
+   was falling through to the site's first category, and the draft then failed `keyword-in-title` for not being
+   about motor insurance. Page gaps now carry no primary keyword and the analyzer detects the real one from the
+   title and H1 — it found "insurance pricing". SEO went 88 → 98.
+2. **`normalizeSources` had been dead code since Phase 5.** It was defined in `blog.js`, never called, and
+   `content.sources` was never set, so the Sources section in the blog markdown had never once rendered. Sources
+   are now attached to the content and rendered as real outbound links, which is what GEO's `citations` rule
+   grades and what makes a figure in the copy checkable.
+3. **The seeded meta description was the navigation menu.** `content.text` starts with the nav on most sites and
+   the first full stop lands after it, so the "first sentence" was the whole menu. Seeds now come from fields
+   that are prose by construction (Open Graph description, then the first paragraph under a heading); with
+   neither, there is no seed and the placeholder stands. The homepage now seeds
+   *"Compare top insurance plans for Health, Motor, Travel, Marine, Pet & Business."*
+4. A stray token (`several`) left in an emitter parsed as a valid identifier, so `node --check` passed and it
+   would have thrown only at runtime. Caught by reading the file, not by the syntax check.
+
+---
 ## Next task
+
+**Scope right now: tommyandfurry.com only.** regtechapi.in and docboyz.in are parked until they are verified in
+Search Console; nothing in the code prevents them, they just have no data behind them.
 
 **Outside the codebase (you, not code):**
 
-1. **Add the service account to regtechapi.in and docboyz.in** once they're verified in Search Console: property →
-   Settings → Users and permissions → Add user → `ai-agent@ai-agent-509805.iam.gserviceaccount.com` (Restricted).
-   The Search performance screen shows this exact instruction, with a copy button.
-2. **Sitemap and robots.txt for all three sites, still outstanding.** The 30-page crawl of
-   `insurance.tommyandfurry.com` found only 5 pages, yet Google already shows `/comparison/`. Its links are
-   invisible without JavaScript. Then submit the sitemap in GSC → Sitemaps.
-3. **The Tommy & Furry site's domain is `tommyandfurry.com`, but the real site is `insurance.tommyandfurry.com`.**
-   "Crawl now" on the site page crawls the one-page root. Either change the crawl start URL or add a crawl default.
+1. **Deploy the SEO changes already made to the Tommy & Furry site**, then re-crawl it. Until then the audit, the
+   gap lists and the pipeline's baseline all read the old 5-page crawl. One crawl refreshes all three.
+2. **Review the approved pricing-page draft** and supply the six things the generator refused to invent (broker
+   licence number, live quote URLs, GST treatment, support phone, insurer names, real worked examples).
+3. **The 11 paste-ready technical fixes** on `/pipeline` → Technical fixes are safe to apply as-is: canonical tags,
+   FAQPage JSON-LD, breadcrumbs. The other 18 need a sentence written first.
+4. **Sitemap and robots.txt, still outstanding.** The 30-page crawl found only 5 pages because the links need
+   JavaScript, yet Google already shows `/comparison/`. Then submit the sitemap in GSC → Sitemaps.
+5. **The site's domain is `tommyandfurry.com` but the real site is `insurance.tommyandfurry.com`.** "Crawl now" on
+   the site page crawls the one-page root. Either change the crawl start URL or add a crawl default.
+6. **Decide on weekly AI-visibility sweeps** (~$0.12/week). `VISIBILITY_SCHEDULE=weekly` in `server/.env`.
 
-4. **Decide on weekly AI-visibility sweeps.** 22 questions a week is about $0.12/week per site. Set
-   `VISIBILITY_SCHEDULE=weekly` in `server/.env` to turn it on; until then sweeps only run when you click.
-5. **Hand the /tommyandfurry/ speed findings to whoever builds the site** (unused JavaScript, image delivery, render-blocking CSS).
+**In code:** [Phase 11](ROADMAP.md#phase-11-publishing-and-scheduled-autonomy) — per-site publish adapters and
+scheduled playbooks. The draft store already has a `published` status that nothing can set; Phase 11 is what earns
+the right to set it, and the YMYL guardrail says the approval gate stays.
 
-**In code:** [Phase 9](ROADMAP.md#phase-9-competitor-and-keyword-gap-intelligence). Competitors are no longer a
-guess: the share-of-voice table names them per category. Start with joinditto.in. Small open items: brand
-detection misses "tommy insurance" (a per-site brand-terms field would fix it), and re-queuing PageSpeed
-runs lost to a restart relies on the weekly scheduler.
+Small open items carried forward: brand detection misses "tommy insurance" (a per-site brand-terms field would fix
+it); re-queuing PageSpeed runs lost to a restart relies on the weekly scheduler; a competitor crawl queued when the
+server restarts is orphaned as a `queued` job row; the client bundle is ~740 kB in one chunk and should be
+code-split with `React.lazy`.
 
 **Still open, not blocking:** `AI_PROVIDER=perplexity` globally. Measured cost says Claude Sonnet 5 is roughly
 half the price for the audit agents and the LinkedIn/YouTube generators (no per-request search fee), while
-Perplexity earns its premium on blog and optimize where live citations are real. The per-purpose override
-(~15 lines in `aiClient.js`) was proposed and not built.
+Perplexity earns its premium on blog, page and optimize where live citations are real — the pricing page draft
+came back with 15 real sources including irdai.gov.in. The per-purpose override (~15 lines in `aiClient.js`) was
+proposed and not built.
 
 ## Open issues / tech debt
 
@@ -460,3 +582,25 @@ Perplexity earns its premium on blog and optimize where live citations are real.
   loss (4 of 22 failed, then 22 of 22 after the fix) and a table-widening bug on mobile. 105 tests pass.
 
 - **2026-09-28 (session 7):** Deploying to the Shree server (https://seo-ai.regtechapi.in, pm2 `seo-dashboard` on :5000, Apache Basic auth; runbook kept outside the repo). Found and fixed a crash: `index.js` attached Socket.io before the Express listener, so Express also answered every `/socket.io/` long-polling request with a 404 and Socket.io's reply then threw `ERR_HTTP_HEADERS_SENT`, killing the process. Now `new Server(opts)` + `io.attach(server)` after Express. Verified by a polling handshake + long-poll against the built app; 105 tests pass on Node 22.
+
+- **2026-09-28 (session 7, Phase 9):** Built Phase 9, scoped to tommyandfurry.com. The design decision worth keeping is
+  that a competitor's crawl is an ordinary `crawl_jobs` row with `site_id = NULL` — a competitor is not one of our
+  sites — so the extractor, the analyzers, the socket progress and the crawl UI all work on them with no new code;
+  `startCrawlJob` only grew an `onFinish` hook. Discovery is free and re-runnable because it reads sweeps we have
+  already paid for, and it upserts, so a `kind` or `status` corrected by hand survives the next run. Three live
+  competitor crawls (hdfcergo.com, acko.com, joinditto.in at 25 pages each) found the same two missing page types
+  on our side — comparison and pricing — and caught three real bugs: a deadlock in the crawl queue when `onFinish`
+  fired before the running state was set, a content gap dominated by plurals and page-type names, and ten gaps
+  tied at exactly 50. A fourth arrived when you crawled three more competitors: two were JavaScript shells whose one-page profiles were dragging every coverage figure down. All four fixed and covered by tests. 125 tests pass; desktop and mobile verified with no
+  overflow and no console errors.
+
+- **2026-09-28 (session 7, Phase 10):** Built Phase 10. The decision that shaped it: a draft is rendered to HTML
+  and scored by the crawler's own extractor and the real page rules, so a draft's 82 means what a page's 82 means
+  — with `technical`/`images`/`links` excluded rather than auto-passed, since a draft controls none of them and a
+  fake pass would inflate the number. Choosing a topic is a read from the Phase 9 queue rather than a new
+  judgement, and the brief carries the evidence as instructions instead of background. The live run wrote the
+  pricing page Phase 9 had identified: 1,983 words, SEO 98 / AEO 94 / GEO 70, $0.057, with six things it refused
+  to invent. Three real defects surfaced and were fixed: a page gap was being handed a category as its primary
+  keyword (SEO 88 → 98), `normalizeSources` had been dead code since Phase 5 so no generated article had ever
+  rendered its sources, and the seeded meta description was the navigation menu. 148 tests pass; desktop and
+  mobile verified with no overflow and no console errors.

@@ -344,35 +344,35 @@ appears is a direct, repeatable AEO/GEO rank measurement. The adapter already ca
 
 ---
 
-## Phase 9: Competitor and keyword-gap intelligence
+## Phase 9: Competitor and keyword-gap intelligence ✅ (implemented)
 
 Competitors come free from Phases 7–8 — whoever outranks us in GSC and whoever gets cited instead of us.
 Then the existing crawler does the rest at no cost.
 
 **Checkpoint**
-- [ ] Discover and rank the top 10–20 competitors per site/category
-- [ ] Crawl them with the existing crawler; store their structure, topics and schema coverage
-- [ ] Content gap: topics and page types they cover and we do not
-- [ ] Page gap: "no FAQ page, no About, no comparison pages" — with what each should contain
-- [ ] Keyword gap: queries where they are cited or ranking and we are absent
-- [ ] Prioritise gaps by impressions (GSC) and citation share (Phase 8), not by gut feel
+- [x] Discover and rank the top 10–20 competitors per site/category
+- [x] Crawl them with the existing crawler; store their structure, topics and schema coverage
+- [x] Content gap: topics and page types they cover and we do not
+- [x] Page gap: "no FAQ page, no About, no comparison pages" — with what each should contain
+- [x] Keyword gap: queries where they are cited or ranking and we are absent
+- [x] Prioritise gaps by impressions (GSC) and citation share (Phase 8), not by gut feel
 
 **Demo:** *"Competitors all have a pet-insurance claims FAQ. We do not, and it is cited in 14 of our tracked queries."*
 
 ---
 
-## Phase 10: Autonomous content pipeline
+## Phase 10: Autonomous content pipeline ✅ (implemented)
 
 The Phase 5 generators already work; what changes is that **the agent chooses the topic itself** from the
 Phase 9 gaps instead of asking for one. Manual fields stay for when a human wants to drive.
 
 **Checkpoint**
-- [ ] One-click generate: no topic or keyword input — the agent picks the highest-value gap and explains why
-- [ ] Briefs carry real data: target query, current position, competitor coverage, the citations to beat
-- [ ] Page-gap content: "you need an FAQ page" plus a button that produces the actual page content
-- [ ] Technical fixes emitted as applicable code, not prose (meta tags, JSON-LD blocks, heading restructures)
-- [ ] **Draft → review queue → publish.** Nothing reaches a live site unreviewed (see the guardrail below)
-- [ ] Every draft scored by our own SEO/AEO/GEO rules before it reaches the queue
+- [x] One-click generate: no topic or keyword input — the agent picks the highest-value gap and explains why
+- [x] Briefs carry real data: target query, current position, competitor coverage, the citations to beat
+- [x] Page-gap content: "you need an FAQ page" plus a button that produces the actual page content
+- [x] Technical fixes emitted as applicable code, not prose (meta tags, JSON-LD blocks, heading restructures)
+- [x] **Draft → review queue → publish.** Nothing reaches a live site unreviewed (see the guardrail below)
+- [x] Every draft scored by our own SEO/AEO/GEO rules before it reaches the queue
 
 > **Guardrail: insurance is YMYL content.** Google holds money/health/insurance pages to a higher accuracy bar,
 > and a wrong statement about what a policy covers carries real liability. The pipeline is built

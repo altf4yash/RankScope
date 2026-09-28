@@ -1,6 +1,10 @@
 import { generateJson, isGrounded } from '../../ai/aiClient.js';
 import { buildKeywordReport, textOf } from '../keywordReport.js';
 import { briefFor, lengthFor, systemFor } from '../prompts.js';
+import { articleJsonLd, faqPageJsonLd, normalizeSources } from './schema.js';
+
+// Re-exported: `faqPageJsonLd` lived here before `schema.js` existed, and callers still import it from here
+export { faqPageJsonLd } from './schema.js';
 
 /**
  * Blog article: SEO metadata, a key-takeaways box, H2/H3 sections, an FAQ and internal link suggestions.
@@ -79,33 +83,6 @@ const SCHEMA = {
   required: ['title', 'h1', 'slug', 'metaDescription', 'keyTakeaways', 'intro', 'sections', 'faq', 'conclusion', 'internalLinks'],
 };
 
-/**
- * Built here rather than asked of the model: schema.org shape is fixed, so generating it in code is
- * always valid, costs no tokens, and cannot drift from the FAQ actually rendered on the page.
- */
-export function faqPageJsonLd(faq = []) {
-  if (!faq.length) return null;
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: faq.map(({ question, answer }) => ({
-      '@type': 'Question',
-      name: question,
-      acceptedAnswer: { '@type': 'Answer', text: answer },
-    })),
-  };
-}
-
-/** Perplexity returns either `search_results` objects or a bare `citations` URL array. */
-function normalizeSources(sources) {
-  if (!Array.isArray(sources) || !sources.length) return null;
-  return sources.map((entry, index) =>
-    typeof entry === 'string'
-      ? { index: index + 1, url: entry, title: null }
-      : { index: index + 1, url: entry.url ?? null, title: entry.title ?? null },
-  );
-}
-
 const slugify = (value) =>
   String(value)
     .toLowerCase()
@@ -131,6 +108,19 @@ export async function generateBlog(options) {
     sections,
     faq,
     faqJsonLd: faqPageJsonLd(faq),
+    // The pages a grounded provider actually read. Attached to the content, not just to `meta`, so the
+    // published page carries its sources as real links — which is what GEO's `citations` rule grades,
+    // and what makes a figure in the copy checkable.
+    sources: normalizeSources(sources),
+    // Built in code for the same reason the FAQ markup is: the shape is fixed, a real CMS emits it
+    // from the post's own metadata, and without it every draft fails the `article-schema` rule
+    articleJsonLd: articleJsonLd({
+      title: data.title ?? '',
+      description: data.metaDescription ?? '',
+      author: options.author ?? 'Editorial team',
+      publishedAt: new Date().toISOString(),
+      type: 'BlogPosting',
+    }),
   };
 
   const headings = [

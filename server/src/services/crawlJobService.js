@@ -6,10 +6,18 @@ import { toPageSummary } from './crawler/summary.js';
 
 export const jobRoom = (jobId) => `job:${jobId}`;
 
-/** Creates a crawl job and runs it in the background, streaming progress over Socket.io. */
-export async function startCrawlJob(options, io) {
+/**
+ * Creates a crawl job and runs it in the background, streaming progress over Socket.io.
+ *
+ * `onFinish` is awaited after the job is stored, for callers that need the finished crawl rather than
+ * the job id — Phase 9 builds a competitor's profile there. It never fails the crawl: the crawl is
+ * already saved by the time it runs, and a broken consumer must not make the job look failed.
+ */
+export async function startCrawlJob(options, io, { onFinish } = {}) {
   const job = await jobStore.create({ url: options.startUrl, options, siteId: options.siteId ?? null });
   const emit = (event, payload = {}) => io.to(jobRoom(job.id)).emit(event, { jobId: job.id, ...payload });
+  const finish = (payload) =>
+    Promise.resolve(onFinish?.(payload)).catch((err) => logger.error(`Crawl ${job.id}: onFinish failed: ${err.message}`));
 
   queueMicrotask(async () => {
     await jobStore.update(job.id, { status: 'running', startedAt: new Date().toISOString() });
@@ -49,10 +57,13 @@ export async function startCrawlJob(options, io) {
       emit('crawl:analysis', { analysis: toAnalysisSummary(analysis) });
       emit('crawl:complete', { status, summary: result.summary });
       logger.info(`Crawl ${job.id} ${status}: ${result.pages.length} page(s)`);
+
+      await finish({ ...job, id: job.id, status, pages: result.pages, siteChecks: result.siteChecks, summary: result.summary, analysis });
     } catch (err) {
       await jobStore.update(job.id, { status: 'failed', error: err.message, finishedAt: new Date().toISOString() });
       emit('crawl:failed', { error: err.message });
       logger.error(`Crawl ${job.id} failed:`, err);
+      await finish({ id: job.id, status: 'failed', error: err.message, pages: [] });
     }
   });
 

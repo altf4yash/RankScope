@@ -214,3 +214,76 @@ CREATE TABLE IF NOT EXISTS gsc_rows (
   KEY idx_gscrows_page (site_id, page_key(191)),
   CONSTRAINT fk_gscrows_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Phase 9: competitors. Discovered from AI-visibility citations (whoever the engine cites instead of
+-- us) and by hand, then crawled with the ordinary crawler.
+--
+-- Their crawls are plain rows in `crawl_jobs` with `site_id = NULL` — a competitor is not one of our
+-- sites, and reusing the job tables means the whole extractor/analysis stack works on them unchanged.
+-- `last_job_id` points at the newest one; `profile` caches what the gap report reads, so building a
+-- report never loads a competitor's pages.
+CREATE TABLE IF NOT EXISTS competitors (
+  id               CHAR(36)     NOT NULL,
+  site_id          CHAR(36)     NOT NULL,
+  domain           VARCHAR(255) NOT NULL,
+  name             VARCHAR(255)     NULL,
+  -- competitor: sells what we sell. reference: wikipedia, a regulator, a forum — cited constantly,
+  -- never worth copying. Classified on a deny-list, overridable by hand.
+  kind             VARCHAR(20)  NOT NULL DEFAULT 'competitor',
+  status           VARCHAR(20)  NOT NULL DEFAULT 'tracked',  -- tracked | ignored
+  source           VARCHAR(20)  NOT NULL,                    -- citation | manual
+  first_seen_at    DATETIME(3)  NOT NULL,
+  updated_at       DATETIME(3)  NOT NULL,
+  -- Rolling citation stats over the sweeps the discovery pass read, so the list ranks itself
+  cited            INT          NOT NULL DEFAULT 0,
+  retrieved        INT          NOT NULL DEFAULT 0,
+  queries          INT          NOT NULL DEFAULT 0,
+  best_cited_rank  SMALLINT         NULL,
+  last_job_id      CHAR(36)         NULL,
+  crawled_at       DATETIME(3)      NULL,
+  profile          JSON             NULL,  -- { pages, pageTypes, topics, schemaTypes, scores }
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_comp_site_domain (site_id, domain),
+  KEY idx_comp_site (site_id, cited DESC),
+  CONSTRAINT fk_comp_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Phase 10: the autonomous content pipeline's review queue.
+--
+-- The agent picks a gap, writes a draft and scores it, and the draft lands here as `draft`. It never
+-- reaches a live site unreviewed: insurance is YMYL content, where a wrong statement about what a
+-- policy covers carries real liability, so approval is a human step and publishing is Phase 11.
+--
+-- `brief` is kept alongside the content on purpose: months later, "why did we write this?" has to be
+-- answerable from the row itself, not from a gap report that has since moved on.
+CREATE TABLE IF NOT EXISTS drafts (
+  id             CHAR(36)      NOT NULL,
+  site_id        CHAR(36)      NOT NULL,
+  -- page | topic | query | fix: which kind of gap produced it, mirroring the Phase 9 queue
+  kind           VARCHAR(20)   NOT NULL,
+  format         VARCHAR(20)   NOT NULL,  -- page | blog | linkedin | youtube
+  status         VARCHAR(20)   NOT NULL DEFAULT 'draft',  -- draft | approved | rejected | published
+  title          VARCHAR(500)  NOT NULL,
+  topic          VARCHAR(500)      NULL,
+  -- Why the agent chose this, with the evidence: target query, position, competitors, citations
+  brief          JSON              NULL,
+  content        JSON              NULL,  -- the generator's own output shape
+  markdown       MEDIUMTEXT        NULL,
+  -- Promoted so the queue sorts and filters without parsing the scores blob
+  seo_score      SMALLINT          NULL,
+  aeo_score      SMALLINT          NULL,
+  geo_score      SMALLINT          NULL,
+  overall_score  SMALLINT          NULL,
+  scores         JSON              NULL,  -- full per-pillar issue lists from the draft scorer
+  priority       SMALLINT          NULL,  -- the gap's Phase 9 priority, carried through
+  provider       VARCHAR(40)       NULL,
+  model          VARCHAR(80)       NULL,
+  cost_usd       DECIMAL(10,5)     NULL,
+  review_notes   TEXT              NULL,
+  reviewed_at    DATETIME(3)       NULL,
+  created_at     DATETIME(3)   NOT NULL,
+  updated_at     DATETIME(3)   NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_drafts_site (site_id, status, created_at DESC),
+  CONSTRAINT fk_drafts_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

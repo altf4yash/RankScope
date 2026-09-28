@@ -9,6 +9,8 @@ import {
   Plus,
   Radar,
   ScanSearch,
+  Swords,
+  Workflow,
   Telescope,
   TrendingUp,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ const NAV = [
       { to: '/sites', label: 'Sites', icon: Globe },
       { to: '/search', label: 'Search performance', icon: TrendingUp },
       { to: '/visibility', label: 'AI visibility', icon: Radar },
+      { to: '/competitors', label: 'Competitors', icon: Swords },
       { to: '/crawls', label: 'Crawls', icon: History },
     ],
   },
@@ -42,7 +45,10 @@ const NAV = [
   },
   {
     label: 'Create',
-    items: [{ to: '/content', label: 'Content Studio', icon: PenLine }],
+    items: [
+      { to: '/pipeline', label: 'Content pipeline', icon: Workflow },
+      { to: '/content', label: 'Content Studio', icon: PenLine },
+    ],
   },
 ];
 

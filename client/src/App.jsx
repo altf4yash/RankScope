@@ -5,12 +5,15 @@ import { EmptyState } from '@/components/shared';
 import { AiInsightsPage } from '@/pages/AiInsightsPage';
 import { AeoGeoAuditPage, SeoAuditPage } from '@/pages/AuditPage';
 import { ComingSoonPage } from '@/pages/ComingSoonPage';
+import { CompetitorsPage } from '@/pages/CompetitorsPage';
 import { ContentStudioPage } from '@/pages/ContentStudioPage';
 import { CrawlDetailPage } from '@/pages/CrawlDetailPage';
 import { DashboardPage } from '@/pages/DashboardPage';
+import { DraftDetailPage } from '@/pages/DraftDetailPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { NewCrawlPage } from '@/pages/NewCrawlPage';
 import { PageDetailPage } from '@/pages/PageDetailPage';
+import { PipelinePage } from '@/pages/PipelinePage';
 import { SearchPage } from '@/pages/SearchPage';
 import { VisibilityPage } from '@/pages/VisibilityPage';
 import { SiteDetailPage } from '@/pages/SiteDetailPage';
@@ -42,6 +45,11 @@ export default function App() {
         <Route path="search/:siteId" element={<SearchPage />} />
         <Route path="visibility" element={<VisibilityPage />} />
         <Route path="visibility/:siteId" element={<VisibilityPage />} />
+        <Route path="pipeline" element={<PipelinePage />} />
+        <Route path="pipeline/:siteId" element={<PipelinePage />} />
+        <Route path="pipeline/:siteId/drafts/:draftId" element={<DraftDetailPage />} />
+        <Route path="competitors" element={<CompetitorsPage />} />
+        <Route path="competitors/:siteId" element={<CompetitorsPage />} />
         <Route path="crawls" element={<HistoryPage />} />
         <Route path="crawls/:jobId" element={<CrawlDetailPage />} />
         <Route path="crawls/:jobId/pages/:pageId" element={<PageDetailPage />} />

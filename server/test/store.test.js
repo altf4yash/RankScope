@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { overallScore } from '../src/services/analysis/runAnalysis.js';
-import { overallOf as storeOverallOf } from '../src/store/mysqlJobStore.js';
+import { orderPageRows, overallOf as storeOverallOf } from '../src/store/mysqlJobStore.js';
 import { MemorySiteStore, normalizeDomain, parseSiteInput } from '../src/store/siteStore.js';
 
 /**
@@ -105,4 +105,20 @@ test('the promoted overall_score column matches what runAnalysis computes', () =
 
   assert.equal(storeOverallOf(null), null);
   assert.equal(storeOverallOf({}), null);
+});
+
+test('crawl pages sort numerically, so page 10 does not come before page 2', () => {
+  // MySQL used to do this in an ORDER BY over the full page payload, which blew the sort buffer on a
+  // content-heavy crawl (bajajgeneralinsurance.com, 25 pages) and made the crawl impossible to open.
+  const rows = [{ page_id: '10' }, { page_id: '2' }, { page_id: '1' }, { page_id: '25' }];
+  assert.deepEqual(orderPageRows(rows).map((row) => row.page_id), ['1', '2', '10', '25']);
+
+  // Non-numeric ids keep a stable place rather than scrambling the numeric ones
+  const mixed = [{ page_id: 'b' }, { page_id: '2' }, { page_id: 'a' }, { page_id: '1' }];
+  assert.deepEqual(orderPageRows(mixed).map((row) => row.page_id), ['1', '2', 'a', 'b']);
+
+  // Pure, so a caller's array is never reordered underneath it
+  const input = [{ page_id: '3' }, { page_id: '1' }];
+  orderPageRows(input);
+  assert.deepEqual(input.map((row) => row.page_id), ['3', '1']);
 });

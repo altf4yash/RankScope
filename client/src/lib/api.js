@@ -47,6 +47,24 @@ export const api = {
   removeVisibilityQuestion: (id, questionId) => request(`/sites/${id}/visibility/questions/${questionId}`, { method: 'DELETE' }),
   runVisibilitySweep: (id) => request(`/sites/${id}/visibility/sweep`, { method: 'POST' }).then((data) => data.sweep),
   visibilityCheck: (id, checkId) => request(`/sites/${id}/visibility/checks/${checkId}`).then((data) => data.check),
+  pipeline: (id) => request(`/sites/${id}/pipeline`),
+  pipelineFixes: (id) => request(`/sites/${id}/pipeline/fixes`),
+  createDraft: (id, body = {}) =>
+    request(`/sites/${id}/pipeline/drafts`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.draft),
+  getDraft: (id, draftId) => request(`/sites/${id}/pipeline/drafts/${draftId}`).then((data) => data.draft),
+  reviewDraft: (id, draftId, body) =>
+    request(`/sites/${id}/pipeline/drafts/${draftId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.draft),
+  deleteDraft: (id, draftId) => request(`/sites/${id}/pipeline/drafts/${draftId}`, { method: 'DELETE' }),
+  competitors: (id) => request(`/sites/${id}/competitors`),
+  getCompetitor: (id, competitorId) => request(`/sites/${id}/competitors/${competitorId}`).then((data) => data.competitor),
+  discoverCompetitors: (id) => request(`/sites/${id}/competitors/discover`, { method: 'POST' }),
+  addCompetitor: (id, domain) =>
+    request(`/sites/${id}/competitors`, { method: 'POST', body: JSON.stringify({ domain }) }).then((data) => data.competitor),
+  updateCompetitor: (id, competitorId, body) =>
+    request(`/sites/${id}/competitors/${competitorId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.competitor),
+  removeCompetitor: (id, competitorId) => request(`/sites/${id}/competitors/${competitorId}`, { method: 'DELETE' }),
+  crawlCompetitor: (id, competitorId, body = {}) =>
+    request(`/sites/${id}/competitors/${competitorId}/crawl`, { method: 'POST', body: JSON.stringify(body) }),
   pageSpeed: (id) => request(`/sites/${id}/pagespeed`),
   runPageSpeed: (id, body = {}) => request(`/sites/${id}/pagespeed`, { method: 'POST', body: JSON.stringify(body) }),
   searchPage: (id, url, days = 90) => request(`/sites/${id}/gsc/page?url=${encodeURIComponent(url)}&days=${days}`),

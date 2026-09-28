@@ -80,8 +80,21 @@ server/src/
   services/pagespeed/      parse.js (pure, Lighthouse 13), index.js (queue, targets from GSC, report, weekly retest)
   services/visibility/     engine.js (Perplexity, direct), citations.js (pure: cited vs retrieved, share of voice),
                            index.js (sweeps, suggestions, report, opt-in weekly schedule)
-  store/pagespeedStore.js, store/visibilityStore.js
-client/src/pages/          SearchPage (/search/:siteId), VisibilityPage (/visibility/:siteId)
+  store/pagespeedStore.js, store/visibilityStore.js, store/competitorStore.js
+  services/competitors/    discovery.js (rank cited domains, competitor vs reference), profile.js (pure:
+                           page types, topics, schema coverage), gaps.js (pure: page/content/keyword gap,
+                           prioritize, buildQueue), index.js (discovery, crawl queue, gap report)
+  controllers/competitorController.js  /api/sites/:id/competitors*
+  services/pipeline/       briefs.js (pure: gap → brief with evidence), draftHtml.js (pure: draft → HTML),
+                           scoreDraft.js (score with the REAL extractor + real page rules),
+                           technicalFixes.js (pure: issue → pasteable code), index.js (choose/write/review/fix)
+  services/content/generators/page.js  whole-page format for a Phase 9 page gap; schema.js holds the
+                           FAQPage/HowTo/Article JSON-LD builders and normalizeSources
+  controllers/pipelineController.js  /api/sites/:id/pipeline*
+  store/draftStore.js      the review queue (drafts table)
+client/src/pages/          SearchPage (/search/:siteId), VisibilityPage (/visibility/:siteId),
+                           CompetitorsPage (/competitors/:siteId), PipelinePage (/pipeline/:siteId),
+                           DraftDetailPage (/pipeline/:siteId/drafts/:draftId)
   sockets/index.js         crawl:subscribe / crawl:unsubscribe rooms
   utils/                   url.js, ssrf.js, errors.js, logger.js
 server/test/               crawler, extractor, url, seo, aeo, geo tests
@@ -160,6 +173,19 @@ client/src/
   `server/secrets/`, which is gitignored.
 - Source files are **CRLF**. A `
 `-only search string will not match when patching them with a script.
+- **Competitor crawls** are plain `crawl_jobs` rows with `site_id = NULL`, linked from `competitors.last_job_id`.
+  Their queue and "running" state are in memory, so a restart orphans a `queued` job row — re-queue the crawl.
+- `jobStore.history(siteId)` returns **oldest → newest** and only completed/cancelled jobs, and its rows use
+  `jobId`, not `id`. The in-memory store returns `[]` for it.
+- **Drafts must never be scored by a second implementation.** `scoreDraft()` renders the draft to HTML and runs
+  the crawler's own extractor and the real page rules, so a draft's score means what a crawled page's score means.
+  The `technical`/`images`/`links` categories are excluded (a draft controls none of them) — excluded, never
+  auto-passed. **Nothing in Phase 10 publishes**: the review endpoint refuses to set `published` at all.
+- `node --check` only catches parse errors. A stray word left in an array literal is a valid identifier and throws
+  at runtime instead — read what you wrote, don't trust the syntax check alone.
+- **Never `ORDER BY` a query that selects `crawl_pages.data` or `crawl_jobs.analysis`.** Both are multi-megabyte
+  JSON and MySQL's sort buffer overflows (`ER_OUT_OF_SORTMEMORY`), which surfaces as a 500 on a screen that
+  worked fine for smaller crawls. This has now bitten twice (the jobs list, then crawl detail). Sort in Node.
 
 ## Verifying UI changes
 

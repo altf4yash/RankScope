@@ -2,7 +2,10 @@ import { HttpError } from '../../utils/errors.js';
 
 /** Request validation shared by every content format, mirroring `controllers/crawlOptions.js`. */
 
-export const FORMATS = ['linkedin', 'youtube', 'blog', 'optimize'];
+export const FORMATS = ['linkedin', 'youtube', 'blog', 'optimize', 'page'];
+
+/** Page types the `page` format knows how to write, matching `competitors/profile.js`. */
+export const PAGE_TYPES = ['faq', 'comparison', 'pricing', 'about', 'contact', 'claims', 'glossary', 'guide', 'reviews'];
 
 export const TONES = ['professional', 'conversational', 'authoritative', 'friendly', 'technical'];
 
@@ -71,7 +74,15 @@ export function parseContentOptions(format, body = {}) {
     notes: str(body.notes, 'notes', MAX_NOTES),
     jobId: str(body.jobId, 'jobId', 100),
     pageId: str(body.pageId, 'pageId', 100),
+    // `page` only: which kind of page to write. Unknown types fall back to a generic page prompt.
+    pageType: str(body.pageType, 'pageType', 40),
+    // Used for the byline in generated Article JSON-LD, which GEO's author rule grades
+    author: str(body.author, 'author', 120),
   };
+
+  if (options.pageType && !PAGE_TYPES.includes(options.pageType)) {
+    throw new HttpError(400, `"pageType" must be one of ${PAGE_TYPES.join(', ')}`);
+  }
 
   // `optimize` rewrites a page that was actually crawled, so it needs the page rather than a topic
   if (format === 'optimize') {

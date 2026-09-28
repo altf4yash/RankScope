@@ -1,5 +1,7 @@
 import { Router } from 'express';
+import { competitorController } from '../controllers/competitorController.js';
 import { gscController } from '../controllers/gscController.js';
+import { pipelineController } from '../controllers/pipelineController.js';
 import { pagespeedController } from '../controllers/pagespeedController.js';
 import { siteController as controller } from '../controllers/siteController.js';
 import { visibilityController } from '../controllers/visibilityController.js';
@@ -28,6 +30,21 @@ export function createSiteRouter() {
   router.get('/:id/visibility/suggestions', visibilityController.suggestions);
   router.post('/:id/visibility/sweep', visibilityController.sweep);
   router.get('/:id/visibility/checks/:checkId', visibilityController.check);
+
+  router.get('/:id/competitors', competitorController.report);
+  router.post('/:id/competitors', competitorController.add);
+  router.post('/:id/competitors/discover', competitorController.discover);
+  router.get('/:id/competitors/:competitorId', competitorController.get);
+  router.patch('/:id/competitors/:competitorId', competitorController.update);
+  router.delete('/:id/competitors/:competitorId', competitorController.remove);
+  router.post('/:id/competitors/:competitorId/crawl', competitorController.crawl);
+
+  router.get('/:id/pipeline', pipelineController.report);
+  router.get('/:id/pipeline/fixes', pipelineController.fixes);
+  router.post('/:id/pipeline/drafts', pipelineController.create);
+  router.get('/:id/pipeline/drafts/:draftId', pipelineController.get);
+  router.patch('/:id/pipeline/drafts/:draftId', pipelineController.review);
+  router.delete('/:id/pipeline/drafts/:draftId', pipelineController.remove);
 
   return router;
 }
