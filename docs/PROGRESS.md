@@ -355,6 +355,8 @@ Perplexity earns its premium on blog and optimize where live citations are real.
 - Quick wins in the AI Insights UI can carry a "medium effort" badge while the section promises low-effort
   work — the classifier agent overrides the impact/effort grid without revising the labels it shows.
 - Not yet committed to git.
+- **Real API keys are committed in `server/.env.example`** again (PageSpeed, Gemini, Perplexity, commit 7949a95). Rotate all three and put placeholders back.
+- The app has no login. The deployed copy (https://seo-ai.regtechapi.in, Shree server) is behind Apache Basic auth.
 
 ## Decisions log
 
@@ -456,3 +458,5 @@ Perplexity earns its premium on blog and optimize where live citations are real.
   Perplexity sweeps that separate cited from retrieved, share of voice, lost/gained, and the AI visibility screen.
   Two live sweeps ($0.22): 0 of 22 cited, with Policybazaar, HDFC ERGO and joinditto.in leading. Fixed a rate-limit
   loss (4 of 22 failed, then 22 of 22 after the fix) and a table-widening bug on mobile. 105 tests pass.
+
+- **2026-09-28 (session 7):** Deploying to the Shree server (https://seo-ai.regtechapi.in, pm2 `seo-dashboard` on :5000, Apache Basic auth; runbook kept outside the repo). Found and fixed a crash: `index.js` attached Socket.io before the Express listener, so Express also answered every `/socket.io/` long-polling request with a 404 and Socket.io's reply then threw `ERR_HTTP_HEADERS_SENT`, killing the process. Now `new Server(opts)` + `io.attach(server)` after Express. Verified by a polling handshake + long-poll against the built app; 105 tests pass on Node 22.
