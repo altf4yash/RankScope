@@ -12,77 +12,15 @@
  * extractor sees is well-formed rather than a fragment.
  */
 
-const escapeHtml = (value) =>
-  String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+import { blocksToHtml, escapeHtml, parseBlocks } from './markdownBlocks.js';
 
 /**
- * Markdown → HTML, covering only what the generators actually emit: paragraphs, bullet and numbered
- * lists, tables, blockquotes, bold/italic and links.
+ * Markdown → HTML for scoring.
  *
- * Deliberately not a full markdown parser. The rules read structure — does a list exist, is there a
- * table, how long is a paragraph — so the conversion has to be faithful about block types and needs
- * to be nothing else. A dependency here would be a lot of surface area for five block types.
+ * The parse lives in `markdownBlocks.js` and is shared with the publish adapter, so what we score and
+ * what we ship come from one grammar. This function is only the HTML half of it.
  */
-export function markdownToHtml(markdown) {
-  const text = String(markdown ?? '').replace(/\r\n/g, '\n').trim();
-  if (!text) return '';
-
-  const inline = (value) =>
-    escapeHtml(value)
-      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => `<a href="${href}">${label}</a>`)
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/(^|\W)\*([^*\n]+)\*/g, '$1<em>$2</em>')
-      .replace(/`([^`]+)`/g, '<code>$1</code>');
-
-  const out = [];
-  const blocks = text.split(/\n{2,}/);
-
-  for (const block of blocks) {
-    const lines = block.split('\n').filter((line) => line.trim());
-    if (!lines.length) continue;
-
-    // Table: a header row, a separator of dashes, then body rows
-    if (lines.length >= 2 && /^\s*\|/.test(lines[0]) && /^[\s|:-]+$/.test(lines[1])) {
-      const cells = (line) =>
-        line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((cell) => cell.trim());
-      const head = cells(lines[0]).map((cell) => `<th>${inline(cell)}</th>`).join('');
-      const body = lines
-        .slice(2)
-        .map((line) => `<tr>${cells(line).map((cell) => `<td>${inline(cell)}</td>`).join('')}</tr>`)
-        .join('');
-      out.push(`<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`);
-      continue;
-    }
-
-    if (lines.every((line) => /^\s*[-*+]\s+/.test(line))) {
-      const items = lines.map((line) => `<li>${inline(line.replace(/^\s*[-*+]\s+/, ''))}</li>`).join('');
-      out.push(`<ul>${items}</ul>`);
-      continue;
-    }
-    if (lines.every((line) => /^\s*\d+[.)]\s+/.test(line))) {
-      const items = lines.map((line) => `<li>${inline(line.replace(/^\s*\d+[.)]\s+/, ''))}</li>`).join('');
-      out.push(`<ol>${items}</ol>`);
-      continue;
-    }
-    if (lines.every((line) => /^\s*>\s?/.test(line))) {
-      out.push(`<blockquote><p>${inline(lines.map((line) => line.replace(/^\s*>\s?/, '')).join(' '))}</p></blockquote>`);
-      continue;
-    }
-    // A stray markdown heading inside a body field: keep it a heading so the hierarchy rules see it
-    const heading = lines[0].match(/^(#{1,6})\s+(.*)$/);
-    if (heading && lines.length === 1) {
-      const level = heading[1].length;
-      out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
-      continue;
-    }
-    out.push(`<p>${inline(lines.join(' '))}</p>`);
-  }
-  return out.join('\n');
-}
+export const markdownToHtml = (markdown) => blocksToHtml(parseBlocks(markdown));
 
 /** `<head>` a real template would emit, so the extractor sees a whole document. */
 function head({ title, metaDescription, slug, lang = 'en', author, publishedAt }) {

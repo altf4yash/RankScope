@@ -36,6 +36,12 @@ export const config = {
     keyFile: (process.env.GSC_KEY_FILE || '').trim(),
     pagespeedApiKey: (process.env.PAGESPEED_API_KEY || '').trim(),
   },
+  publicApi: {
+    // `/api/public/*` serves published articles to the website's build. It is public content by
+    // definition, so the token is optional: set PUBLIC_API_TOKEN to require a bearer token anyway
+    // (the website's CI holds it as a secret), leave it empty to keep the endpoints open.
+    token: (process.env.PUBLIC_API_TOKEN || '').trim(),
+  },
   visibility: {
     // The cheapest Sonar model: it is what most Perplexity users get, which is the point of measuring it
     model: (process.env.VISIBILITY_MODEL || 'sonar').trim(),

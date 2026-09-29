@@ -287,3 +287,30 @@ CREATE TABLE IF NOT EXISTS drafts (
   KEY idx_drafts_site (site_id, status, created_at DESC),
   CONSTRAINT fk_drafts_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Phase 11: published content, served to the website's build by the public content API.
+--
+-- A publication is a *snapshot*, not a view over `drafts`. Publishing transforms the draft into the
+-- website's own `Article` shape and stores that payload here, so editing a draft afterwards cannot
+-- silently change what is live: the site keeps serving what was reviewed until someone republishes.
+--
+-- `draft_id` has no foreign key on purpose — a live article must outlive the draft it came from.
+CREATE TABLE IF NOT EXISTS publications (
+  id            CHAR(36)     NOT NULL,
+  site_id       CHAR(36)     NOT NULL,
+  draft_id      CHAR(36)         NULL,
+  slug          VARCHAR(200) NOT NULL,
+  status        VARCHAR(20)  NOT NULL DEFAULT 'live',  -- live | withdrawn
+  -- Exactly what GET /api/public/sites/:id/articles returns for this article
+  article       JSON         NOT NULL,
+  -- What the mapper could not decide (topic fallback, placeholder cover, unresolved placeholders)
+  warnings      JSON             NULL,
+  published_at  DATETIME(3)  NOT NULL,
+  updated_at    DATETIME(3)  NOT NULL,
+  withdrawn_at  DATETIME(3)      NULL,
+  PRIMARY KEY (id),
+  -- One live article per URL. Republishing the same slug replaces the snapshot rather than duplicating it.
+  UNIQUE KEY uq_pub_site_slug (site_id, slug),
+  KEY idx_pub_site_status (site_id, status, published_at DESC),
+  CONSTRAINT fk_pub_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

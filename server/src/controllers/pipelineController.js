@@ -8,6 +8,12 @@ import {
   reviewDraft,
 } from '../services/pipeline/index.js';
 import { LENGTHS, TONES } from '../services/content/options.js';
+import {
+  buildPublishReport,
+  previewPublication,
+  publishDraft,
+  withdrawPublication,
+} from '../services/publish/index.js';
 import { draftStore } from '../store/draftStore.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
@@ -98,5 +104,32 @@ export const pipelineController = {
   /** GET /api/sites/:id/pipeline/fixes — technical fixes as pasteable code, from the newest crawl. */
   async fixes(req, res) {
     res.json(await buildFixReport(await findSite(req.params.id)));
+  },
+
+  /** GET /api/sites/:id/pipeline/published — what is live, and what it was published with. */
+  async published(req, res) {
+    res.json(await buildPublishReport(await findSite(req.params.id)));
+  },
+
+  /**
+   * GET /api/sites/:id/pipeline/drafts/:draftId/preview — exactly what would go live, stored nowhere.
+   * The Publish button calls this first so nothing is published sight-unseen.
+   */
+  async preview(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await previewPublication(site, req.params.draftId));
+  },
+
+  /** POST /api/sites/:id/pipeline/drafts/:draftId/publish `{ force? }` */
+  async publish(req, res) {
+    const site = await findSite(req.params.id);
+    const result = await publishDraft(site, req.params.draftId, { force: req.body?.force === true });
+    res.status(201).json(result);
+  },
+
+  /** POST /api/sites/:id/pipeline/published/:publicationId/withdraw — take it off the site. */
+  async withdraw(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ publication: await withdrawPublication(site, req.params.publicationId) });
   },
 };

@@ -45,6 +45,10 @@ export function createSiteRouter() {
   router.get('/:id/pipeline/drafts/:draftId', pipelineController.get);
   router.patch('/:id/pipeline/drafts/:draftId', pipelineController.review);
   router.delete('/:id/pipeline/drafts/:draftId', pipelineController.remove);
+  router.get('/:id/pipeline/published', pipelineController.published);
+  router.get('/:id/pipeline/drafts/:draftId/preview', pipelineController.preview);
+  router.post('/:id/pipeline/drafts/:draftId/publish', pipelineController.publish);
+  router.post('/:id/pipeline/published/:publicationId/withdraw', pipelineController.withdraw);
 
   return router;
 }

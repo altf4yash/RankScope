@@ -4,6 +4,7 @@ import { jobStore as memoryStore } from './jobStore.js';
 import { MySqlJobStore, createPool } from './mysqlJobStore.js';
 import { useMySqlCompetitors } from './competitorStore.js';
 import { useMySqlDrafts } from './draftStore.js';
+import { useMySqlPublications } from './publicationStore.js';
 import { useMySqlGsc } from './gscStore.js';
 import { useMySqlPageSpeed } from './pagespeedStore.js';
 import { useMySqlSites } from './siteStore.js';
@@ -53,6 +54,7 @@ export async function initStore() {
     useMySqlVisibility(pool);
     useMySqlCompetitors(pool);
     useMySqlDrafts(pool);
+    useMySqlPublications(pool);
     kind = 'mysql';
     logger.info(`Store: MySQL at ${redactUrl(url)}`);
     return { kind };
