@@ -92,6 +92,8 @@ export function toJobSummary(job) {
         }
       : null,
     analysis: toAnalysisSummary(job.analysis),
+    // Supplied by the jobs list, so a competitor crawl is never mistaken for one of our own sites
+    owner: job.owner ?? { kind: job.siteId ? 'site' : 'adhoc', name: null, domain: null },
     error: job.error,
   };
 }

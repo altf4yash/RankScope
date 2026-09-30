@@ -1,0 +1,206 @@
+/**
+ * What the agent does on its own, how often, and what it is allowed to spend doing it.
+ *
+ * Until now every schedule was a global environment variable — one switch for every site, set at
+ * deploy time, invisible from the app. That is wrong for a product that runs several sites: the site
+ * we are actively working on wants a weekly crawl and a weekly sweep, and a parked one wants neither.
+ *
+ * Two of these tasks cost real money per run. The cap is therefore part of the schedule rather than
+ * an afterthought: a schedule that can spend without a ceiling is a schedule nobody should turn on.
+ *
+ * Pure: frequencies, due-dates and budget arithmetic. The runner lives in `index.js`.
+ */
+
+export const FREQUENCIES = ['off', 'daily', 'weekly', 'monthly'];
+
+const HOURS = { daily: 24, weekly: 24 * 7, monthly: 24 * 30 };
+
+/**
+ * The task catalogue, with the default every site gets until someone changes it.
+ *
+ * The defaults are not a guess at what is nice — they follow what the data actually does. Search
+ * Console publishes daily, so syncing more often than daily returns the same rows. A site's own
+ * content changes when we publish, so a weekly crawl catches it. Competitors change slowly and a
+ * crawl of six of them is 150 page fetches, so monthly. Sweeps cost money and move slowly, so weekly.
+ *
+ * Drafting defaults to **off** deliberately. It is the one task that produces something a person
+ * must review, and an agent quietly filling a review queue nobody asked for is how this stops being
+ * trusted. Turning it on is a decision, not a default.
+ */
+export const TASKS = [
+  {
+    id: 'gsc',
+    label: 'Search Console sync',
+    description: 'Pull the latest clicks, impressions and positions.',
+    recommended: 'daily',
+    why: 'Search Console publishes once a day, so syncing more often returns the same rows.',
+    costPerRun: 0,
+    requires: 'gsc',
+  },
+  {
+    id: 'crawl',
+    label: 'Re-crawl this site',
+    description: 'Refresh the SEO/AEO/GEO scores and the gap baseline.',
+    recommended: 'weekly',
+    why: 'Gap lists and scores are measured against the last crawl, so a stale crawl makes every other screen stale.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
+    id: 'pagespeed',
+    label: 'PageSpeed retest',
+    description: 'Re-run Lighthouse on the pages with the most impressions.',
+    recommended: 'weekly',
+    why: 'Core Web Vitals move when the site is deployed, not on their own.',
+    costPerRun: 0,
+    requires: 'pagespeed',
+  },
+  {
+    id: 'competitors',
+    label: 'Re-crawl competitors',
+    description: 'Refresh competitor profiles, which the gap queue is built from.',
+    recommended: 'monthly',
+    why: 'Competitor sites change slowly, and one pass over six of them is around 150 page fetches.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
+    id: 'visibility',
+    label: 'AI visibility sweep',
+    description: 'Ask the answer engine every tracked question and record who it cites.',
+    recommended: 'weekly',
+    // The real figure per question, so the estimate below is arithmetic rather than a guess
+    costPerQuestion: 0.0055,
+    why: 'The only measure of whether any of this is working. Costs about $0.0055 per question.',
+    costPerRun: 0.12,
+    requires: 'ai',
+  },
+  {
+    id: 'drafts',
+    label: 'Write a draft',
+    description: 'Take the top gap off the queue and write it, for a person to review.',
+    recommended: 'off',
+    why: 'Off by default on purpose: this one spends money and creates work for a reviewer. Turn it on deliberately.',
+    costPerRun: 0.15,
+    requires: 'ai',
+  },
+];
+
+export const taskById = (id) => TASKS.find((task) => task.id === id) ?? null;
+
+/** Every task at its recommended setting — what a site gets before anyone opens Settings. */
+export const recommendedSchedules = () =>
+  Object.fromEntries(TASKS.map((task) => [task.id, task.recommended]));
+
+/** A stored (possibly partial, possibly stale) schedule map filled in with the recommendations. */
+export function resolveSchedules(stored = {}) {
+  const resolved = recommendedSchedules();
+  for (const [id, frequency] of Object.entries(stored ?? {})) {
+    if (taskById(id) && FREQUENCIES.includes(frequency)) resolved[id] = frequency;
+  }
+  return resolved;
+}
+
+/** When a task set to this frequency, last run then, becomes due. `null` when it never does. */
+export function nextRunAt(frequency, lastRunAt) {
+  if (!HOURS[frequency]) return null;
+  // Never run: due now rather than one interval from now, or a fresh site sits idle for a week
+  if (!lastRunAt) return new Date(0).toISOString();
+  return new Date(new Date(lastRunAt).getTime() + HOURS[frequency] * 3600_000).toISOString();
+}
+
+export function isDue(frequency, lastRunAt, now = new Date()) {
+  const next = nextRunAt(frequency, lastRunAt);
+  return next != null && new Date(next).getTime() <= now.getTime();
+}
+
+/** First moment of the current calendar month, which is the window a budget is measured over. */
+export const monthStart = (now = new Date()) =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+
+/**
+ * May a paid task run?
+ *
+ * Refuses when the run could take the month past its cap rather than when the cap is already
+ * breached: overshooting a budget you set and then reporting it afterwards is not a budget.
+ *
+ * @param {object} params `{ budgetUsd, spentUsd, costPerRun }`
+ * @returns {{ allowed: boolean, reason?: string, remaining: number|null }}
+ */
+export function withinBudget({ budgetUsd = null, spentUsd = 0, costPerRun = 0 }) {
+  if (budgetUsd == null) return { allowed: true, remaining: null };
+  const remaining = Math.max(0, Number((budgetUsd - spentUsd).toFixed(4)));
+  if (costPerRun === 0) return { allowed: true, remaining };
+  if (spentUsd + costPerRun > budgetUsd) {
+    return {
+      allowed: false,
+      remaining,
+      reason: `would exceed the $${budgetUsd.toFixed(2)} monthly cap ($${spentUsd.toFixed(2)} spent, this run is about $${costPerRun.toFixed(2)})`,
+    };
+  }
+  return { allowed: true, remaining };
+}
+
+/**
+ * Everything the runner and the Settings screen need about one site's automation, in one shape.
+ *
+ * Both callers get the same answer to "what would run, when, and why not" — the screen is a view of
+ * the runner's own decision rather than a second implementation that can disagree with it.
+ *
+ * @param {object} params `{ automation, lastRunAt, spentUsd, available, now }`
+ *   `available` is `{ gsc, pagespeed, ai }`: whether each integration is configured at all
+ */
+export function planFor({ automation = {}, lastRunAt = {}, spentUsd = 0, available = {}, now = new Date() } = {}) {
+  const schedules = resolveSchedules(automation.schedules);
+  const budgetUsd = automation.monthlyBudgetUsd ?? null;
+  const paused = Boolean(automation.paused);
+
+  const tasks = TASKS.map((task) => {
+    const frequency = schedules[task.id];
+    const last = lastRunAt[task.id] ?? null;
+    const budget = withinBudget({ budgetUsd, spentUsd, costPerRun: task.costPerRun });
+
+    let blocked = null;
+    if (paused) blocked = 'automation is paused';
+    else if (task.requires && available[task.requires] === false) blocked = `${task.requires} is not configured`;
+    else if (!budget.allowed) blocked = budget.reason;
+
+    return {
+      ...task,
+      frequency,
+      lastRunAt: last,
+      nextRunAt: nextRunAt(frequency, last),
+      due: frequency !== 'off' && !blocked && isDue(frequency, last, now),
+      blocked,
+    };
+  });
+
+  return {
+    paused,
+    budgetUsd,
+    spentUsd: Number(spentUsd.toFixed(4)),
+    remainingUsd: budgetUsd == null ? null : Math.max(0, Number((budgetUsd - spentUsd).toFixed(4))),
+    monthFrom: monthStart(now),
+    schedules,
+    tasks,
+    // What this schedule will cost in a month if nothing changes, so the cap can be set on evidence
+    estimatedMonthlyUsd: estimateMonthly(tasks),
+  };
+}
+
+/**
+ * What a set of tasks costs per month at their current frequencies.
+ *
+ * A blocked task contributes nothing: counting a sweep the deployment has switched off would put a
+ * number next to the spend cap that this site can never reach.
+ */
+export const estimateMonthly = (tasks) =>
+  Number(
+    tasks
+      .reduce(
+        (total, task) =>
+          total + (task.blocked ? 0 : task.costPerRun * (HOURS[task.frequency] ? (24 * 30) / HOURS[task.frequency] : 0)),
+        0,
+      )
+      .toFixed(2),
+  );

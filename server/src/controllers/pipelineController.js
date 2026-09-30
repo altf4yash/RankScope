@@ -10,6 +10,7 @@ import {
 import { LENGTHS, TONES } from '../services/content/options.js';
 import {
   buildPublishReport,
+  fillPlaceholders,
   previewPublication,
   publishDraft,
   withdrawPublication,
@@ -65,6 +66,8 @@ export const pipelineController = {
         queueIndex,
         tone: oneOf(req.body?.tone, 'tone', TONES, 'professional'),
         length: oneOf(req.body?.length, 'length', LENGTHS, 'medium'),
+        // A weak first attempt is rewritten once. That is a second paid call, so it can be declined.
+        revise: req.body?.revise !== false,
       });
       res.status(201).json({ draft });
     } catch (err) {
@@ -125,6 +128,19 @@ export const pipelineController = {
     const site = await findSite(req.params.id);
     const result = await publishDraft(site, req.params.draftId, { force: req.body?.force === true });
     res.status(201).json(result);
+  },
+
+  /**
+   * PATCH /api/sites/:id/pipeline/drafts/:draftId/placeholders `{ fills: { id: value } }`
+   * The reviewer supplying the facts the generator refused to invent.
+   */
+  async fill(req, res) {
+    const site = await findSite(req.params.id);
+    const fills = req.body?.fills;
+    if (!fills || typeof fills !== 'object' || Array.isArray(fills)) {
+      throw new HttpError(400, '"fills" must be an object of { placeholderId: value }');
+    }
+    res.json(await fillPlaceholders(site, req.params.draftId, fills));
   },
 
   /** POST /api/sites/:id/pipeline/published/:publicationId/withdraw — take it off the site. */

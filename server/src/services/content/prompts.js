@@ -32,6 +32,25 @@ export const BASE_SYSTEM = [
 ].join('\n');
 
 /**
+ * Facts only the business can supply: a registration number, a real premium, a phone number.
+ *
+ * Shared by every format, because the failure is the same everywhere — a model asked for a licence
+ * number will produce a confident, plausible, wrong one. A token leaves a hole a reviewer fills in
+ * the UI, and the publish gate refuses while any hole is open.
+ */
+export const PLACEHOLDER_RULES = [
+  'Facts you cannot know:',
+  '- Never invent a registration or licence number, a real price, a phone number, an address, a named',
+  '  person, a partner insurer or a settlement ratio. These belong to the business, not to you.',
+  '- Where the sentence needs one, write an inline token instead: [[kebab-case-id]]. Keep writing the',
+  '  sentence around it so it reads naturally once filled: "cover starts from [[starting-premium]] a year".',
+  '- List every token you used in `placeholders`, with the same `id`, a short `label` a reviewer will',
+  '  recognise, and a `hint` saying where to find the value.',
+  '- Use the same id everywhere that fact appears. Do not invent a token for something you can state',
+  '  from your sources — a token is for facts only the business holds.',
+].join('\n');
+
+/**
  * Sourcing rules for a model with no way to check a fact. The blanket ban exists because an
  * ungrounded model will happily produce a plausible-looking figure that is simply wrong.
  */
@@ -57,6 +76,41 @@ const GROUNDED_RULES = [
   '  not leave a bracketed placeholder — a sourced qualitative statement beats a blank.',
 ].join('\n');
 
+/**
+ * The second pass: the first attempt, and what our own scorer found wrong with it.
+ *
+ * Handing back the rule messages verbatim is the point. "Sentence length varies by ±6.2 words around
+ * a mean of 17.9" is an instruction a model can act on; "make it sound more human" is not, and asking
+ * for that is how you get a draft that swaps one set of tics for another.
+ *
+ * @param {string} previous the first attempt, as markdown
+ * @param {Array<{ruleId, pillar, problem, fix}>} notes from `revisionNotes`
+ */
+export function revisionFor(previous, notes) {
+  return [
+    'REVISION PASS. This is your second attempt at the brief above.',
+    '',
+    'Rewrite the whole piece, fixing every point listed below. Keep what already worked: the same',
+    'topic and structure, the same figures, the same sources, the same [[tokens]]. Fix the sentences',
+    'you already wrote rather than adding new ones — padding to satisfy a rhythm note makes it worse.',
+    '',
+    'Two things you must not do to satisfy a note:',
+    '- Do not invent a figure, a name or a source to look more specific. If you cannot source it, make',
+    '  the claim qualitative or use a [[token]].',
+    '- Do not introduce errors, typos or clumsy phrasing to look less machine-written. This is a',
+    '  regulated insurance page; it has to be correct as well as readable.',
+    '',
+    '--- YOUR FIRST ATTEMPT ---',
+    previous,
+    '',
+    '--- WHAT TO FIX ---',
+    ...notes.map(
+      (note, index) => `${index + 1}. [${note.pillar}/${note.ruleId}] ${note.problem}
+   Fix: ${note.fix}`,
+    ),
+  ].join('\n');
+}
+
 /** The user-supplied brief, rendered the same way for every format. */
 export function briefFor(options) {
   const lines = [`Topic: ${options.topic}`];
@@ -77,4 +131,4 @@ export function briefFor(options) {
  * A grounded model is told to cite what it retrieved; an ungrounded one is told not to invent figures.
  */
 export const systemFor = (rules, { grounded = false } = {}) =>
-  [BASE_SYSTEM, grounded ? GROUNDED_RULES : UNGROUNDED_RULES, rules].join('\n\n');
+  [BASE_SYSTEM, grounded ? GROUNDED_RULES : UNGROUNDED_RULES, PLACEHOLDER_RULES, rules].join('\n\n');

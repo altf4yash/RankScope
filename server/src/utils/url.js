@@ -81,3 +81,25 @@ export function toAbsoluteUrl(href, base) {
     return null;
   }
 }
+
+/**
+ * Whole-word term matching, shared by the focus category and the crawler that steers on it.
+ *
+ * Whole-word because "cat" must not match "category" and "auto" must not match "automatic" — the
+ * difference between crawling a competitor's pet section and crawling their sitemap index.
+ * Hyphens, underscores and slashes read as spaces, so `/pet-insurance/dog-plans` matches "dog".
+ */
+const forMatching = (value) =>
+  String(value ?? '').toLowerCase().replace(/[-_/]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+export function matchesTerms(text, terms = []) {
+  if (!terms.length) return false;
+  const haystack = forMatching(text);
+  if (!haystack) return false;
+  return terms.some((term) => {
+    const escaped = forMatching(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // A trailing "s" is allowed because terms are written singular and pages are written plural:
+    // "collect documents from borrowers" has to match the term "document".
+    return escaped && new RegExp(`(^|[^a-z0-9])${escaped}s?($|[^a-z0-9])`).test(haystack);
+  });
+}

@@ -183,6 +183,41 @@ client/src/
   auto-passed. **Nothing in Phase 10 publishes**: the review endpoint refuses to set `published` at all.
 - `node --check` only catches parse errors. A stray word left in an array literal is a valid identifier and throws
   at runtime instead — read what you wrote, don't trust the syntax check alone.
+- **A draft is scored on four pillars, not three.** `voice` (in `pipeline/voice.js`) grades the prose — sentence
+  variance, stock phrases, hedging, passive voice, specificity — and is the only pillar not derived from the
+  markup. It stays **out of `overall`** on purpose: a draft's 82 has to mean what a crawled page's 82 means, and no
+  crawled page has a voice score. A draft below `VOICE_FLOOR`, or with a hard failure elsewhere, gets exactly one
+  rewrite; the rewrite wins only if `overall + voice` improves. Never "humanize" by adding errors — this is an
+  IRDAI-licensed broker, AI authorship is not penalised by Google, and detectors are not a ranking signal.
+- **Site autofill suggests, never writes.** `POST /api/sites/inspect` reads the home page and returns suggestions
+  with a `source` per field; the form fills only fields that are still empty. Markup (Organization JSON-LD,
+  `og:site_name`) beats model inference for name and industry — the model is asked only for audience and
+  categories. The deterministic half must keep working with no AI provider.
+- **Counting inside a `setState` updater reports zero.** The updater runs after the calling function returns, so
+  work out what changed against the current state first, then call `setState` once with the result.
+- **There is one scheduler, `services/automation`.** It replaced the three per-feature timers (GSC, PageSpeed,
+  visibility); do not add a fourth. The runner and the Settings screen both read `planFor()`, so anything that
+  decides whether a task runs belongs there and nowhere else. Env vars (`GSC_SYNC`, `VISIBILITY_SCHEDULE`) remain
+  as global kill switches that a per-site setting can narrow but never widen. A task with nothing to do returns
+  `skip(reason)` — not a throw — so it stays due and does not log a failure every 15 minutes.
+- **A scheduled task that fans out needs a per-run cap.** The competitor re-crawl queued 26 crawls (650 fetches
+  against other people's servers) on its first live tick. It is capped at 8, stalest first. Check any new task
+  that loops over a list.
+- **The focus category is site-agnostic — keep it that way.** `services/competitors/focus.js` derives a category's
+  vocabulary from whatever is in `sites.categories` at runtime, so it works on an insurance site and on a lending
+  API with no code change. `CATEGORY_LEXICON` is an *additive* head start for the categories we happen to run;
+  never make it the source of truth, and never hard-code "pet". The tilt is three-way (`on` / `off` / `neutral`) —
+  a gap naming no category is neutral, not off-focus, because a pricing page is what the focus needs. Nothing is
+  dropped and `basePriority` is kept, so widening is a setting change rather than a re-crawl.
+- **Authoritative-source matching is by pattern, not by a suffix list** (`isAuthoritativeHost` in `signals.js`).
+  The old flat list had `.gov.uk` and `.gov.au` but nothing Indian, so every `irdai.gov.in` citation scored as an
+  ordinary outbound link. When adding a locale, check `gov`/`edu`/`ac`/`nic`/`res` + country actually matches it.
+- **`/^\s*.../gm` eats the blank line before the match**, because `\s` includes `\n`. Stripping list markers that
+  way welded two paragraphs into one and silently corrupted the paragraph-rhythm measurements. Use `[^\S\n]` for a
+  line prefix.
+- **Patch scripts written through a Bash heredoc lose one level of backslash**, so `\\n` in the heredoc becomes a
+  real newline inside the generated JS string. Use `String.raw`, or the Edit tool, for anything with escapes — and
+  remember most source files here are **CRLF**, so a `\n`-joined multi-line search string will not match.
 - **Never `ORDER BY` a query that selects `crawl_pages.data` or `crawl_jobs.analysis`.** Both are multi-megabyte
   JSON and MySQL's sort buffer overflows (`ER_OUT_OF_SORTMEMORY`), which surfaces as a 500 on a screen that
   worked fine for smaller crawls. This has now bitten twice (the jobs list, then crawl detail). Sort in Node.

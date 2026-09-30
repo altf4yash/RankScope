@@ -604,3 +604,92 @@ proposed and not built.
   keyword (SEO 88 → 98), `normalizeSources` had been dead code since Phase 5 so no generated article had ever
   rendered its sources, and the seeded meta description was the navigation menu. 148 tests pass; desktop and
   mobile verified with no overflow and no console errors.
+
+- **2026-09-30 (session 8, optimisations 4/6/3):** Three of the six requested optimisations. **(4)** The Crawls tab
+  now names who each crawl belongs to: `mysqlJobStore.list()` joins `sites` and `competitors`, and `ownerOf(row)`
+  returns site / competitor / ad-hoc, so a competitor crawl stops looking like one of ours. **(6)** Facts the
+  generator refuses to invent are now inline `[[tokens]]` with a reviewer form behind them. The publish gate reads
+  the tokens **out of the copy**, not out of the generator's own list, so a fact it forgot to declare still blocks —
+  that is the case that would otherwise reach a live page as literal `[[licence-number]]`. Proven end to end: fill
+  one of two → publish 409, fill the second → publish 201, published article has no tokens left. **(3)** A fourth
+  pillar, **voice**, scored by the same rule engine as the other three: sentence-length variance, short/long
+  sentence share, paragraph rhythm, stock phrases, tired phrasing, stock openers, hedging, passive voice, em-dash
+  rate and specificity. A weak draft now gets **one rewrite**, instructed with our own rule messages verbatim, and
+  the rewrite is kept only if it beats the first attempt on `overall + voice` together — so prose bought with
+  structure loses. Thresholds were calibrated against the drafts we have and 77 crawled competitor pages; the
+  phrase list is split into tells (fail on sight) and tics (judged by rate) on that evidence. **No deliberate
+  errors**: Google does not penalise AI authorship, detectors are not a ranking signal, and typos on an
+  IRDAI-licensed broker's pages are a compliance problem, not a humanising trick.
+
+  The live run rewrote a 2,760-word guide: voice 75 → 82, overall 85 → 83, kept ($0.147 for two calls). It also
+  surfaced a real pre-existing bug: `isAuthoritativeHost` matched `.gov.uk` and `.gov.au` but nothing for India, so
+  every `irdai.gov.in` citation scored as an ordinary link and drafts citing the regulator fifteen times *failed*
+  "cites authoritative sources". Now matched by pattern (`gov`/`edu`/`ac`/`nic`/`res` + country), worth **+7 to +8
+  GEO on every draft we have**. 210 tests pass; desktop and mobile verified with no overflow and no console errors.
+
+- **2026-09-30 (session 8, optimisation 1):** The **focus category** — compete in one category first, widen
+  later. Stored per site in a new `site_focus` table (a table, not a column: the schema is applied with
+  `CREATE TABLE IF NOT EXISTS` and nothing runs migrations). It tilts four things: the gap queue (+20 on a gap in
+  the focus category, ×0.5 on one belonging to another of *this site's* categories, untouched for a gap that names
+  no category), the brief (the writer is told to lead with that category, and the focus becomes the only secondary
+  keyword), the crawl (a 25-page competitor crawl now spends its budget on focus URLs first — still breadth-first,
+  so it never digs down one branch), and the UI.
+  **Nothing about it is insurance-specific.** A category is whatever is in `sites.categories`, and the vocabulary
+  that identifies one is derived from that label at runtime, so docboyz.in's "Verification" works with no code
+  change — verified against all three sites. `CATEGORY_LEXICON` is an additive head start for the insurance
+  categories we run today ("IDV" and "mediclaim" identify a category where the label alone does not), and any site
+  can add its own terms. Labels made only of generic words ("Insurance plans") contribute nothing, or they would
+  match every page on the site.
+  Three-way rather than on/off, which is the part a naive filter gets wrong: "add a pricing page" is not
+  off-focus, it is the page the focus needs. Nothing is ever dropped from the queue and `basePriority` is kept, so
+  widening is a setting change rather than a re-crawl, and the tilt is arguable rather than hidden.
+  Live on tommyandfurry.com: 5 gaps in Pet, 16 neutral, 18 held back, and "dog insurance vs cat insurance" went
+  from priority 30 — buried below eight generic queries — to 50 and first in line. Two defects caught while
+  verifying: "Motor" was being attached as a secondary keyword on a dog-versus-cat page, and singular category
+  terms missed plural page text ("documents" never reached "document"). 228 tests pass; desktop and mobile
+  verified with no overflow and no console errors.
+
+- **2026-09-30 (session 8, optimisation 2):** The **Settings tab**, and with it one scheduler in place of three.
+  GSC sync, PageSpeed and visibility sweeps each had their own timer, their own staleness rule and their own
+  environment variable, which meant one answer for every site, set at deploy time and invisible from the app. All
+  three now go through a single `services/automation` runner driven by a `site_automation` table. The important
+  property is that the runner and the Settings screen both read the *same* `planFor()` — a screen that predicts
+  the runner by reimplementing it is a screen that eventually lies.
+  Six tasks with recommended defaults and a stated reason for each: Search Console daily (it publishes once a
+  day), crawl weekly (every other screen is measured against the last crawl), PageSpeed weekly, competitors
+  monthly, sweeps weekly, **drafting off** — the one task that both spends money and creates work for a reviewer,
+  so turning it on is a decision rather than a default. The environment variables survive as global kill switches,
+  so an upgrade cannot quietly start spending on a deployment that had sweeps switched off.
+  The **spend cap** is real, not decorative: month-to-date spend is summed from `drafts.cost_usd` and
+  `visibility_sweeps.cost_usd` — what providers actually charged — and a run is refused when it *would* cross the
+  cap rather than after it has. Verified live: with $0.6749 spent and the cap at $0.70, drafting reported
+  "would exceed the $0.70 monthly cap" and the run spent nothing; at $5 it became due again.
+  Three defects found by running it rather than by reading it: the first tick queued **26 competitor crawls** in
+  one go (650 page fetches at other people's servers from a task nobody watched start — now capped at 8 per run,
+  stalest first, so a newly discovered competitor is still profiled on the next run); the monthly estimate counted
+  a sweep the deployment has disabled; and a task with nothing to do (no tracked questions) was being logged as a
+  failure every fifteen minutes, so skips are now distinct from failures and leave `lastRunAt` alone.
+  Deleted the three dead schedulers and the helpers only they used, rather than leaving a second unreachable
+  scheduler behind. `crawlDefaults` finally has its first consumer — it has been stored on every site since Phase
+  6 and never read, which is why a site whose content lives on a subdomain kept being crawled at its apex domain.
+  248 tests pass; desktop and mobile verified with no overflow and no console errors.
+
+- **2026-09-30 (session 8, optimisation 5):** **Site autofill.** "Read the site" on the add form fetches the home
+  page once (rendered, because a React site serves almost nothing without it) and fills the name, industry,
+  audience, categories and crawl start URL. Two rules shaped it: *suggestions, never silent writes* — every field
+  comes back with where it came from, the badge is shown next to the label, and only fields that are still **empty**
+  are filled, because what someone typed is a decision; and *markup beats inference* — an Organization JSON-LD
+  `name` is what the site calls itself, so it wins over anything a model would infer, and the model is asked only
+  for what markup cannot say (audience, categories). The deterministic half stands alone: with no AI provider, or
+  when the provider fails, it still returns the name, the industry from the schema type, and the start URL, with a
+  warning rather than a 502.
+  `startUrl` is the quietly useful one — it records where a domain actually redirects to, which is the standing
+  open item about a site whose content lives on a subdomain being crawled at its apex domain and coming back with
+  one page. The scheduled crawl task reads it.
+  Verified live on two real domains: joinditto.in → "Ditto Insurance" (from its Organization schema) / "Insurance
+  advisory" / Term + Health Insurance; tommyandfurry.com → "Tommy & Furry" / "Insurance broker" / six categories,
+  two more than are configured today. Four real bugs found by the tests and the screenshot rather than by reading:
+  a title like "Acme Corp: Better widgets" was not split (the separator needed spaces on both sides), an empty
+  page suggested `''` instead of nothing (`??` does not catch an empty string), `InsuranceAgency` humanised to
+  "Insurance Agency" instead of sentence case, and the "filled N fields" toast always said zero because it counted
+  inside a `setState` updater that runs after the check. 263 tests pass; no overflow, no console errors.

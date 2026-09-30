@@ -5,6 +5,7 @@ import { seoPageRules } from '../analysis/seo/rules.js';
 import { analyzePageRules } from '../analysis/pillarAnalyzer.js';
 import { analyzePageKeywords } from '../analysis/seo/keywords.js';
 import { draftToHtml } from './draftHtml.js';
+import { scoreVoice } from './voice.js';
 
 /**
  * Scores a draft with the same rules that grade a live page.
@@ -36,7 +37,7 @@ export const excludedFromDraftScore = () => [...EXCLUDED_CATEGORIES];
 /**
  * @param {object} content   a generator's output (blog or page shape)
  * @param {object} [options] `{ targetKeyword, author, publishedAt }`
- * @returns {{ seo, aeo, geo, overall, html, excluded }} each pillar as `analyzePageRules` returns it
+ * @returns {{ seo, aeo, geo, voice, overall, html, excluded }} each pillar as `analyzePageRules` returns it
  */
 export function scoreDraft(content, { targetKeyword = null, author = null, publishedAt } = {}) {
   const html = draftToHtml(content, { author, publishedAt });
@@ -70,11 +71,18 @@ export function scoreDraft(content, { targetKeyword = null, author = null, publi
   const aeo = analyzePageRules(page, draftRules(aeoPageRules), ctx);
   const geo = analyzePageRules(page, draftRules(geoPageRules), ctx);
 
+  // Graded from the prose rather than the markup, so it reads the draft object directly. Nothing a
+  // crawler could see is duplicated here — the writing is the one thing the page rules cannot judge.
+  const voice = scoreVoice(content);
+
+  // `overall` stays the mean of the three crawl pillars on purpose: a draft's 82 has to mean exactly
+  // what a crawled page's 82 means, and no crawled page has a voice score to average in.
   const scores = [seo.score, aeo.score, geo.score].filter((score) => score != null);
   return {
     seo,
     aeo,
     geo,
+    voice,
     overall: scores.length ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : null,
     keywords,
     wordCount: extracted.content?.wordCount ?? 0,
@@ -84,16 +92,71 @@ export function scoreDraft(content, { targetKeyword = null, author = null, publi
 }
 
 /**
- * The issues worth handing back to the model for a second pass: high and medium failures only.
+ * The part of a score run that is stored on a draft — everything but the rendered HTML.
+ *
+ * Two places re-score and save: the writer, and the reviewer filling in a placeholder. Shaping the
+ * blob here rather than at both call sites is what stops one of them quietly dropping a pillar.
+ */
+export const storedScores = (scores, { revision = null } = {}) => ({
+  seo: scores.seo,
+  aeo: scores.aeo,
+  geo: scores.geo,
+  voice: scores.voice,
+  overall: scores.overall,
+  wordCount: scores.wordCount,
+  excluded: scores.excluded,
+  revision,
+});
+
+/**
+ * The issues worth handing back to the model for a second pass.
  *
  * A draft that fails `faq-schema` is worth regenerating; one that merely warns on paragraph length is
  * not worth a second paid call. Each entry carries the rule's own `fix` text, which is already
  * written as an instruction.
+ *
+ * Voice warnings are included where the other pillars' are not, because a voice warning is already a
+ * specific instruction — "28 of 31 sentences are 17–23 words" tells a writer exactly what to change,
+ * while an SEO warning is usually a threshold the draft is merely near.
  */
 export function revisionNotes(scores, { limit = 8 } = {}) {
-  return ['seo', 'aeo', 'geo']
+  const worthFixing = (issue) =>
+    issue.priority !== 'low' && (issue.status === 'fail' || issue.pillar === 'voice');
+
+  return ['seo', 'aeo', 'geo', 'voice']
     .flatMap((pillar) => scores[pillar]?.issues ?? [])
-    .filter((issue) => issue.status === 'fail' && issue.priority !== 'low')
+    .filter(worthFixing)
     .slice(0, limit)
     .map((issue) => ({ ruleId: issue.ruleId, pillar: issue.pillar, problem: issue.message, fix: issue.fix }));
+}
+
+/**
+ * A draft whose *writing* scores below this earns a second paid call.
+ *
+ * Set from what the generators actually produce: the drafts written so far score 71, 84 and 88, and
+ * the 71 is the one written before the sourcing fix — generic, unsourced, exactly the draft a rewrite
+ * is for. A floor of 85 catches that one and leaves a genuinely good draft alone, which matters
+ * because every pass is real money.
+ */
+export const VOICE_FLOOR = 85;
+
+/**
+ * How two attempts are compared.
+ *
+ * Both halves count, because either can be bought with the other: a rewrite that reads beautifully
+ * and drops the FAQ schema is not an improvement, and nor is one that adds a heading and flattens
+ * every sentence to the same length.
+ */
+export const combinedScore = (scores) => (scores?.overall ?? 0) + (scores?.voice?.score ?? 0);
+
+/**
+ * Is a second paid call worth making?
+ *
+ * Voice warnings alone are not enough. Nearly every draft carries one, so revising on that would
+ * double the cost of the whole pipeline to chase a warning the rules were built to be strict about.
+ * What earns a rewrite is writing that is actually below par, or a hard failure somewhere else.
+ */
+export function shouldRevise(scores, notes, { voiceFloor = VOICE_FLOOR } = {}) {
+  if (!notes.length) return false;
+  return (scores.voice?.score ?? 100) < voiceFloor || notes.some((note) => note.pillar !== 'voice');
 }

@@ -1,3 +1,4 @@
+import { inspectDomain } from '../services/sites/index.js';
 import { gscStore } from '../store/gscStore.js';
 import { jobStore } from '../store/index.js';
 import { parseSiteInput, siteStore } from '../store/siteStore.js';
@@ -44,6 +45,19 @@ export const siteController = {
   /** GET /api/sites/:id */
   async get(req, res) {
     res.json({ site: await withLatest(await findSite(req.params.id)) });
+  },
+
+  /**
+   * POST /api/sites/inspect `{ domain, useAi? }` — read a domain's home page and suggest the rest.
+   *
+   * Saves nothing. It answers "what is this site?" so the add form can pre-fill, and every field
+   * comes back with where it came from, because a wrong industry written silently into every later
+   * prompt is worse than an empty field.
+   */
+  async inspect(req, res) {
+    const domain = req.body?.domain;
+    if (!domain) throw new HttpError(400, '"domain" is required');
+    res.json(await inspectDomain(domain, { useAi: req.body?.useAi !== false }));
   },
 
   /** POST /api/sites { domain, name, industry?, audience?, categories?, competitors? } */

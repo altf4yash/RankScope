@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FixList } from '@/components/pipeline/FixList';
+import { FocusBar } from '@/components/pipeline/FocusBar';
 import { NextUpCard } from '@/components/pipeline/NextUpCard';
 import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, ScoreCell, StateDot, Td, Th } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
@@ -84,15 +85,21 @@ function SitePipeline({ siteId, sites }) {
   const site = sites.find((s) => s.id === siteId);
   const [data, setData] = useState(null);
   const [fixes, setFixes] = useState(null);
+  const [focus, setFocus] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [tab, setTab] = useState('next');
 
   const load = useCallback(async () => {
     try {
-      const [report, fixReport] = await Promise.all([api.pipeline(siteId), api.pipelineFixes(siteId)]);
+      const [report, fixReport, focusReport] = await Promise.all([
+        api.pipeline(siteId),
+        api.pipelineFixes(siteId),
+        api.siteFocus(siteId),
+      ]);
       setData(report);
       setFixes(fixReport);
+      setFocus(focusReport);
       setError(null);
     } catch (err) {
       setError(err.message);
@@ -113,6 +120,20 @@ function SitePipeline({ siteId, sites }) {
       toast.success(
         `Drafted "${draft.title}" · SEO ${draft.scores?.seo?.score ?? '—'} AEO ${draft.scores?.aeo?.score ?? '—'} GEO ${draft.scores?.geo?.score ?? '—'}`,
       );
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Changing the focus re-ranks the queue, so the whole report is reloaded rather than patched. */
+  const changeFocus = async (category) => {
+    setBusy('focus');
+    try {
+      await api.setSiteFocus(siteId, category);
+      await load();
+      toast.success(category ? `Competing in ${category} first` : 'Focus widened to every category');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -212,6 +233,13 @@ function SitePipeline({ siteId, sites }) {
         <Metric label="Gaps left" value={data.nextUp.queueSize - data.nextUp.alreadyDrafted} hint={`${data.nextUp.queueSize} in the queue`} />
         <Metric label="Spent" value={usd(data.costUsd)} hint="every draft is a paid model call" />
       </MetricRow>
+
+      <FocusBar
+        focus={data.nextUp.focus}
+        categories={focus?.categories ?? []}
+        busy={busy === 'focus'}
+        onChange={changeFocus}
+      />
 
       <p className="text-xs text-muted-foreground">
         Drafts are scored by the same rules a live page gets, minus what a draft cannot control (HTTPS, redirects,

@@ -31,6 +31,7 @@ export const api = {
   generateContent: (format, body) => request(`/content/${format}`, { method: 'POST', body: JSON.stringify(body) }),
   listSites: () => request('/sites').then((data) => data.sites),
   getSite: (id) => request(`/sites/${id}`).then((data) => data.site),
+  inspectSite: (domain) => request('/sites/inspect', { method: 'POST', body: JSON.stringify({ domain }) }),
   createSite: (body) => request('/sites', { method: 'POST', body: JSON.stringify(body) }).then((data) => data.site),
   updateSite: (id, body) => request(`/sites/${id}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.site),
   deleteSite: (id) => request(`/sites/${id}`, { method: 'DELETE' }),
@@ -47,11 +48,25 @@ export const api = {
   removeVisibilityQuestion: (id, questionId) => request(`/sites/${id}/visibility/questions/${questionId}`, { method: 'DELETE' }),
   runVisibilitySweep: (id) => request(`/sites/${id}/visibility/sweep`, { method: 'POST' }).then((data) => data.sweep),
   visibilityCheck: (id, checkId) => request(`/sites/${id}/visibility/checks/${checkId}`).then((data) => data.check),
+  automation: (id) => request(`/sites/${id}/automation`),
+  updateAutomation: (id, body) => request(`/sites/${id}/automation`, { method: 'PUT', body: JSON.stringify(body) }),
+  runAutomation: (id) => request(`/sites/${id}/automation/run`, { method: 'POST' }),
+  siteFocus: (id) => request(`/sites/${id}/focus`),
+  setSiteFocus: (id, category) =>
+    request(`/sites/${id}/focus`, { method: 'PUT', body: JSON.stringify({ category }) }),
   pipeline: (id) => request(`/sites/${id}/pipeline`),
   pipelineFixes: (id) => request(`/sites/${id}/pipeline/fixes`),
   createDraft: (id, body = {}) =>
     request(`/sites/${id}/pipeline/drafts`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.draft),
   getDraft: (id, draftId) => request(`/sites/${id}/pipeline/drafts/${draftId}`).then((data) => data.draft),
+  previewPublication: (id, draftId) => request(`/sites/${id}/pipeline/drafts/${draftId}/preview`),
+  fillPlaceholders: (id, draftId, fills) =>
+    request(`/sites/${id}/pipeline/drafts/${draftId}/placeholders`, { method: 'PATCH', body: JSON.stringify({ fills }) }),
+  publishDraft: (id, draftId, body = {}) =>
+    request(`/sites/${id}/pipeline/drafts/${draftId}/publish`, { method: 'POST', body: JSON.stringify(body) }),
+  publishedList: (id) => request(`/sites/${id}/pipeline/published`),
+  withdrawPublication: (id, publicationId) =>
+    request(`/sites/${id}/pipeline/published/${publicationId}/withdraw`, { method: 'POST' }),
   reviewDraft: (id, draftId, body) =>
     request(`/sites/${id}/pipeline/drafts/${draftId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.draft),
   deleteDraft: (id, draftId) => request(`/sites/${id}/pipeline/drafts/${draftId}`, { method: 'DELETE' }),

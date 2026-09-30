@@ -1,6 +1,6 @@
 import { generateJson, isGrounded } from '../../ai/aiClient.js';
 import { buildKeywordReport, textOf } from '../keywordReport.js';
-import { briefFor, systemFor } from '../prompts.js';
+import { briefFor, revisionFor, systemFor } from '../prompts.js';
 import { articleJsonLd, faqPageJsonLd, howToJsonLd, normalizeSources } from './schema.js';
 
 /**
@@ -119,8 +119,16 @@ const SCHEMA = {
     conclusion: { type: 'string' },
     placeholders: {
       type: 'array',
-      description: 'Anything a person must supply before publishing: real prices, addresses, registration numbers',
-      items: { type: 'string' },
+      description: 'One entry per [[token]] used in the copy: facts only the business can supply',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'kebab-case, matching the [[token]] in the text' },
+          label: { type: 'string', description: 'What to ask the reviewer for' },
+          hint: { type: 'string', description: 'Where they will find the value' },
+        },
+        required: ['id', 'label', 'hint'],
+      },
     },
   },
   required: ['title', 'h1', 'slug', 'metaDescription', 'keyTakeaways', 'intro', 'sections', 'steps', 'faq', 'conclusion', 'placeholders'],
@@ -143,7 +151,14 @@ export async function generatePage(options) {
     label: `content:page:${options.pageType ?? 'general'}`,
     system: systemFor(rules, { grounded: isGrounded() }),
     schema: SCHEMA,
-    prompt: `${briefFor(options)}\n\nWrite the page.`,
+    prompt: [
+      briefFor(options),
+      'Write the page.',
+      // Present only on a second pass, and it carries the first attempt with it
+      options.revision ? revisionFor(options.revision.previous, options.revision.notes) : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
   });
 
   const sections = data.sections || [];

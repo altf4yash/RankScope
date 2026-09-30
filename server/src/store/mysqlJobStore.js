@@ -151,16 +151,31 @@ export class MySqlJobStore {
    *     query does not need the blob.
    *   * select pages — callers that need them call `get`.
    */
+  /**
+   * Every crawl carries who it was for, so the list can tell our sites apart from competitors.
+   *
+   * A competitor crawl is a `site_id = NULL` row, which on its own is indistinguishable from an
+   * ad-hoc crawl of a stranger's URL. `competitors.last_job_id` names the newest crawl per
+   * competitor; older ones are matched on the domain instead, which is why both joins are here.
+   */
   async list() {
     const [rows] = await this.#pool.query(
-      `SELECT id, site_id, url, status, created_at, started_at, finished_at,
-              seo_score, aeo_score, geo_score, overall_score, pages_crawled, error,
-              options, progress, summary, site_checks
-         FROM crawl_jobs
-        ORDER BY created_at DESC
+      `SELECT j.id, j.site_id, j.url, j.status, j.created_at, j.started_at, j.finished_at,
+              j.seo_score, j.aeo_score, j.geo_score, j.overall_score, j.pages_crawled, j.error,
+              j.options, j.progress, j.summary, j.site_checks,
+              s.name AS site_name, s.domain AS site_domain,
+              COALESCE(c.domain, cd.domain) AS competitor_domain,
+              COALESCE(c.name, cd.name)     AS competitor_name
+         FROM crawl_jobs j
+         LEFT JOIN sites s        ON s.id = j.site_id
+         LEFT JOIN competitors c  ON c.last_job_id = j.id
+         LEFT JOIN competitors cd ON j.site_id IS NULL
+                                 AND c.id IS NULL
+                                 AND SUBSTRING_INDEX(SUBSTRING_INDEX(j.url, '://', -1), '/', 1) IN (cd.domain, CONCAT('www.', cd.domain))
+        ORDER BY j.created_at DESC
         LIMIT 200`,
     );
-    return rows.map((row) => ({ ...this.#toJob(row, []), analysis: analysisFromColumns(row) }));
+    return rows.map((row) => ({ ...this.#toJob(row, []), analysis: analysisFromColumns(row), owner: ownerOf(row) }));
   }
 
   async update(id, patch) {
@@ -300,4 +315,20 @@ export function orderPageRows(rows) {
       String(a.page_id).localeCompare(String(b.page_id))
     );
   });
+}
+
+/**
+ * Who a crawl was for: one of our sites, a tracked competitor, or a one-off URL.
+ *
+ * The Crawls list showed all three identically, so a competitor crawl looked like a crawl of our own
+ * site and the numbers next to it read as ours. Pure, so it can be tested without a database.
+ */
+export function ownerOf(row) {
+  if (row.site_id) {
+    return { kind: 'site', name: row.site_name ?? row.site_domain ?? null, domain: row.site_domain ?? null };
+  }
+  if (row.competitor_domain) {
+    return { kind: 'competitor', name: row.competitor_name ?? row.competitor_domain, domain: row.competitor_domain };
+  }
+  return { kind: 'adhoc', name: null, domain: null };
 }
