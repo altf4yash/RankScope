@@ -15,6 +15,7 @@ import { NewCrawlPage } from '@/pages/NewCrawlPage';
 import { PageDetailPage } from '@/pages/PageDetailPage';
 import { PipelinePage } from '@/pages/PipelinePage';
 import { SearchPage } from '@/pages/SearchPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 import { VisibilityPage } from '@/pages/VisibilityPage';
 import { SiteDetailPage } from '@/pages/SiteDetailPage';
 import { SitesPage } from '@/pages/SitesPage';
@@ -40,6 +41,8 @@ export default function App() {
         <Route index element={<DashboardPage />} />
         <Route path="crawl/new" element={<NewCrawlPage />} />
         <Route path="sites" element={<SitesPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="settings/:siteId" element={<SettingsPage />} />
         <Route path="sites/:siteId" element={<SiteDetailPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="search/:siteId" element={<SearchPage />} />

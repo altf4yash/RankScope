@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { briefFromGap, gapKey, pickNextGap, pickableGaps } from '../src/services/pipeline/briefs.js';
 import { draftToHtml, markdownToHtml } from '../src/services/pipeline/draftHtml.js';
-import { revisionNotes, scoreDraft } from '../src/services/pipeline/scoreDraft.js';
+import { combinedScore, revisionNotes, scoreDraft, shouldRevise } from '../src/services/pipeline/scoreDraft.js';
 import { fixesForPage } from '../src/services/pipeline/technicalFixes.js';
 
 const SITE = {
@@ -243,6 +243,40 @@ describe('draft scoring', () => {
       geo: { issues: [{ ruleId: 'c', status: 'fail', priority: 'low', pillar: 'geo', message: 'm', fix: 'f' }] },
     };
     assert.deepEqual(revisionNotes(scores).map((note) => note.ruleId), ['a'], 'fails only, and never low priority');
+  });
+
+  test('revision notes include voice warnings, because a voice warning is already an instruction', () => {
+    const scores = {
+      voice: [
+        { ruleId: 'sentence-variance', status: 'warn', priority: 'high', pillar: 'voice', message: 'flat', fix: 'f' },
+        { ruleId: 'dash-tic', status: 'warn', priority: 'low', pillar: 'voice', message: 'dashes', fix: 'f' },
+      ],
+    };
+    assert.deepEqual(
+      revisionNotes({ voice: { issues: scores.voice } }).map((note) => note.ruleId),
+      ['sentence-variance'],
+      'a voice warning counts, but low priority still does not',
+    );
+  });
+
+  test('a draft is rewritten for weak writing or a hard failure, never for a warning alone', () => {
+    const note = (pillar) => ({ ruleId: 'r', pillar, problem: 'p', fix: 'f' });
+    const voiceAt = (score) => ({ voice: { score }, overall: 80 });
+
+    assert.equal(shouldRevise(voiceAt(90), []), false, 'nothing to fix');
+    assert.equal(shouldRevise(voiceAt(90), [note('voice')]), false, 'good writing, warnings only');
+    assert.equal(shouldRevise(voiceAt(71), [note('voice')]), true, 'writing below the floor');
+    assert.equal(shouldRevise(voiceAt(90), [note('seo')]), true, 'a hard failure elsewhere');
+  });
+
+  test('a rewrite has to beat the first attempt on both halves together, not just on voice', () => {
+    const first = { overall: 88, voice: { score: 71 } };
+    const prettier = { overall: 70, voice: { score: 80 } };
+    const better = { overall: 88, voice: { score: 80 } };
+
+    assert.ok(combinedScore(prettier) < combinedScore(first), 'prose bought with structure is not a win');
+    assert.ok(combinedScore(better) > combinedScore(first));
+    assert.equal(combinedScore({}), 0, 'an unscored attempt never wins');
   });
 });
 

@@ -68,8 +68,17 @@ export function JobsTable({ jobs, compact = false, onDelete }) {
           <LinkRow key={job.id} to={`/crawls/${job.id}`}>
             <Td className="max-w-[260px]">
               <RowLink>
-                <div className="truncate font-medium">{hostnameOf(job.url)}</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate font-medium">{hostnameOf(job.url)}</span>
+                  {/* A competitor crawl is a site_id-less job. Unlabelled, its scores read as ours. */}
+                  {job.owner?.kind === 'competitor' && (
+                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                      competitor
+                    </span>
+                  )}
+                </div>
                 <div className="truncate text-xs text-muted-foreground">
+                  {job.owner?.kind === 'site' && job.owner.name ? `${job.owner.name} · ` : ''}
                   {job.options.mode === 'site' ? 'Full site' : 'Single page'}
                   {job.options.render && ' · JS'}
                   {job.options.targetKeyword && ` · "${job.options.targetKeyword}"`}

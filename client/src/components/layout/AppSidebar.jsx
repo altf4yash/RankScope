@@ -9,6 +9,7 @@ import {
   Plus,
   Radar,
   ScanSearch,
+  Settings2,
   Swords,
   Workflow,
   Telescope,
@@ -48,6 +49,12 @@ const NAV = [
     items: [
       { to: '/pipeline', label: 'Content pipeline', icon: Workflow },
       { to: '/content', label: 'Content Studio', icon: PenLine },
+    ],
+  },
+  {
+    label: 'Configure',
+    items: [
+      { to: '/settings', label: 'Settings', icon: Settings2 },
     ],
   },
 ];

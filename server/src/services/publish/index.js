@@ -2,6 +2,10 @@ import { draftStore } from '../../store/draftStore.js';
 import { publicationStore } from '../../store/publicationStore.js';
 import { HttpError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
+import { applyFills, placeholderFields, unfilledTokens } from '../pipeline/placeholders.js';
+import { scoreDraft, storedScores } from '../pipeline/scoreDraft.js';
+import { revalidateSite } from './revalidate.js';
+import { toMarkdown } from '../content/index.js';
 import { toArticle } from './toArticle.js';
 
 /**
@@ -16,8 +20,15 @@ import { toArticle } from './toArticle.js';
  * "[add the broker licence number]" is precisely the failure this pipeline exists to prevent.
  */
 
-/** Warnings that block rather than inform. Everything else is advice for the reviewer. */
-const isBlocking = (warning) => warning.startsWith('unresolved placeholder') || warning.includes('placeholder(s) in the copy');
+/**
+ * What blocks publishing, as a mechanical check rather than a judgement.
+ *
+ * An unfilled token would ship as the literal text "[[licence-number]]" on a live insurance page.
+ * Reading the token out of the copy — rather than trusting the generator's own list — means a fact
+ * it forgot to declare still blocks, which is the case that would otherwise reach the site.
+ */
+const blockingFor = (content) =>
+  unfilledTokens(content).map((id) => `"${id}" has not been filled in`);
 
 /**
  * Turns a draft into the payload the website will serve, without storing anything.
@@ -32,9 +43,39 @@ export async function previewPublication(site, draftId, options = {}) {
     draft: { id: draft.id, title: draft.title, status: draft.status, scores: draft.scores },
     article,
     warnings,
-    blocking: warnings.filter(isBlocking),
-    publishable: draft.status === 'approved',
+    blocking: blockingFor(draft.content ?? {}),
+    // The fill-in form: one field per fact the generator would not invent
+    placeholders: placeholderFields(draft.content ?? {}),
+    publishable: draft.status === 'approved' || draft.status === 'published',
   };
+}
+
+/**
+ * Substitutes a reviewer's answers into the draft and re-scores it.
+ *
+ * Re-scoring matters: real figures are exactly what GEO's `statistics` rule grades, so filling the
+ * facts usually moves the score, and the reviewer should see that before approving rather than after.
+ */
+export async function fillPlaceholders(site, draftId, fills) {
+  const draft = await draftStore.get(site.id, draftId);
+  if (!draft) throw new HttpError(404, 'Draft not found');
+  if (draft.status === 'published') {
+    throw new HttpError(409, 'This draft is live. Withdraw it first, or edit and republish deliberately.');
+  }
+
+  const { content, applied, remaining } = applyFills(draft.content ?? {}, fills);
+  if (!applied.length) throw new HttpError(400, 'None of those answers matched a placeholder in this draft');
+
+  const scores = scoreDraft(content, { targetKeyword: draft.brief?.keywords?.[0] ?? null, author: site.name });
+  const updated = await draftStore.update(site.id, draftId, {
+    content,
+    markdown: toMarkdown(draft.format, content),
+    // The rewrite's record belongs to how the draft was written, not to this fill, so it carries over
+    scores: storedScores(scores, { revision: draft.scores?.revision ?? null }),
+  });
+
+  logger.info(`Publish: ${site.domain} filled ${applied.length} fact(s) on "${draft.title}", ${remaining.length} left`);
+  return { draft: updated, applied, remaining, placeholders: placeholderFields(content) };
 }
 
 /**
@@ -56,12 +97,12 @@ export async function publishDraft(site, draftId, { force = false, ...options } 
   }
 
   const { article, warnings } = toArticle(draft, { publish: site.publish ?? {}, ...options });
-  const blocking = warnings.filter(isBlocking);
+  const blocking = blockingFor(draft.content ?? {});
   if (blocking.length && !force) {
     throw new HttpError(
       409,
-      `This draft still contains facts the generator refused to invent: ${blocking.join(' ')} ` +
-        'Fill them in, or publish again with force=true if they are genuinely resolved.',
+      `This draft still has ${blocking.length} unfilled fact(s) — ${blocking.join(', ')}. ` +
+        'They would appear on the page as literal [[tokens]]. Fill them in on the draft first.',
     );
   }
   if (!article.slug) throw new HttpError(422, 'The draft has no slug, so it has no URL to publish at');
@@ -80,10 +121,13 @@ export async function publishDraft(site, draftId, { force = false, ...options } 
     `Publish: ${site.domain} /blog/${article.slug} (${article.body.length} blocks, ${article.faqs.length} FAQs)` +
       (warnings.length ? ` · ${warnings.length} warning(s)` : ''),
   );
-  return { publication, warnings };
+
+  // Best-effort, and awaited only so the response can say whether the site picked it up
+  const revalidated = await revalidateSite(site, 'published');
+  return { publication, warnings, revalidated };
 }
 
-/** Takes an article off the site. The next build stops emitting its route. */
+/** Takes an article off the site. The renderer stops serving its route as soon as it refreshes. */
 export async function withdrawPublication(site, publicationId) {
   const publication = await publicationStore.get(site.id, publicationId);
   if (!publication) throw new HttpError(404, 'Publication not found');
@@ -94,6 +138,7 @@ export async function withdrawPublication(site, publicationId) {
     await draftStore.update(site.id, publication.draftId, { status: 'approved' }).catch(() => {});
   }
   logger.info(`Publish: ${site.domain} withdrew /blog/${publication.slug}`);
+  await revalidateSite(site, 'withdrawn');
   return withdrawn;
 }
 

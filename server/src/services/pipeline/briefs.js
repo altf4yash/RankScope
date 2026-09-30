@@ -10,6 +10,8 @@
  * Pure: queue item in, brief out. No model call, no store.
  */
 
+import { focusNote, focusStanceOf, textOfGap } from '../competitors/focus.js';
+
 /** Which format answers which kind of gap. A missing page type needs a page, not a blog post. */
 const FORMAT_BY_KIND = { page: 'page', topic: 'blog', query: 'blog' };
 
@@ -28,7 +30,7 @@ const asTitle = (text) => {
  * only phrase whose ranking we can later check. Secondary keywords come from the site's categories so
  * the copy stays in the right product line.
  */
-function keywordsFor(item, site) {
+function keywordsFor(item, site, focus) {
   // A page gap has no target phrase — "you have no pricing page" is not a keyword. Forcing one from
   // the site's categories made a pricing page get "Motor" as its primary keyword and then fail
   // `keyword-in-title` for not being about motor insurance. With none given, the analyzer detects the
@@ -37,7 +39,10 @@ function keywordsFor(item, site) {
 
   const primary = clean(item.kind === 'query' ? item.detail.query : item.detail.topic);
   const category = item.kind === 'query' ? item.detail.category : null;
-  return [primary, category, ...(site.categories ?? []).slice(0, 2)]
+  // With a focus set, the focus category is the *only* secondary. Carrying the others through put
+  // "Motor" on a dog-versus-cat page, which is the opposite of what narrowing is for.
+  const categories = focus?.category ? [focus.category] : (site.categories ?? []).slice(0, 2);
+  return [primary, category, ...categories]
     .map(clean)
     .filter((keyword, index, all) => keyword && all.indexOf(keyword) === index)
     .slice(0, 5);
@@ -88,12 +93,16 @@ function evidenceFor(item) {
 /**
  * @param {object} item  a `buildQueue()` entry: `{ kind, title, detail, priority, reasons }`
  * @param {object} site  the site row (name, industry, audience, categories)
+ * @param {object|null} focus the site's focus category, when it has one
  * @returns {object} a brief ready for `generateContent`, plus the evidence and the reasoning
  */
-export function briefFromGap(item, site) {
+export function briefFromGap(item, site, focus = null) {
   const format = FORMAT_BY_KIND[item.kind] ?? 'blog';
-  const keywords = keywordsFor(item, site);
+  const keywords = keywordsFor(item, site, focus);
   const evidence = evidenceFor(item);
+  // `applyFocus` already worked this out for the queue; recomputing keeps the brief correct when a
+  // caller passes a bare gap that never went through the queue
+  const stance = item.focus ?? focusStanceOf(textOfGap(item), focus);
 
   const topic =
     item.kind === 'page'
@@ -111,7 +120,10 @@ export function briefFromGap(item, site) {
     // Why this and not something else — stored so the choice is auditable months later
     rationale: item.reasons ?? [],
     evidence,
-    notes: notesFor(item, evidence),
+    // Which side of the focus this gap fell on, carried onto the draft so a reviewer can see why a
+    // page was written the way it was months later
+    focus: focus?.category ? { category: focus.category, stance } : null,
+    notes: [notesFor(item, evidence), focusNote(stance, focus, site.name)].filter(Boolean).join(' '),
   };
 }
 

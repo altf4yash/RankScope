@@ -5,7 +5,7 @@ import { analyzePageGeo, analyzeSiteGeo } from '../src/services/analysis/geo/geo
 import { geoPageRules } from '../src/services/analysis/geo/rules.js';
 import { geoSiteRules } from '../src/services/analysis/geo/siteRules.js';
 import { overallScore, runAnalysis, toAnalysisSummary } from '../src/services/analysis/runAnalysis.js';
-import { findAuthor, findStatistics, isEditorial } from '../src/services/analysis/signals.js';
+import { findAuthor, findStatistics, isAuthoritativeHost, isEditorial } from '../src/services/analysis/signals.js';
 import { extractPageData } from '../src/services/crawler/extractor.js';
 import { checkAiCrawlers } from '../src/services/crawler/siteChecks.js';
 
@@ -109,6 +109,29 @@ test('an old, unsourced article without an author fails the GEO checks', () => {
   assert.equal(statusOf(analysis, 'content-depth'), 'warn');
   assert.equal(statusOf(analysis, 'structured-sections'), 'fail');
   assert.ok(analysis.score < 30, `score ${analysis.score}`);
+});
+
+test('national government and academic domains count as authoritative, not just US and UK ones', () => {
+  // `irdai.gov.in` is the regulator every page on an Indian insurance site cites. The old suffix list
+  // had `.gov.uk` and `.gov.au` but nothing for India, so those citations scored as ordinary links.
+  for (const host of ['irdai.gov.in', 'iitb.ac.in', 'icmr.res.in', 'mhlw.go.jp', 'gob.mx', 'service.gouv.fr', 'nhs.uk', 'gc.ca']) {
+    assert.equal(isAuthoritativeHost(host), true, host);
+  }
+  for (const host of ['tataaig.com', 'policybazaar.com', 'joinditto.in', 'example.co.in', 'govinda.com', 'education.net']) {
+    assert.equal(isAuthoritativeHost(host), false, host);
+  }
+});
+
+test('a page citing one unrecognized source is not reported as citing nothing', () => {
+  const html = ARTICLE_HTML.replace(
+    '</body>',
+    '<p>See <a href="https://someblog.example.net/a">a write-up</a>.</p></body>',
+  ).replace(/<a href="https:\/\/(www\.)?(cdc\.gov|nature\.com)[^"]*"[^>]*>[^<]*<\/a>/g, '');
+
+  const analysis = analyzePageGeo(makePage(html, 'https://example.com/blog/x'), { now: NOW });
+  const citations = analysis.issues.find((issue) => issue.ruleId === 'citations');
+  assert.equal(citations?.status, 'warn', 'one unrecognized source is a warning, not a failure');
+  assert.match(citations.message, /someblog\.example\.net/, 'and the message names what it did cite');
 });
 
 test('freshness between one and two years is a warning; no date is not double-penalized', () => {

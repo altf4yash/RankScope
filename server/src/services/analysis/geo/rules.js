@@ -55,6 +55,9 @@ export const geoPageRules = [
       if (authoritative.length >= 2) return pass(`Links to ${authoritative.slice(0, 4).join(', ')}`, authoritative.length);
       if (authoritative.length === 1) return warn(`Only one authoritative source (${authoritative[0]})`, 1);
       if (other.length >= 2) return warn(`Links to ${plural(other.length, 'external site')}, none recognized as authoritative`, 0);
+      // One unrecognized source is still a citation. Saying "no outbound citations" here sent us
+      // looking for a missing sources list on a page that had fifteen links on it.
+      if (other.length === 1) return warn(`Cites ${other[0]} only, which is not a recognized authority`, 0);
       return isEditorial(page) ? fail('No outbound citations to sources', 0) : warn('No outbound citations to sources', 0);
     },
   }),

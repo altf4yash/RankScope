@@ -11,6 +11,7 @@ import { useJobs } from '@/hooks/useJobs';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
 import { formatNumber, hostnameOf, timeAgo } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 const STATUS_TONE = {
   completed: 'success',
@@ -20,23 +21,44 @@ const STATUS_TONE = {
   failed: 'danger',
 };
 
+/**
+ * Competitor crawls share this list with our own, and used to be indistinguishable — a 25-page crawl
+ * of acko.com sat next to ours showing its scores as if they were ours. Default to our own sites.
+ */
+const SCOPES = [
+  { id: 'ours', label: 'Our sites', match: (job) => job.owner?.kind !== 'competitor' },
+  { id: 'competitors', label: 'Competitors', match: (job) => job.owner?.kind === 'competitor' },
+  { id: 'all', label: 'All', match: () => true },
+];
+
 export function HistoryPage() {
   const { jobs, loading, error, refresh } = useJobs();
   const { sites } = useSites();
   const [search, setSearch] = useState('');
+  const [scope, setScope] = useState('ours');
 
   const siteName = useMemo(() => Object.fromEntries((sites ?? []).map((site) => [site.id, site.name])), [sites]);
 
+  const counts = useMemo(() => {
+    const base = { ours: 0, competitors: 0, all: jobs?.length ?? 0 };
+    for (const job of jobs ?? []) {
+      if (job.owner?.kind === 'competitor') base.competitors += 1;
+      else base.ours += 1;
+    }
+    return base;
+  }, [jobs]);
+
   const filtered = useMemo(() => {
     if (!jobs) return null;
+    const inScope = jobs.filter(SCOPES.find((entry) => entry.id === scope).match);
     const needle = search.trim().toLowerCase();
-    if (!needle) return jobs;
-    return jobs.filter((job) =>
-      [job.url, job.status, siteName[job.siteId], job.options?.targetKeyword]
+    if (!needle) return inScope;
+    return inScope.filter((job) =>
+      [job.url, job.status, siteName[job.siteId], job.owner?.name, job.options?.targetKeyword]
         .filter(Boolean)
         .some((field) => String(field).toLowerCase().includes(needle)),
     );
-  }, [jobs, search, siteName]);
+  }, [jobs, scope, search, siteName]);
 
   async function handleDelete(job) {
     if (!window.confirm(`Delete the crawl of ${hostnameOf(job.url)}?`)) return;
@@ -75,7 +97,25 @@ export function HistoryPage() {
 
       {!loading && jobs?.length > 0 && (
         <>
-          <Toolbar search={search} onSearch={setSearch} placeholder="Filter crawls…" />
+          <Toolbar search={search} onSearch={setSearch} placeholder="Filter crawls…">
+            <div className="flex gap-1">
+              {SCOPES.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => setScope(entry.id)}
+                  aria-pressed={scope === entry.id}
+                  className={cn(
+                    'h-8 rounded-md px-2.5 text-[13px] font-medium transition-colors',
+                    scope === entry.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60',
+                  )}
+                >
+                  {entry.label}
+                  <span className="ml-1.5 tabular-nums text-muted-foreground">{counts[entry.id]}</span>
+                </button>
+              ))}
+            </div>
+          </Toolbar>
 
           {/* Small screens get a stacked list: the wide table would hide the scores behind a scroll */}
           <div className="space-y-2 md:hidden">

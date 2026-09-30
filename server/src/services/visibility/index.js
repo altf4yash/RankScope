@@ -243,32 +243,3 @@ export async function buildVisibilityReport(site) {
   };
 }
 
-// ---------------------------------------------------------------------------------------------------
-// Opt-in weekly schedule
-
-let timer = null;
-
-export function startVisibilityScheduler() {
-  if (config.visibility.schedule !== 'weekly') {
-    return logger.info('Visibility: scheduled sweeps off (set VISIBILITY_SCHEDULE=weekly; each sweep costs ~$0.0055/question)');
-  }
-  if (!isEngineConfigured()) return logger.info('Visibility: no PERPLEXITY_API_KEY; scheduler not started');
-  const tick = async () => {
-    const dueBefore = Date.now() - 7 * 86400_000;
-    for (const site of await siteStore.list()) {
-      const [last] = await visibilityStore.listSweeps(site.id, 1);
-      const hasQueries = (await visibilityStore.listQueries(site.id)).length > 0;
-      if (hasQueries && (!last || new Date(last.startedAt).getTime() < dueBefore) && !running.has(site.id)) {
-        await startSweep(site).catch((err) => logger.warn(`Visibility: ${site.domain} scheduled sweep: ${err.message}`));
-      }
-    }
-  };
-  timer = setInterval(() => tick().catch((err) => logger.warn(`Visibility: scheduler: ${err.message}`)), 6 * 3600_000);
-  timer.unref();
-  logger.info('Visibility: weekly sweeps on');
-}
-
-export function stopVisibilityScheduler() {
-  clearInterval(timer);
-  timer = null;
-}

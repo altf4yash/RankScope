@@ -1,6 +1,5 @@
 import { config } from '../../config/index.js';
 import { gscStore } from '../../store/gscStore.js';
-import { siteStore } from '../../store/siteStore.js';
 import { logger } from '../../utils/logger.js';
 import { loadServiceAccount, serviceAccountEmail } from '../google/auth.js';
 import { listProperties, querySearchAnalytics } from './client.js';
@@ -129,34 +128,4 @@ export async function syncSite(site, { full = false } = {}) {
   }
 }
 
-/** Sites whose last sync is older than the configured interval, or that never synced. */
-async function syncDueSites() {
-  const dueBefore = Date.now() - config.gsc.syncEveryHours * 3600_000;
-  for (const site of await siteStore.list()) {
-    const state = await gscStore.getState(site.id);
-    const last = state.lastSyncedAt ? new Date(state.lastSyncedAt).getTime() : 0;
-    // A crashed process can leave 'syncing' behind; the age check alone decides
-    if (last < dueBefore) await syncSite(site);
-  }
-}
 
-let timers = [];
-
-/**
- * Hourly check, first one shortly after boot. In-process rather than cron because the app is a single
- * server; the interval and the idempotent trailing re-pull mean a missed hour costs nothing.
- */
-export function startGscScheduler() {
-  if (!config.gsc.schedulerEnabled) return logger.info('GSC: scheduler off (GSC_SYNC=off)');
-  if (!isGscConfigured()) return logger.info('GSC: not configured (no GSC_KEY_FILE); scheduler not started');
-
-  const tick = () => syncDueSites().catch((err) => logger.warn(`GSC: scheduled sync failed: ${err.message}`));
-  timers = [setTimeout(tick, 15_000), setInterval(tick, 3600_000)];
-  for (const timer of timers) timer.unref();
-  logger.info(`GSC: scheduler on, syncing each site every ${config.gsc.syncEveryHours}h`);
-}
-
-export function stopGscScheduler() {
-  for (const timer of timers) clearTimeout(timer);
-  timers = [];
-}

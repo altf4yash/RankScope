@@ -1,6 +1,6 @@
 import { generateJson, isGrounded } from '../../ai/aiClient.js';
 import { buildKeywordReport, textOf } from '../keywordReport.js';
-import { briefFor, lengthFor, systemFor } from '../prompts.js';
+import { briefFor, lengthFor, revisionFor, systemFor } from '../prompts.js';
 import { articleJsonLd, faqPageJsonLd, normalizeSources } from './schema.js';
 
 // Re-exported: `faqPageJsonLd` lived here before `schema.js` existed, and callers still import it from here
@@ -68,6 +68,19 @@ const SCHEMA = {
       },
     },
     conclusion: { type: 'string' },
+    placeholders: {
+      type: 'array',
+      description: 'One entry per [[token]] used in the copy: facts only the business can supply',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'kebab-case, matching the [[token]] in the text' },
+          label: { type: 'string', description: 'What to ask the reviewer for' },
+          hint: { type: 'string', description: 'Where they will find the value' },
+        },
+        required: ['id', 'label', 'hint'],
+      },
+    },
     internalLinks: {
       type: 'array',
       items: {
@@ -80,7 +93,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ['title', 'h1', 'slug', 'metaDescription', 'keyTakeaways', 'intro', 'sections', 'faq', 'conclusion', 'internalLinks'],
+  required: ['title', 'h1', 'slug', 'metaDescription', 'keyTakeaways', 'intro', 'sections', 'faq', 'conclusion', 'internalLinks', 'placeholders'],
 };
 
 const slugify = (value) =>
@@ -96,7 +109,14 @@ export async function generateBlog(options) {
     label: 'content:blog',
     system: systemFor(RULES, { grounded: isGrounded() }),
     schema: SCHEMA,
-    prompt: `${briefFor(options)}\n\nWrite the article. Target length: ${lengthFor('blog', options.length)}.`,
+    prompt: [
+      briefFor(options),
+      `Write the article. Target length: ${lengthFor('blog', options.length)}.`,
+      // Present only on a second pass, and it carries the first attempt with it
+      options.revision ? revisionFor(options.revision.previous, options.revision.notes) : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
   });
 
   const sections = data.sections || [];

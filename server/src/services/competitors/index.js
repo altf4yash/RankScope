@@ -1,5 +1,6 @@
 import { config } from '../../config/index.js';
 import { competitorStore } from '../../store/competitorStore.js';
+import { focusStore } from '../../store/focusStore.js';
 import { gscStore } from '../../store/gscStore.js';
 import { jobStore } from '../../store/index.js';
 import { visibilityStore } from '../../store/visibilityStore.js';
@@ -11,6 +12,7 @@ import { startCrawlJob } from '../crawlJobService.js';
 import { brandKeysFor, periodFor, summarizeQueries } from '../gsc/metrics.js';
 import { normalizeDomain } from '../../store/siteStore.js';
 import { mergeDiscovered, rankCompetitors } from './discovery.js';
+import { applyFocus, focusContext, focusTerms } from './focus.js';
 import { buildQueue, contentGap, hasUsableProfile, keywordGap, pageGap } from './gaps.js';
 import { PAGE_TYPES, buildProfile, classifyPage } from './profile.js';
 
@@ -85,6 +87,10 @@ export async function queueCompetitorCrawl(site, competitor, io, { maxPages = CR
   const startUrl = normalizeInputUrl(`https://${competitor.domain}`);
   await assertPublicUrl(startUrl);
 
+  // 25 pages of a competitor is a sample, not a crawl. When the site has a focus category, the
+  // sample should be of that category rather than of whatever their navigation links first.
+  const focus = focusContext(await focusStore.get(site.id), site);
+
   queue.push({
     site,
     competitor,
@@ -99,6 +105,8 @@ export async function queueCompetitorCrawl(site, competitor, io, { maxPages = CR
       useSitemap: true,
       targetKeyword: null,
       siteId: null,
+      // Steers which pages the budget is spent on; empty means the old behaviour exactly
+      focusTerms: focusTerms(focus),
     },
   });
   pump();
@@ -272,6 +280,20 @@ export async function buildGapReport(site) {
   const content = contentGap(baseline.profile, crawled);
   const keywords = keywordGap(checks, gscQueries, trackedDomains);
 
+  // The focus tilts the queue rather than filtering it: a gap outside the focus category keeps half
+  // its priority and stays visible, so widening the focus later needs a setting change, not a re-crawl.
+  // Resolved against this site's own categories, so the tilt means the same thing on a site that
+  // sells compliance APIs as on one that sells pet cover
+  const focus = focusContext(await focusStore.get(site.id), site);
+  const queue = applyFocus(
+    buildQueue({ pages, content, keywords }, { totalCompetitors: crawled.length || 1 }),
+    focus,
+  ).slice(0, 50);
+  const focusCounts = queue.reduce(
+    (counts, item) => ({ ...counts, [item.focus]: (counts[item.focus] ?? 0) + 1 }),
+    { on: 0, off: 0, neutral: 0 },
+  );
+
   return {
     // Named on purpose: gaps are measured against this crawl, so after a site change it is stale
     // until the site is re-crawled, and the screen must be able to say so.
@@ -313,7 +335,9 @@ export async function buildGapReport(site) {
       // Crawled but too thin to use: the screen says so rather than silently dropping them
       thin: thin.map((row) => ({ domain: row.domain, pages: row.profile.pagesSucceeded })),
     },
+    // What the site is competing in first, and what that did to the order below
+    focus: focus && { category: focus.category, startedAt: focus.startedAt, counts: focusCounts },
     gaps: { pages, content, keywords },
-    queue: buildQueue({ pages, content, keywords }, { totalCompetitors: crawled.length || 1 }).slice(0, 50),
+    queue,
   };
 }

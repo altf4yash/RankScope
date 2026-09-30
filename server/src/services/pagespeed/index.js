@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { config } from '../../config/index.js';
 import { gscStore } from '../../store/gscStore.js';
 import { pagespeedStore } from '../../store/pagespeedStore.js';
-import { siteStore } from '../../store/siteStore.js';
 import { HttpError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
 import { pageKey, periodFor, summarizePages } from '../gsc/metrics.js';
@@ -21,7 +20,6 @@ const API = 'https://www.googleapis.com/pagespeedonline/v5/runPagespeed';
 const CATEGORIES = ['performance', 'seo', 'accessibility', 'best-practices'];
 const CONCURRENCY = 2;
 const DEFAULT_PAGES = 5;
-const REFRESH_DAYS = 7;
 
 export const isPageSpeedConfigured = () => Boolean(config.google.pagespeedApiKey);
 
@@ -192,28 +190,3 @@ export async function buildPageSpeedReport(site) {
 // ---------------------------------------------------------------------------------------------------
 // Weekly refresh
 
-let timers = [];
-
-async function refreshStaleSites() {
-  const staleBefore = Date.now() - REFRESH_DAYS * 86400_000;
-  for (const site of await siteStore.list()) {
-    const last = await pagespeedStore.latestAt(site.id);
-    if (!last || new Date(last).getTime() < staleBefore) await enqueue(site);
-  }
-}
-
-/** Checks every six hours; each site is retested weekly on its top pages. */
-export function startPageSpeedScheduler() {
-  if (!config.gsc.schedulerEnabled) return;
-  if (!isPageSpeedConfigured()) return logger.info('PageSpeed: not configured (no PAGESPEED_API_KEY); scheduler not started');
-  const tick = () => refreshStaleSites().catch((err) => logger.warn(`PageSpeed: scheduled run failed: ${err.message}`));
-  // After the GSC sync's first tick, so default targets can come from fresh Search Console data
-  timers = [setTimeout(tick, 60_000), setInterval(tick, 6 * 3600_000)];
-  for (const timer of timers) timer.unref();
-  logger.info(`PageSpeed: scheduler on, retesting top pages every ${REFRESH_DAYS} days`);
-}
-
-export function stopPageSpeedScheduler() {
-  for (const timer of timers) clearTimeout(timer);
-  timers = [];
-}

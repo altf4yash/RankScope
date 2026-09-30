@@ -125,7 +125,17 @@ const QUOTE_PATTERN =
 export const hasQuotation = (page) => (page.content?.blockquoteCount ?? 0) > 0 || QUOTE_PATTERN.test(page.content?.text || '');
 
 // Domains AI engines treat as primary or authoritative sources
-const AUTHORITATIVE_SUFFIXES = ['.gov', '.edu', '.int', '.mil', '.gov.uk', '.ac.uk', '.gc.ca', '.gov.au', '.edu.au', '.europa.eu', '.who.int', '.nhs.uk'];
+// Matched whole, so `nhs.uk` counts as well as `www.nhs.uk`
+const AUTHORITATIVE_SUFFIXES = ['gc.ca', 'europa.eu', 'nhs.uk'];
+
+/**
+ * Government and academic hosts, matched by pattern rather than by a list of suffixes.
+ *
+ * The list this replaces held `.gov.uk`, `.gov.au` and `.ac.uk` but nothing for India, so
+ * `irdai.gov.in` — the regulator every page on an Indian insurance site cites — scored as an
+ * ordinary outbound link, and a draft citing it fifteen times failed "cites authoritative sources".
+ */
+const PUBLIC_SECTOR = /(^|\.)(gov|edu|mil|int)$|(^|\.)(gov|govt|gob|gouv|go|edu|ac|nic|res)\.[a-z]{2,3}$/;
 const AUTHORITATIVE_DOMAINS = [
   'wikipedia.org', 'nature.com', 'science.org', 'sciencedirect.com', 'springer.com', 'wiley.com', 'nejm.org', 'thelancet.com',
   'bmj.com', 'jamanetwork.com', 'arxiv.org', 'pubmed.ncbi.nlm.nih.gov', 'ncbi.nlm.nih.gov', 'researchgate.net', 'scholar.google.com',
@@ -146,7 +156,9 @@ const hostOf = (url) => {
 const matchesDomain = (host, domain) => host === domain || host.endsWith(`.${domain}`);
 
 export const isAuthoritativeHost = (host) =>
-  AUTHORITATIVE_SUFFIXES.some((suffix) => host.endsWith(suffix)) || AUTHORITATIVE_DOMAINS.some((d) => matchesDomain(host, d));
+  PUBLIC_SECTOR.test(host) ||
+  AUTHORITATIVE_SUFFIXES.some((suffix) => matchesDomain(host, suffix)) ||
+  AUTHORITATIVE_DOMAINS.some((d) => matchesDomain(host, d));
 
 /** Unique external hosts linked from the page, split into authoritative and other (social excluded). */
 export function externalSources(page) {

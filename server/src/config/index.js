@@ -36,6 +36,12 @@ export const config = {
     keyFile: (process.env.GSC_KEY_FILE || '').trim(),
     pagespeedApiKey: (process.env.PAGESPEED_API_KEY || '').trim(),
   },
+  revalidate: {
+    // The website's blog renderer. Publishing pings it so a new article is live at once rather than
+    // within its refresh interval. Unset means no ping, which only costs that immediacy.
+    url: (process.env.REVALIDATE_URL || '').trim(),
+    token: (process.env.REVALIDATE_TOKEN || '').trim(),
+  },
   publicApi: {
     // `/api/public/*` serves published articles to the website's build. It is public content by
     // definition, so the token is optional: set PUBLIC_API_TOKEN to require a bearer token anyway

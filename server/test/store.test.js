@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { overallScore } from '../src/services/analysis/runAnalysis.js';
-import { orderPageRows, overallOf as storeOverallOf } from '../src/store/mysqlJobStore.js';
+import { orderPageRows, ownerOf, overallOf as storeOverallOf } from '../src/store/mysqlJobStore.js';
 import { MemorySiteStore, normalizeDomain, parseSiteInput } from '../src/store/siteStore.js';
 
 /**
@@ -121,4 +121,23 @@ test('crawl pages sort numerically, so page 10 does not come before page 2', () 
   const input = [{ page_id: '3' }, { page_id: '1' }];
   orderPageRows(input);
   assert.deepEqual(input.map((row) => row.page_id), ['3', '1']);
+});
+
+test('a crawl knows whether it was for our site, a competitor, or a one-off URL', () => {
+  // Competitor crawls are site_id-less rows, identical on the surface to an ad-hoc crawl. Unlabelled,
+  // a 25-page crawl of a rival sat in the list showing its scores as if they were ours.
+  assert.deepEqual(ownerOf({ site_id: 's1', site_name: 'Tommy & Furry', site_domain: 'tommyandfurry.com' }), {
+    kind: 'site',
+    name: 'Tommy & Furry',
+    domain: 'tommyandfurry.com',
+  });
+
+  assert.deepEqual(ownerOf({ site_id: null, competitor_domain: 'acko.com', competitor_name: null }), {
+    kind: 'competitor',
+    name: 'acko.com',
+    domain: 'acko.com',
+  });
+
+  // A crawl of a stranger's URL is neither, and must not be labelled as a competitor
+  assert.equal(ownerOf({ site_id: null }).kind, 'adhoc');
 });

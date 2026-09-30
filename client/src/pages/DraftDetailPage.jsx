@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, Copy, Download, Loader2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Copy, Download, Loader2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { IssueList } from '@/components/analysis/IssueList';
+import { PlaceholderForm } from '@/components/pipeline/PlaceholderForm';
 import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th } from '@/components/shell';
 import { KeyValue } from '@/components/shared';
 import { api } from '@/lib/api';
@@ -31,17 +32,52 @@ export function DraftDetailPage() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState('content');
+  const [preview, setPreview] = useState(null);
+
+  // The preview carries the placeholder fields and what is blocking publication. Loaded alongside the
+  // draft rather than behind the Publish button, so a reviewer sees the outstanding facts immediately.
+  const load = useCallback(async () => {
+    const [full, view] = await Promise.all([
+      api.getDraft(siteId, draftId),
+      api.previewPublication(siteId, draftId).catch(() => null),
+    ]);
+    setDraft(full);
+    setPreview(view);
+  }, [siteId, draftId]);
 
   useEffect(() => {
-    let cancelled = false;
-    api
-      .getDraft(siteId, draftId)
-      .then((data) => !cancelled && setDraft(data))
-      .catch((err) => !cancelled && setError(err.message));
-    return () => {
-      cancelled = true;
-    };
-  }, [siteId, draftId]);
+    load().catch((err) => setError(err.message));
+  }, [load]);
+
+  const fill = async (fills) => {
+    setBusy(true);
+    try {
+      const result = await api.fillPlaceholders(siteId, draftId, fills);
+      await load();
+      toast.success(
+        result.remaining.length
+          ? `Filled ${result.applied.length} — ${result.remaining.length} still outstanding`
+          : `Filled ${result.applied.length}. Nothing outstanding.`,
+      );
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const publish = async () => {
+    setBusy(true);
+    try {
+      const result = await api.publishDraft(siteId, draftId);
+      await load();
+      toast.success(`Published /blog/${result.publication.slug} — live on the next site build`);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const review = async (status) => {
     setBusy(true);
@@ -89,6 +125,7 @@ export function DraftDetailPage() {
   if (!draft) return <Skeleton className="h-96 rounded-lg" />;
 
   const scores = draft.scores ?? {};
+  const blocking = preview?.blocking ?? [];
   const evidence = draft.brief?.evidence ?? {};
 
   return (
@@ -133,27 +170,70 @@ export function DraftDetailPage() {
                 Reject
               </Button>
             )}
-            {draft.status !== 'approved' && (
+            {draft.status !== 'approved' && draft.status !== 'published' && (
               <Button size="sm" onClick={() => review('approved')} disabled={busy}>
                 {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
                 Approve
+              </Button>
+            )}
+            {(draft.status === 'approved' || draft.status === 'published') && (
+              <Button
+                size="sm"
+                onClick={publish}
+                disabled={busy || blocking.length > 0}
+                // Blocked rather than hidden: the reviewer should see why, not wonder where it went
+                title={
+                  blocking.length
+                    ? `Fill the outstanding facts first: ${blocking.join(', ')}`
+                    : 'Publish to the content API; live on the next site build'
+                }
+              >
+                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+                {draft.status === 'published' ? 'Republish' : 'Publish'}
               </Button>
             )}
           </>
         }
       />
 
+      {blocking.length > 0 && (
+        <Alert>
+          <AlertTriangle className="size-4" />
+          <AlertTitle>
+            {blocking.length} fact{blocking.length === 1 ? '' : 's'} still to supply
+          </AlertTitle>
+          <AlertDescription>
+            The generator refused to invent {blocking.join(', ')}. They would publish as literal
+            <code className="mx-1 rounded bg-muted px-1">[[tokens]]</code>
+            on the page, so publishing is blocked. Fill them in under <strong>Facts</strong>.
+          </AlertDescription>
+        </Alert>
+      )}
+
       <MetricRow>
         <Metric label="SEO" value={scores.seo?.score ?? '—'} tone={scoreTone(scores.seo?.score)} hint={scores.seo?.grade} />
         <Metric label="AEO" value={scores.aeo?.score ?? '—'} tone={scoreTone(scores.aeo?.score)} hint={scores.aeo?.grade} />
         <Metric label="GEO" value={scores.geo?.score ?? '—'} tone={scoreTone(scores.geo?.score)} hint={scores.geo?.grade} />
-        <Metric label="Words" value={formatNumber(scores.wordCount)} hint={`${draft.content?.slug ?? ''}`} />
+        <Metric
+          label="Voice"
+          value={scores.voice?.score ?? '—'}
+          tone={scoreTone(scores.voice?.score)}
+          hint={scores.voice ? `${scores.voice.metrics?.sentences ?? 0} sentences` : 'not scored'}
+        />
       </MetricRow>
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-8">
           <TabsTrigger value="content" className="text-[13px]">
             Content
+          </TabsTrigger>
+          <TabsTrigger value="facts" className="text-[13px]">
+            Facts
+            {blocking.length > 0 && (
+              <span className="ml-1.5 rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                {blocking.length}
+              </span>
+            )}
           </TabsTrigger>
           <TabsTrigger value="brief" className="text-[13px]">
             Why this
@@ -168,13 +248,15 @@ export function DraftDetailPage() {
         <Panel>
           <PanelHeader
             title="Draft"
-            description={`${draft.content?.metaDescription ? 'Meta description set' : 'No meta description'} · slug /${draft.content?.slug ?? ''}`}
+            description={`${formatNumber(scores.wordCount)} words · ${draft.content?.metaDescription ? 'meta description set' : 'no meta description'} · slug /${draft.content?.slug ?? ''}`}
           />
           <pre className="w-0 min-w-full overflow-x-auto whitespace-pre-wrap break-words p-4 text-[13px] leading-relaxed">
             {draft.markdown}
           </pre>
         </Panel>
       )}
+
+      {tab === 'facts' && <PlaceholderForm fields={preview?.placeholders ?? []} busy={busy} onFill={fill} />}
 
       {tab === 'brief' && <Brief draft={draft} evidence={evidence} />}
 
@@ -188,15 +270,19 @@ export function DraftDetailPage() {
               redirects, canonicals, real images and real links belong to the site, not the writing.
             </AlertDescription>
           </Alert>
-          {['seo', 'aeo', 'geo'].map((pillar) => (
-            <Panel key={pillar}>
+          {scores.revision && <Rewrite revision={scores.revision} />}
+          {PILLAR_TABS.map(({ key, title, description }) => (
+            <Panel key={key}>
               <PanelHeader
-                title={pillar.toUpperCase()}
-                description={`${scores[pillar]?.counts?.total ?? 0} issue(s) · score ${scores[pillar]?.score ?? '—'}`}
+                title={title}
+                description={`${scores[key]?.counts?.total ?? 0} issue(s) · score ${scores[key]?.score ?? '—'}${
+                  description ? ` · ${description}` : ''
+                }`}
               />
               <div className="p-4">
-                {scores[pillar]?.issues?.length ? (
-                  <IssueList issues={scores[pillar].issues} />
+                {key === 'voice' && scores.voice?.metrics && <VoiceMetrics metrics={scores.voice.metrics} />}
+                {scores[key]?.issues?.length ? (
+                  <IssueList issues={scores[key].issues} />
                 ) : (
                   <p className="text-[13px] text-muted-foreground">No issues on this pillar.</p>
                 )}
@@ -206,6 +292,65 @@ export function DraftDetailPage() {
         </div>
       )}
     </>
+  );
+}
+
+/** SEO/AEO/GEO come from the page rules; voice is graded from the prose and needs saying so. */
+const PILLAR_TABS = [
+  { key: 'seo', title: 'SEO' },
+  { key: 'aeo', title: 'AEO' },
+  { key: 'geo', title: 'GEO' },
+  { key: 'voice', title: 'Voice', description: 'how it reads, not how it is marked up' },
+];
+
+/** What the voice rules actually measured, so the verdict is checkable rather than an opinion. */
+function VoiceMetrics({ metrics }) {
+  const items = [
+    ['Sentences', metrics.sentences],
+    ['Average length', `${metrics.meanSentence} words`],
+    ['Variation', `±${metrics.sentenceStdev} words`],
+    ['Under 10 words', metrics.shortSentences],
+    ['Over 30 words', metrics.longSentences],
+    ['Paragraphs', metrics.paragraphs],
+  ];
+  return (
+    <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-2 border-b pb-4 text-[13px] sm:grid-cols-3">
+      {items.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="truncate font-medium tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * The record of the second pass.
+ *
+ * Shown whether or not it was kept: a rewrite that scored worse and was thrown away is the most
+ * useful thing on this panel, because it is the case where the agent spent money and changed nothing.
+ */
+function Rewrite({ revision }) {
+  const delta = (before, after) => {
+    const change = (after ?? 0) - (before ?? 0);
+    return `${before ?? '—'} → ${after ?? '—'}${change ? ` (${change > 0 ? '+' : ''}${change})` : ''}`;
+  };
+  return (
+    <Panel>
+      <PanelHeader
+        title={revision.applied ? 'Rewritten once' : 'Rewrite discarded'}
+        description={
+          revision.applied
+            ? `${revision.notes?.length ?? 0} issue(s) handed back to the model; the second attempt scored better and is what you are reading`
+            : `${revision.notes?.length ?? 0} issue(s) handed back, but the second attempt scored worse — the first one was kept`
+        }
+      />
+      <div className="grid gap-3 p-4 text-[13px] sm:grid-cols-2">
+        <KeyValue label="Overall" value={delta(revision.before?.overall, revision.after?.overall)} />
+        <KeyValue label="Voice" value={delta(revision.before?.voice, revision.after?.voice)} />
+      </div>
+    </Panel>
   );
 }
 

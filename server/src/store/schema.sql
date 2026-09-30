@@ -314,3 +314,42 @@ CREATE TABLE IF NOT EXISTS publications (
   KEY idx_pub_site_status (site_id, status, published_at DESC),
   CONSTRAINT fk_pub_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The focus category: which one of a site's categories it is competing in first.
+--
+-- Its own table rather than a column on `sites` because the schema is applied with CREATE TABLE IF
+-- NOT EXISTS and nothing runs migrations, so an added column would never reach a database that
+-- already has the table. One row per site; no row means no focus, which is the old behaviour.
+CREATE TABLE IF NOT EXISTS site_focus (
+  site_id     CHAR(36)     NOT NULL,
+  -- One of `sites.categories`, stored as the site writes it ("Pet")
+  category    VARCHAR(100) NOT NULL,
+  -- Extra match terms per category, on top of the built-in lexicon in services/competitors/focus.js
+  terms       JSON             NULL,
+  -- When the focus was set, so "we have been on pet for six weeks" is answerable
+  started_at  DATETIME(3)  NOT NULL,
+  updated_at  DATETIME(3)  NOT NULL,
+  PRIMARY KEY (site_id),
+  CONSTRAINT fk_site_focus_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-site automation: what the agent does on its own, and what it may spend doing it.
+--
+-- Replaces a set of global environment variables (GSC_SYNC, VISIBILITY_SCHEDULE) that applied one
+-- answer to every site. No row means "use the recommended defaults", which is what every site did
+-- before this table existed, so an upgrade changes nothing until someone opens Settings.
+CREATE TABLE IF NOT EXISTS site_automation (
+  site_id            CHAR(36)      NOT NULL,
+  -- { "gsc": "daily", "crawl": "weekly", "visibility": "off", … }; missing keys take the default
+  schedules          JSON              NULL,
+  -- Ceiling in USD across every paid task in a calendar month. NULL means no cap.
+  monthly_budget_usd DECIMAL(10,2)     NULL,
+  -- One switch to stop everything without losing the settings
+  paused             TINYINT(1)    NOT NULL DEFAULT 0,
+  -- { "gsc": "2026-09-30T06:00:00.000Z", … }: when the runner last ran each task
+  last_run_at        JSON              NULL,
+  created_at         DATETIME(3)   NOT NULL,
+  updated_at         DATETIME(3)   NOT NULL,
+  PRIMARY KEY (site_id),
+  CONSTRAINT fk_site_automation_site FOREIGN KEY (site_id) REFERENCES sites (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

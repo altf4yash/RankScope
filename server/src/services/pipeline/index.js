@@ -1,5 +1,7 @@
 import { competitorStore } from '../../store/competitorStore.js';
 import { draftStore } from '../../store/draftStore.js';
+import { focusStore } from '../../store/focusStore.js';
+import { focusContext } from '../competitors/focus.js';
 import { jobStore } from '../../store/index.js';
 import { HttpError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
@@ -7,7 +9,7 @@ import { isAiConfigured } from '../ai/aiClient.js';
 import { buildGapReport } from '../competitors/index.js';
 import { generateContent } from '../content/index.js';
 import { briefFromGap, gapKey, pickNextGap, pickableGaps } from './briefs.js';
-import { scoreDraft } from './scoreDraft.js';
+import { combinedScore, revisionNotes, scoreDraft, shouldRevise, storedScores } from './scoreDraft.js';
 import { fixesForPage } from './technicalFixes.js';
 
 /**
@@ -26,6 +28,7 @@ import { fixesForPage } from './technicalFixes.js';
 /** A draft scoring below this is queued but flagged: the agent wrote something it should not ship. */
 const WEAK_DRAFT_SCORE = 60;
 
+
 // ---------------------------------------------------------------------------------------------------
 // Choosing
 
@@ -36,8 +39,11 @@ const WEAK_DRAFT_SCORE = 60;
  * it, and so "why this?" is answerable without generating anything.
  */
 export async function nextUp(site) {
-  const report = await buildGapReport(site);
-  const taken = await draftStore.takenTopics(site.id);
+  const [report, taken, focus] = await Promise.all([
+    buildGapReport(site),
+    draftStore.takenTopics(site.id),
+    focusStore.get(site.id).then((row) => focusContext(row, site)),
+  ]);
   const item = pickNextGap(report.queue, taken);
 
   // The queue is rebuilt from the gap report on every request, so a gap has no id — its position is
@@ -55,19 +61,56 @@ export async function nextUp(site) {
   return {
     baseline: report.baseline,
     counts: report.counts,
+    focus: report.focus ?? null,
     queueSize: report.queue.length,
     alreadyDrafted: taken.length,
     // null when every gap already has a draft, or when there are no gaps yet
-    next: chosen && { ...chosen, brief: briefFromGap(item, site) },
+    next: chosen && { ...chosen, brief: briefFromGap(item, site, focus) },
     alternatives: indexed
       .filter((entry) => open.has(entry.queueIndex) && entry.queueIndex !== chosen?.queueIndex)
       .slice(0, 10)
-      .map(({ kind, title, priority, reasons, queueIndex }) => ({ kind, title, priority, reasons, queueIndex })),
+      .map(({ kind, title, priority, reasons, queueIndex, focus: stance }) => ({
+        kind,
+        title,
+        priority,
+        reasons,
+        queueIndex,
+        // Which side of the focus this one fell on, so a chip can show it
+        focus: stance ?? 'neutral',
+      })),
   };
 }
 
 // ---------------------------------------------------------------------------------------------------
 // Writing
+
+/** One paid attempt: write it, then grade it with the page rules and the voice rules. */
+async function write(site, brief, { tone, length, revision = null }) {
+  const generated = await generateContent({
+    format: brief.format,
+    topic: brief.topic,
+    keywords: brief.keywords,
+    audience: brief.audience,
+    tone,
+    length,
+    notes: brief.notes,
+    pageType: brief.pageType,
+    author: site.name,
+    jobId: null,
+    pageId: null,
+    // Only set on a second pass, and it carries the first attempt and its faults
+    revision,
+  });
+
+  return {
+    generated,
+    // Scored before it reaches the queue, with the same rules a live page gets
+    scores: scoreDraft(generated.content, {
+      targetKeyword: brief.keywords[0] ?? null,
+      author: site.name,
+    }),
+  };
+}
 
 /**
  * Writes one draft and puts it in the review queue.
@@ -75,8 +118,11 @@ export async function nextUp(site) {
  * `queueIndex` picks a specific gap from the current queue; omitting it means "whatever the agent
  * would pick", which is the one-click path. Either way the gap is turned into a brief first, so the
  * evidence stored on the draft is identical for both.
+ *
+ * A weak first attempt gets exactly one rewrite, and only if the rewrite scores better does it win.
+ * `revise: false` turns that off, since it is a second paid call.
  */
-export async function generateDraft(site, { queueIndex = null, tone = 'professional', length = 'medium' } = {}) {
+export async function generateDraft(site, { queueIndex = null, tone = 'professional', length = 'medium', revise = true } = {}) {
   if (!isAiConfigured()) {
     throw new HttpError(503, 'Writing drafts needs an AI provider. Set an API key for AI_PROVIDER in server/.env.');
   }
@@ -98,26 +144,36 @@ export async function generateDraft(site, { queueIndex = null, tone = 'professio
     if (!item) throw new HttpError(409, 'Every gap in the queue already has a draft. Review those first.');
   }
 
-  const brief = briefFromGap(item, site);
-  const generated = await generateContent({
-    format: brief.format,
-    topic: brief.topic,
-    keywords: brief.keywords,
-    audience: brief.audience,
-    tone,
-    length,
-    notes: brief.notes,
-    pageType: brief.pageType,
-    author: site.name,
-    jobId: null,
-    pageId: null,
-  });
+  const brief = briefFromGap(item, site, focusContext(await focusStore.get(site.id), site));
+  let attempt = await write(site, brief, { tone, length });
+  const paid = [attempt.generated.costUsd];
+  let revision = null;
 
-  // Scored before it reaches the queue, with the same rules a live page gets
-  const scores = scoreDraft(generated.content, {
-    targetKeyword: brief.keywords[0] ?? null,
-    author: site.name,
-  });
+  // The rewrite. Its instructions are our own rule messages verbatim — "28 of 31 sentences are 17–23
+  // words" is something a model can act on, where "make it sound more human" is not.
+  const notes = revisionNotes(attempt.scores);
+
+  if (revise && shouldRevise(attempt.scores, notes)) {
+    const second = await write(site, brief, {
+      tone,
+      length,
+      revision: { previous: attempt.generated.markdown, notes },
+    });
+    paid.push(second.generated.costUsd);
+
+    const improved = combinedScore(second.scores) > combinedScore(attempt.scores);
+    revision = {
+      notes,
+      applied: improved,
+      before: { overall: attempt.scores.overall, voice: attempt.scores.voice.score },
+      after: { overall: second.scores.overall, voice: second.scores.voice.score },
+    };
+    // A rewrite can land worse than what it replaced. When it does, the first attempt is what queues.
+    if (improved) attempt = second;
+  }
+
+  const { generated, scores } = attempt;
+  const costs = paid.filter((cost) => cost != null);
 
   const draft = await draftStore.create({
     siteId: site.id,
@@ -129,24 +185,22 @@ export async function generateDraft(site, { queueIndex = null, tone = 'professio
     brief,
     content: generated.content,
     markdown: generated.markdown,
-    scores: {
-      seo: scores.seo,
-      aeo: scores.aeo,
-      geo: scores.geo,
-      overall: scores.overall,
-      wordCount: scores.wordCount,
-      excluded: scores.excluded,
-    },
+    // `voice` and the rewrite's record ride inside the scores blob rather than getting columns of
+    // their own: there is no migration runner here, so a new feature adds tables, never columns.
+    scores: storedScores(scores, { revision }),
     priority: item.priority,
     provider: generated.provider,
     model: generated.model,
-    costUsd: generated.costUsd,
+    // Both calls, when there were two: a rewrite that is invisible in the spend is a rewrite nobody
+    // can decide to turn off
+    costUsd: costs.length ? Number(costs.reduce((total, cost) => total + cost, 0).toFixed(5)) : null,
   });
 
   logger.info(
     `Pipeline: ${site.domain} drafted "${draft.title}" (${brief.kind}/${brief.format}), ` +
-      `SEO ${scores.seo.score} AEO ${scores.aeo.score} GEO ${scores.geo.score}` +
-      (generated.costUsd ? `, $${generated.costUsd.toFixed(4)}` : ''),
+      `SEO ${scores.seo.score} AEO ${scores.aeo.score} GEO ${scores.geo.score} voice ${scores.voice.score}` +
+      (revision ? `, rewritten (${revision.applied ? 'kept' : 'discarded'})` : '') +
+      (draft.costUsd ? `, $${draft.costUsd.toFixed(4)}` : ''),
   );
 
   return { ...draft, weak: (scores.overall ?? 0) < WEAK_DRAFT_SCORE };

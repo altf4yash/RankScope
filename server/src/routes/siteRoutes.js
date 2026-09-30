@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { automationController } from '../controllers/automationController.js';
 import { competitorController } from '../controllers/competitorController.js';
 import { gscController } from '../controllers/gscController.js';
 import { pipelineController } from '../controllers/pipelineController.js';
@@ -11,6 +12,8 @@ export function createSiteRouter() {
 
   router.get('/', controller.list);
   router.post('/', controller.create);
+  // Before `/:id`, or Express reads "inspect" as a site id
+  router.post('/inspect', controller.inspect);
   router.get('/:id', controller.get);
   router.patch('/:id', controller.update);
   router.delete('/:id', controller.remove);
@@ -31,6 +34,13 @@ export function createSiteRouter() {
   router.post('/:id/visibility/sweep', visibilityController.sweep);
   router.get('/:id/visibility/checks/:checkId', visibilityController.check);
 
+  router.get('/:id/automation', automationController.report);
+  router.put('/:id/automation', automationController.update);
+  router.post('/:id/automation/run', automationController.runNow);
+
+  router.get('/:id/focus', competitorController.focus);
+  router.put('/:id/focus', competitorController.setFocus);
+
   router.get('/:id/competitors', competitorController.report);
   router.post('/:id/competitors', competitorController.add);
   router.post('/:id/competitors/discover', competitorController.discover);
@@ -47,6 +57,7 @@ export function createSiteRouter() {
   router.delete('/:id/pipeline/drafts/:draftId', pipelineController.remove);
   router.get('/:id/pipeline/published', pipelineController.published);
   router.get('/:id/pipeline/drafts/:draftId/preview', pipelineController.preview);
+  router.patch('/:id/pipeline/drafts/:draftId/placeholders', pipelineController.fill);
   router.post('/:id/pipeline/drafts/:draftId/publish', pipelineController.publish);
   router.post('/:id/pipeline/published/:publicationId/withdraw', pipelineController.withdraw);
 

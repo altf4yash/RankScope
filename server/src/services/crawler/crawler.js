@@ -1,6 +1,6 @@
 import { config } from '../../config/index.js';
 import { describeFetchError } from '../../utils/errors.js';
-import { isCrawlableUrl, isSameSite, normalizeUrl, urlKey } from '../../utils/url.js';
+import { isCrawlableUrl, isSameSite, matchesTerms, normalizeUrl, urlKey } from '../../utils/url.js';
 import { extractPageData } from './extractor.js';
 import { httpGet } from './httpClient.js';
 import { renderPage } from './renderer.js';
@@ -127,6 +127,39 @@ export function rankBySection(urls, startUrl) {
 }
 
 /**
+ * Sitemap order for a crawl that has a focus category: focused URLs first, section order within.
+ *
+ * A competitor crawl stops at 25 pages. Which 25 decides whether we end up with a profile of their
+ * pet offering or a profile of their home page, so when a focus is set it chooses.
+ */
+export function rankForCrawl(urls, startUrl, inFocus) {
+  const ranked = rankBySection(urls, startUrl);
+  if (!inFocus) return ranked;
+  const focused = ranked.filter(inFocus);
+  return focused.length ? [...focused, ...ranked.filter((url) => !inFocus(url))] : ranked;
+}
+
+/**
+ * Which queued URL to crawl next: still breadth-first, but a focused URL wins among equals.
+ *
+ * Depth order is preserved rather than overridden — a focus should decide which of the pages at this
+ * level to spend the budget on, not send the crawler three levels deep down one branch.
+ *
+ * @param {{url: string, depth: number}[]} queue
+ * @param {(url: string) => boolean} [inFocus]
+ * @returns {number} index to take, or -1 when the queue is empty
+ */
+export function nextIndex(queue, inFocus) {
+  if (!queue.length) return -1;
+  if (!inFocus) return 0;
+  const depth = queue[0].depth;
+  for (let i = 0; i < queue.length && queue[i].depth === depth; i += 1) {
+    if (inFocus(queue[i].url)) return i;
+  }
+  return 0;
+}
+
+/**
  * Crawls a single page or a whole site (breadth-first, same host only).
  *
  * @param {object} options { startUrl, mode: 'page'|'site', maxPages, maxDepth, render, respectRobots, useSitemap }
@@ -134,6 +167,9 @@ export function rankBySection(urls, startUrl) {
  */
 export async function runCrawl(options, hooks = {}) {
   const { startUrl, mode, render, respectRobots, useSitemap } = options;
+  // Set for a crawl that belongs to a site with a focus category; undefined otherwise, and then the
+  // crawl behaves exactly as it always did.
+  const inFocus = options.focusTerms?.length ? (url) => matchesTerms(url, options.focusTerms) : null;
   const maxPages = mode === 'page' ? 1 : options.maxPages;
   const maxDepth = mode === 'page' ? 0 : options.maxDepth;
   const isCancelled = hooks.isCancelled || (() => false);
@@ -178,7 +214,7 @@ export async function runCrawl(options, hooks = {}) {
   };
 
   const nextItem = () => {
-    if (queue.length) return queue.shift();
+    if (queue.length) return queue.splice(nextIndex(queue, inFocus), 1)[0];
     while (sitemapQueue.length) {
       const item = sitemapQueue.shift();
       if (sitemapPending.delete(item.key)) return item;
@@ -239,7 +275,7 @@ export async function runCrawl(options, hooks = {}) {
       // Sitemap URLs are seeded only once the start page settled the site host.
       // This runs synchronously after `active` dropped, so idle workers can't exit early.
       if (item.depth === 0 && mode === 'site' && useSitemap) {
-        for (const url of rankBySection(siteChecks.sitemapUrls, startUrl)) enqueue(url, 1, { fromSitemap: true });
+        for (const url of rankForCrawl(siteChecks.sitemapUrls, startUrl, inFocus)) enqueue(url, 1, { fromSitemap: true });
       }
       hooks.onProgress?.(progress());
       if (delayMs) await sleep(delayMs);

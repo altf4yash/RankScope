@@ -2,6 +2,7 @@ import { ExternalLink, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Panel, PanelHeader, ScoreCell } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
+import { FocusDot } from '@/components/pipeline/FocusBar';
 import { formatNumber } from '@/lib/format';
 
 /**
@@ -138,6 +139,7 @@ export function NextUpCard({ nextUp, busy, onWrite }) {
                   onClick={() => onWrite(entry.queueIndex)}
                   title={(entry.reasons ?? []).join(' · ')}
                 >
+                  <FocusDot stance={entry.focus} category={nextUp.focus?.category} />
                   <span className="truncate">{entry.title}</span>
                   <span className="ml-1 shrink-0 tabular-nums text-muted-foreground">{entry.priority}</span>
                 </Button>

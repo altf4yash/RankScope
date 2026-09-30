@@ -5,8 +5,10 @@ import {
   queueCompetitorCrawl,
 } from '../services/competitors/index.js';
 import { competitorStore } from '../store/competitorStore.js';
+import { focusStore, parseFocusInput } from '../store/focusStore.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
+import { logger } from '../utils/logger.js';
 
 /** `/api/sites/:id/competitors` — who beats us, what they have that we do not, and what to do first. */
 
@@ -26,6 +28,34 @@ async function findCompetitor(siteId, id) {
 }
 
 export const competitorController = {
+  /** GET /api/sites/:id/focus — the focus category, and every category it could be. */
+  async focus(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({
+      focus: await focusStore.get(site.id),
+      categories: site.categories ?? [],
+    });
+  },
+
+  /**
+   * PUT /api/sites/:id/focus `{ category, terms? }` — set it, or `{ category: null }` to clear.
+   *
+   * Clearing has to stay this easy: the whole strategy is "win one category, then widen", and
+   * widening must never mean re-crawling anything.
+   */
+  async setFocus(req, res) {
+    const site = await findSite(req.params.id);
+    const input = parseFocusInput(req.body ?? {}, site);
+    if (!input) {
+      await focusStore.clear(site.id);
+      logger.info(`Focus: ${site.domain} is no longer focused on one category`);
+      return res.json({ focus: null, categories: site.categories ?? [] });
+    }
+    const focus = await focusStore.set(site.id, input);
+    logger.info(`Focus: ${site.domain} is competing in "${focus.category}" first`);
+    res.json({ focus, categories: site.categories ?? [] });
+  },
+
   /** GET /api/sites/:id/competitors — the whole gap report. Cheap: no crawl, no model call. */
   async report(req, res) {
     res.json(await buildGapReport(await findSite(req.params.id)));
