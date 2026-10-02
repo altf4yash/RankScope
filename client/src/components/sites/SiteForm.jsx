@@ -175,7 +175,7 @@ export function SiteForm({ site, onSubmit, onCancel }) {
             label="Crawl start URL"
             value={form.startUrl}
             onChange={set('startUrl')}
-            placeholder={`https://${form.domain || 'example.com'}/`}
+            placeholder={`https://${form.domain.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'example.com'}/`}
             source={inspection?.source?.startUrl}
             hint="Only needed when the real site is not the apex domain — a scheduled crawl starts here."
           />
