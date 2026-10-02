@@ -6,7 +6,13 @@ async function request(path, options = {}) {
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`);
+    // A 502/504 with no JSON body is the dev proxy failing to reach the API (down or restarting),
+    // not an answer from it — the API's own errors always carry a message
+    const unreachable = !data.error && (res.status === 502 || res.status === 504);
+    const message = unreachable
+      ? 'Could not reach the API server — it may be restarting. Try again in a moment.'
+      : data.error || `Request failed (${res.status})`;
+    const err = new Error(message);
     err.status = res.status;
     throw err;
   }
