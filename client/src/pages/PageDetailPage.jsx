@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, Copy, ExternalLink, Info } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Copy, ExternalLink, Info, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { PageTitle } from '@/components/shell';
@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { OptimizePageDialog } from '@/components/analysis/OptimizePageDialog';
 import { PagePillarTab } from '@/components/analysis/PagePillarTab';
 import { ScoreBadge } from '@/components/analysis/ScoreRing';
 import { PageSearchTab } from '@/components/search/PageSearchTab';
@@ -396,6 +397,7 @@ export function PageDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get('tab') || 'seo';
   const selectTab = (value) => setSearchParams({ tab: value }, { replace: true, preventScrollReset: true });
+  const [optimizing, setOptimizing] = useState(false);
 
   useEffect(() => {
     setData(null);
@@ -442,8 +444,19 @@ export function PageDetailPage() {
             {page.responseTimeMs != null && <span>· {formatMs(page.responseTimeMs)}</span>}
           </span>
         }
-        actions={<CopyButton value={JSON.stringify(page, null, 2)} label="Copy JSON" />}
+        actions={
+          <>
+            {/* Optimising needs the page's own copy and findings, so a page that failed to load has nothing to rewrite */}
+            {!page.error && page.meta && (
+              <Button size="sm" onClick={() => setOptimizing(true)}>
+                <Wand2 /> Optimize this page
+              </Button>
+            )}
+            <CopyButton value={JSON.stringify(page, null, 2)} label="Copy JSON" />
+          </>
+        }
       />
+      <OptimizePageDialog jobId={jobId} pageId={pageId} url={page.url} open={optimizing} onClose={() => setOptimizing(false)} />
 
       {page.warnings?.map((w) => (
         <Alert key={w} className="mb-4">

@@ -101,13 +101,31 @@ export function summarizePages(rows) {
 
 const compact = (text) => String(text ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/** Second-level labels that sit under a country code: `example.co.in`, `example.com.au`. */
+const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'gov', 'ac', 'edu', 'nic', 'res', 'gen', 'firm', 'ind', 'ltd', 'plc']);
+
+/**
+ * The name part of a domain: `tommyandfurry` for `new.tommyandfurry.com`, `acme` for `www.acme.co.in`.
+ *
+ * Taking the first label instead read `new.tommyandfurry.com` as the brand "new", which is too short
+ * to count, so "tommy and furry" stopped being a brand search the day the site moved to a subdomain.
+ */
+export function registrableLabel(domain) {
+  const labels = String(domain ?? '').toLowerCase().replace(/^www\./, '').split('.').filter(Boolean);
+  if (labels.length < 2) return labels[0] ?? '';
+  let end = labels.length - 1; // the top-level domain
+  if (labels.length >= 3 && labels[end].length === 2 && SECOND_LEVEL.has(labels[end - 1])) end -= 1;
+  return labels[end - 1];
+}
+
 /**
  * Brand spellings for a site, squashed to letters and digits so "Tommy & Furry", "tommy and furry"
  * and "tommyandfurry" all compare equal to something.
  */
 export function brandKeysFor(site) {
-  const label = String(site?.domain ?? '').split('.')[0];
-  const keys = new Set([compact(label), compact(site?.name)]);
+  const keys = new Set([compact(registrableLabel(site?.domain)), compact(site?.name)]);
+  // Other names the business goes by, from the marketing brand profile ("tommy insurance")
+  for (const term of site?.brandTerms ?? []) keys.add(compact(term));
   // "tommyandfurry" also gets typed "tommy furry"
   for (const key of [...keys]) if (key.includes('and')) keys.add(key.replace(/and/g, ''));
   return [...keys].filter((key) => key.length >= 4);

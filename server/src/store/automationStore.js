@@ -142,15 +142,31 @@ class MySqlAutomationStore {
    */
   async spendSince(siteId, fromIso) {
     const from = toSql(fromIso);
-    const [[drafts], [sweeps]] = await Promise.all([
+    const [[drafts], [sweeps], [research], [plans], [content], [campaigns]] = await Promise.all([
       this.#pool
         .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM drafts WHERE site_id = ? AND created_at >= ?', [siteId, from])
         .then(([rows]) => rows),
       this.#pool
         .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM visibility_sweeps WHERE site_id = ? AND started_at >= ?', [siteId, from])
         .then(([rows]) => rows),
+      // Marketing agent spend: trend research and AI planning. Missing tables (a failed migration)
+      // count as nothing spent rather than breaking the whole budget check
+      this.#pool
+        .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM marketing_research_runs WHERE site_id = ? AND created_at >= ?', [siteId, from])
+        .then(([rows]) => rows, () => [{ total: 0 }]),
+      this.#pool
+        .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM marketing_plans WHERE site_id = ? AND created_at >= ?', [siteId, from])
+        .then(([rows]) => rows, () => [{ total: 0 }]),
+      // Content writing is billed per piece; blog articles are counted once, through `drafts` above
+      this.#pool
+        .execute("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM marketing_content WHERE site_id = ? AND created_at >= ? AND draft_id IS NULL", [siteId, from])
+        .then(([rows]) => rows, () => [{ total: 0 }]),
+      // A campaign build's cost rides in its brief
+      this.#pool
+        .execute("SELECT COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(brief, '$.costUsd')) AS DECIMAL(10,5))), 0) AS total FROM marketing_campaigns WHERE site_id = ? AND created_at >= ? AND JSON_TYPE(JSON_EXTRACT(brief, '$.costUsd')) IN ('DOUBLE','INTEGER','DECIMAL')", [siteId, from])
+        .then(([rows]) => rows, () => [{ total: 0 }]),
     ]);
-    return Number(drafts.total ?? 0) + Number(sweeps.total ?? 0);
+    return [drafts, sweeps, research, plans, content, campaigns].reduce((sum, row) => sum + Number(row.total ?? 0), 0);
   }
 }
 

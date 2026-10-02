@@ -5,8 +5,9 @@
 > **The product changed direction on 2026-09-24**: from a tool that audits any site, to an agent that
 > operates our own three sites (tommyandfurry.com, regtechapi.in, docboyz.in). Phases 6–11 in
 > [ROADMAP.md](ROADMAP.md) were rewritten around that. Phases 1–5 are unaffected and still stand.
-> Last updated: **2026-09-28**. Phases 1 to 10 are complete. Work is focused on **tommyandfurry.com only** for now;
-> regtechapi.in and docboyz.in are parked (neither is verified in Search Console yet).
+> Last updated: **2026-10-02**. Phases 1 to 10 are complete, plus 11a (content API). A new **AI Marketing Agent**
+> module started on 2026-10-02 ([MARKETING_AGENT.md](MARKETING_AGENT.md)); its phase M1 is done. Work is focused
+> on **tommyandfurry.com only** for now; regtechapi.in and docboyz.in are parked (neither is verified in Search Console yet).
 
 ## Status at a glance
 
@@ -22,7 +23,12 @@
 | 8 — AI visibility tracker | — | Which queries cite us vs competitors, share of voice, trends | ✅ **Done** (+ PageSpeed Insights) |
 | 9 — Competitor & gap intelligence | — | Discover + crawl competitors, content/page/keyword gaps | ✅ **Done** |
 | 10 — Autonomous content pipeline | — | Agent picks its own topic, draft → review → publish | ✅ **Done** |
-| 11 — Publishing & scheduling | — | Per-site publish adapters, daily/weekly/monthly playbooks | ⏭️ **Next** |
+| 11 — Publishing & scheduling | — | Per-site publish adapters, daily/weekly/monthly playbooks | 🟡 11a done (content API + live check) |
+| M1 — Marketing: foundation & brand | — | Migrations, identity, audit trail, brand profile, context digest | ✅ **Done** |
+| M2 — Marketing: research & planning | — | Ranked opportunities, grounded trends, ideas, campaigns, editable calendar | ✅ **Done** |
+| M3 — Marketing: campaign & content engine | — | Campaign builder, one engine across 21 formats, quality + compliance | ✅ **Done** |
+| M4 — Marketing: approval & social publishing | — | Approval engine, roles, Zoho Social, scheduling | ⏭️ **Next** |
+| M5–M7 — Marketing | — | PR & outreach, off-page SEO & links, analytics | Planned |
 
 Detailed specs for each phase: [ROADMAP.md](ROADMAP.md).
 
@@ -421,6 +427,26 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**In code: Marketing phase M4 — approval & social publishing** ([MARKETING_AGENT.md](MARKETING_AGENT.md#phases)).
+Content items already arrive as `pending_approval` (passed the AI review) or `draft`; review/edit/regenerate exist.
+M4 adds the approval engine (approve/reject with the approver, an approval bound to a hash of the content so an edit
+after approval sends it back), scheduled → published/failed, and the publishing engine behind a connector interface
+with Zoho Social first (`server/src/integrations/zoho-social/`, OAuth at the account's data centre, tokens in an
+encrypted vault, never in prompts or logs). **Decide first: who may approve** — users and roles were deferred, and an
+approval needs a named approver. Open M5/M6 questions: a backlink-data budget, and whether outreach is sent from Zoho
+Mail or a person's mailbox.
+
+**Found on 2026-10-02 (you, not code):**
+
+1. **The website's blog route is broken: `https://insurance.tommyandfurry.com/blog` answers 500** (and `/blog/`
+   redirects to it). Any published article will show "Check failed (500)" until the site is fixed.
+2. **The deployed RankScope (seo-ai.regtechapi.in) answers 404 on `/api/public/...`**, so it predates the
+   content API; deploy the current main before relying on publishing there.
+3. **A Google service-account private key is committed on `main`** (`ai-agent-509805-9eaf10532f8c.json`, commit
+   9a5d1cf). Rotate the key in Google Cloud, remove the file from the repo and keep keys in `server/secrets/`.
+4. Fill in Marketing → Brand for Tommy & Furry ("Draft from website" gives a first version), including
+   **"tommy insurance" under other names** so Search Console counts it as a brand search.
+
 **Scope right now: tommyandfurry.com only.** regtechapi.in and docboyz.in are parked until they are verified in
 Search Console; nothing in the code prevents them, they just have no data behind them.
 
@@ -436,7 +462,7 @@ Search Console; nothing in the code prevents them, they just have no data behind
    JavaScript, yet Google already shows `/comparison/`. Then submit the sitemap in GSC → Sitemaps.
 5. **The site's domain is `tommyandfurry.com` but the real site is `insurance.tommyandfurry.com`.** "Crawl now" on
    the site page crawls the one-page root. Either change the crawl start URL or add a crawl default.
-6. **Decide on weekly AI-visibility sweeps** (~$0.12/week). `VISIBILITY_SCHEDULE=weekly` in `server/.env`.
+6. **Decide on weekly AI-visibility sweeps** (~$0.12/week). Settings → AI visibility sweep → Weekly.
 
 **In code:** [Phase 11](ROADMAP.md#phase-11-publishing-and-scheduled-autonomy) — per-site publish adapters and
 scheduled playbooks. The draft store already has a `published` status that nothing can set; Phase 11 is what earns
@@ -476,7 +502,6 @@ proposed and not built.
   publishing (Phase 11) has no ready-made CMS API and will be per-site integration.
 - Quick wins in the AI Insights UI can carry a "medium effort" badge while the section promises low-effort
   work — the classifier agent overrides the impact/effort grid without revising the labels it shows.
-- Not yet committed to git.
 - **Real API keys are committed in `server/.env.example`** again (PageSpeed, Gemini, Perplexity, commit 7949a95). Rotate all three and put placeholders back.
 - The app has no login. The deployed copy (https://seo-ai.regtechapi.in, Shree server) is behind Apache Basic auth.
 
@@ -508,6 +533,12 @@ proposed and not built.
 | 2026-09-26 | "Cited" means the answer text links us, not "among the sources" | The engine reads ~20 sources and cites ~12; only the cited ones reach the reader |
 | 2026-09-26 | Weekly visibility sweeps are opt-in | They spend money unattended; a person should turn that on |
 | 2026-09-26 | Keep our own copy of GSC data | Google deletes data after 16 months; our copy keeps it, and reports never wait on the API |
+| 2026-10-02 | Retire Content Studio; keep "Optimize this page" on the crawled page | Marketing → Content writes its formats in the brand voice with a review; rewriting an existing page had no equivalent, so it moved to where the page and its issues are |
+| 2026-10-02 | AI Marketing Agent as a module of RankScope, per site, industry-agnostic | Each site is a business, and the product will serve other businesses; rules are data, not code |
+| 2026-10-02 | Identity from the proxy's Basic auth username, no in-app login yet | Approvals and the audit trail need a name now; login and enforced roles come before approvals carry weight (M4) |
+| 2026-10-02 | Numbered SQL migrations after the `schema.sql` baseline | "Tables, never columns" was a workaround for having no migrations; production changes must be migrations |
+| 2026-10-02 | Marketing blog/website items publish through the existing drafts pipeline | One scorer, one fact gate, one content API |
+| 2026-10-02 | Social publishing through Zoho Social behind a connector interface | Avoid rebuilding social infrastructure; nothing outside `integrations/zoho-social` may know about Zoho |
 | 2026-09-22 | Article-only GEO/AEO rules are `na` on non-editorial pages | A home or product page shouldn't fail "no author" / "no publish date" |
 | 2026-09-22 | Blocking AI *training* bots = warn, blocking AI *search* bots = fail | Opting out of training is a legitimate policy; opting out of search hides the site from AI answers |
 | 2026-09-22 | AI-crawler verdicts computed during the crawl and stored on `siteChecks` | The robots parser isn't serializable; re-parsing later would duplicate logic |
@@ -693,3 +724,80 @@ proposed and not built.
   page suggested `''` instead of nothing (`??` does not catch an empty string), `InsuranceAgency` humanised to
   "Insurance Agency" instead of sentence case, and the "filled N fields" toast always said zero because it counted
   inside a `setState` updater that runs after the check. 263 tests pass; no overflow, no console errors.
+
+- **2026-10-02 (session 9, Marketing M1):** Started the **AI Marketing Agent** module after an architecture review
+  ([MARKETING_AGENT.md](MARKETING_AGENT.md)). Decisions: identity from the proxy's Basic auth, one brand per site,
+  real migrations, blog/website through the existing drafts pipeline, Zoho Social behind a connector later.
+  Built the plumbing every later phase needs: a **migration runner** (ordered, checksummed with CRLF normalised,
+  serialised with `GET_LOCK`, never falls back to memory on a failed migration), **identity** (`req.actor`, users
+  recorded on first sight, the current user in the topbar), and an **append-only audit trail** that redacts
+  secret-looking keys and records exactly which fields changed — now also on the pipeline's generate, approve,
+  reject, fill, publish (including refused publishes) and withdraw. Then **brand intelligence**: profile (voice,
+  objectives, channels, compliance, other names), offerings, personas and verified facts, a completeness
+  checklist, "Draft from website" (suggests, never writes), and a **brand context** that joins the brand to the
+  audit, Search Console, AI visibility and gap queue, with a bounded digest (verified facts only) for future agents.
+  Also the requested **"is it live on the website?"** indicator: a published article's real URL is fetched after
+  publishing, daily, and on demand; a 200 that does not show the article's title is "not showing yet", not live.
+  Verified on real pages (live / mismatch / still on website / missing all correct) and on MySQL with a throwaway
+  site. Two real problems surfaced: the website's `/blog` route answers 500, and **brand detection had silently
+  broken** when the site's domain became `new.tommyandfurry.com` — the brand key was read from the first label
+  ("new"), so "tommy and furry" counted as non-brand. It now uses the registrable name plus the brand's other
+  names: all 21 clicks in the last 28 days are brand, not 8. 298 tests pass; desktop and 390px screenshots with no
+  console errors and no overflow.
+
+- **2026-10-02 (session 9, Marketing M2):** Research and planning, built on one split: **the model decides what,
+  code decides when**. The research agent turns everything the platform already knows (non-brand searches, striking
+  distance, lost and near-miss AI citations, the competitor gap queue, published articles) plus a seasonal calendar
+  matched to each business by its own vocabulary, plus live trends, into one ranked opportunity list with reasons in
+  words. Trends come only from Perplexity and survive only if a URL they cite is among the pages the engine actually
+  retrieved; every dropped item is recorded with why. The planning agent picks ideas and campaigns from those
+  opportunities and must cite one per idea; its answer is validated like untrusted input, and with no model an
+  evidence-only plan is built instead. A pure scheduler spreads posts across the week with default times per
+  platform. Plans are drafts until accepted; removing anything returns its idea to the backlog; regenerating
+  archives the old draft. A weekly `marketingplan` automation task exists, off by default, and its spend counts
+  toward the cap. Added `tableStore.js` (one spec drives the memory and MySQL stores) and a per-call provider
+  override in `generateJson`. Live on Tommy & Furry: free research found 23 opportunities; trend research ($0.012)
+  kept the IRDAI distribution-reset proposal, sourced to Reuters, All India Radio and CNBC-TV18, and dropped 3 it
+  could not verify; the AI plan ($0.021) wrote three evidence-traced, compliance-careful posts. It also used World
+  Animal Day as a hook for a week that started the day after — so moments over by the plan's start are now withheld
+  from the planner. 318 tests pass; desktop and 390px screenshots with no console errors and no overflow.
+- **2026-10-02:** Settings now owns the AI visibility schedule. The sweep defaults to off per site (like every
+  task that spends), and `VISIBILITY_SCHEDULE` is only an emergency stop when set to `off` (unset follows Settings);
+  a blocked task names the variable to change. Crawl pickers on SEO, AEO & GEO and AI Insights now group our sites
+  apart from competitors and default to ours (shared `CrawlPicker`); keyword-gap questions wrap instead of truncating.
+  318 tests pass.
+- **2026-10-02:** Own-site crawls now cover the whole site. The scheduled re-crawl used a 50-page default and was
+  replacing a 177-page audit with a third of the site; it now defaults to `CRAWLER_MAX_PAGES_LIMIT` (200), and a
+  site can set "Pages per crawl" in the Sites form (`crawlDefaults.maxPages`, validated 1..limit, blank = whole site).
+  "Crawl now" opens the form as a full-site crawl at that setting and the site's start URL. A crawl that stops at its
+  page limit says so on its report. Settings moved to the pinned sidebar footer (New crawl stays in the top bar).
+  336 tests pass.
+- **2026-10-02:** `VISIBILITY_SCHEDULE` is no longer read at all. Settings is the only control for scheduled sweeps
+  (off by default) and "Pause all" is the emergency stop; `GSC_SYNC=off` remains as the whole-scheduler test switch.
+
+- **2026-10-02 (session 9, Marketing M3):** The plan was revised to seven phases (campaign & content engine, approval
+  & social publishing, PR & outreach, off-page SEO & links, analytics); engagement is deferred. Built M3 around one
+  engine rather than a generator per platform: a registry of 21 platform/formats (schema, rules, limits, aspect,
+  editable fields, rendering), one prompt builder, and code that does what code should — required disclaimers
+  appended verbatim, verified facts filling `[[tokens]]`, hashtags normalised and capped. A deterministic quality &
+  compliance review (banned terms/claims, disclaimers, platform limits, stock phrases, emoji policy, facts to supply,
+  unsourced figures; page rules + voice for landing pages) decides `pending_approval` vs `draft`, with one rewrite
+  from its own findings. Blog articles go through the existing drafts pipeline. Writing is queued and polled; edits
+  and regenerations are versioned. A campaign builder turns an objective and goals into a brief and a dated content
+  plan whose pieces the weekly planner schedules in their own weeks. Content is written from accepted plans only.
+  Live on Tommy & Furry: a campaign ($0.027) and its 7 pieces ($0.221) all passed the review; the run exposed a
+  repeated call to action and a video length check counting the script, both fixed. Also caught and fixed: my new
+  controller had overwritten the existing `controllers/contentController.js` (restored from git; mine is
+  `marketingContentController.js`), and the content dialog's tabs collapsed to zero height on phones. 336 tests
+  pass; desktop and 390px screenshots with no console errors and no overflow.
+
+- **2026-10-02 (session 9):** Retired Content Studio at the user's request: its LinkedIn, YouTube and blog formats are
+  covered by Marketing → Content. Its one unique capability, rewriting an existing page from that page's own
+  SEO/AEO/GEO findings, moved to an "Optimize this page" button on the crawled page's detail screen
+  (`OptimizePageDialog`, `POST /api/content/optimize`). `/content` redirects to Marketing → Content. Removed the
+  screen, its components, `lib/content.js`, the LinkedIn/YouTube generators and their two tests; kept
+  `services/content` (the drafts pipeline and marketing articles write through it). 334 tests pass; a real boot,
+  the redirect and the dialog verified at desktop and 390px.
+- **2026-10-02 (session 9):** Hid the Brand screen's Activity tab at the user's request (one user today). The audit
+  trail is still recorded server-side (`audit_events`, `GET /api/sites/:id/marketing/audit`) because the approval
+  phase needs it; `components/marketing/ActivityLog.jsx` is kept, unused, to bring the tab back when there are more users.

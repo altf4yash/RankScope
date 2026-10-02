@@ -84,7 +84,7 @@ export function SiteDetailPage() {
               <Pencil className="size-3.5" /> {editing ? 'Cancel' : 'Edit'}
             </Button>
             <Button size="sm" className="h-8" asChild>
-              <Link to={`/crawl/new?siteId=${site.id}&url=${encodeURIComponent(`https://${site.domain}`)}`}>
+              <Link to={`/crawl/new?siteId=${site.id}`}>
                 <Play className="size-3.5" /> Crawl now
               </Link>
             </Button>
@@ -184,7 +184,7 @@ export function SiteDetailPage() {
             description="Run a crawl to record this site's first scores."
             action={
               <Button asChild size="sm">
-                <Link to={`/crawl/new?siteId=${site.id}&url=${encodeURIComponent(`https://${site.domain}`)}`}>Crawl now</Link>
+                <Link to={`/crawl/new?siteId=${site.id}`}>Crawl now</Link>
               </Button>
             }
           />

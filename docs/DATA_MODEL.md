@@ -438,6 +438,153 @@ pages: [{ pageId, url, title, fixes: [{ ruleId, pillar, priority, title, problem
 needsWriting, note }] }] }`. `needsWriting` marks a fix that still needs a human sentence (a seeded
 meta description) as opposed to one that can be pasted unchanged (a canonical tag).
 
+## Publications and the live check (`store/publicationStore.js`, Phase 11a + M1)
+
+A publication is the snapshot the website's build reads (`article` is exactly what `/api/public` serves).
+Migration 002 added the last look at the real page:
+
+```js
+{
+  id, siteId, draftId, slug, status: 'live' | 'withdrawn', article, warnings, publishedAt, updatedAt, withdrawnAt,
+  live: null | {                     // GET …/pipeline/published returns it as `liveCheck`, plus the checked `url`
+    status: 'live' | 'mismatch' | 'missing' | 'removed' | 'still_live' | 'error',
+    url,                             // site.publish.articleUrl template, else <crawl start URL origin>/blog/<slug>
+    httpStatus, detail, checkedAt,
+  },
+}
+```
+
+`mismatch` = the URL answers 200 but the page does not show the article's title (an SPA shell, or no rebuild
+yet). `still_live` = withdrawn here but still served by the website.
+
+## Identity and audit (`store/userStore.js`, `store/auditStore.js`, migration 001)
+
+```js
+// req.actor, set by middleware/actor.js on every /api request except /api/public
+{ type: 'user' | 'anonymous', id, username, name, role }   // role is recorded now, enforced from M4
+
+// audit_events row: append-only, no foreign keys, so it outlives what it describes
+{
+  id, siteId, actorType: 'user' | 'agent' | 'system', actorId, actorName, agent,
+  action,            // dotted: 'brand.profile.update', 'draft.approve', 'draft.publish', 'publication.withdraw'
+  entityType, entityId, platform, summary,
+  details,           // e.g. { changes: [{ field, before, after }] }; secret-looking keys become '[redacted]'
+  result: 'ok' | 'error', error, createdAt,
+}
+```
+
+## Brand intelligence (`store/marketingStore.js`, migration 003)
+
+```js
+// marketing_profiles: one per site. version 0 means never saved (emptyProfile)
+{
+  siteId, summary, positioning,
+  voice: { tone /* one of the content TONES */, traits[], do[], dont[], preferredTerms[], bannedTerms[],
+           emoji: 'none' | 'sparing' | 'natural' | null, languages[] },
+  objectives: [{ goal, metric /* awareness|traffic|leads|engagement|conversions|retention|authority */, target, priority }],
+  contentPreferences: { platforms[] /* facebook|instagram|linkedin|youtube|x|google_business|blog|website */,
+                        formats[] /* post|carousel|reel|short|story|video|article|page */,
+                        postsPerWeek, ctas[], hashtags[] /* without # */, topicsToPrioritize[], topicsToAvoid[] },
+  compliance: { regulator, disclaimers[], bannedClaims[], reviewNotes },
+  brandTerms[],      // other names; they also count as brand searches in the GSC reports
+  version, updatedBy, createdAt, updatedAt,
+}
+
+// marketing_offerings
+{ id, siteId, name, category /* one of sites.categories, or null */, description, benefits[], audience, url, active, sortOrder }
+
+// marketing_personas
+{ id, siteId, name, description, goals[], pains[], objections[], channels[] /* platforms */ }
+
+// brand_facts, keyed (siteId, key). The key uses the [[token]] grammar: /^[a-z0-9][a-z0-9-]{0,48}$/
+{ siteId, key, label, value, source, verifiedBy, verifiedAt }   // changing the value clears verification
+```
+
+`GET /api/sites/:id/marketing/context` returns `{ context, digest, digestChars }`. `context` is
+`{ site, brand, focus, audit, search, visibility, gaps, generatedAt }`, and each evidence section is either
+`{ available: true, … }` or `{ available: false, reason }`. The digest carries verified facts only.
+
+## Research and planning (`store/planningStore.js`, migration 004)
+
+Declared with `store/tableStore.js` (`defineTable`): one spec per table, read by both the memory and the MySQL
+implementation. Every table is scoped by `siteId`; lists sort in Node, never with `ORDER BY` next to JSON.
+
+```js
+// marketing_research_runs: one run of the research agent, stored whole
+{
+  id, siteId, status: 'done' | 'error', includeTrends, opportunityCount,
+  signals: { today, market, search, visibility, gaps, performance: { published[] }, moments[], excluded[] },
+  trends: { available, reason?, items: [{ topic, whyNow, momentum, category, questions[], sources[{ title, url }] }],
+            events: [{ name, date, daysAway, why, source }], dropped: [{ name, reason }] },
+  opportunities: [{
+    id,                 // sha1(source + title), stable across runs
+    source, sources[],  // search | striking | visibility | gap | performance | season | trend
+    title, score /* 0–100 */, reasons[], focus: 'on' | 'off' | 'neutral',
+    timing: null | { date, endDate }, evidence,
+  }],
+  costUsd, provider, model, error, createdBy, createdAt, finishedAt,
+}
+
+// marketing_plans
+{ id, siteId, researchRunId, periodStart /* a Monday */, periodEnd, status: 'draft' | 'accepted' | 'archived',
+  summary, warnings[], source: 'ai' | 'evidence', provider, model, costUsd, createdBy, acceptedBy, acceptedAt }
+
+// marketing_ideas: backlog → planned → done (M3), or rejected
+{ id, siteId, planId /* null in the backlog */, campaignId, researchRunId, title, angle, platform, format,
+  personaId, offeringId, cta, rationale,
+  opportunity: { id, source, sources, title, score, reasons, timing },   // the evidence, copied
+  priority: 'high' | 'medium' | 'low', status: 'backlog' | 'planned' | 'rejected' | 'done',
+  source: 'ai' | 'evidence' | 'manual', createdBy }
+
+// marketing_plan_items: the calendar
+{ id, siteId, planId, ideaId, scheduledDate, scheduledTime /* 'HH:MM' */, timezone /* IANA */,
+  platform, format, title, notes, status: 'planned' | 'cancelled' }
+
+// marketing_campaigns
+{ id, siteId, planId /* the plan that proposed it, or null */, name, objective, description, offeringId, personaId,
+  startDate, endDate, status: 'draft' | 'active' | 'completed' | 'archived', source: 'ai' | 'manual' }
+```
+
+Platforms and the formats each can carry (`planning/schedule.js` `PLATFORM_FORMATS`): facebook post/carousel/reel/
+story/video · instagram post/carousel/reel/story · linkedin post/carousel/article/video · youtube video/short ·
+x post/video · google_business post · blog article · website page/article.
+
+`contentPreferences` on the brand profile gained `market` (ISO country, e.g. `IN`) and `timezone` (IANA). Unset, the
+market is `VISIBILITY_COUNTRY` and the zone follows the market (`IN` → `Asia/Kolkata`).
+
+## Marketing content (`store/contentStore.js`, migrations 005–008)
+
+```js
+// marketing_content: one piece for one platform
+{
+  id, siteId, planId, planItemId, ideaId, campaignId,
+  parentId,              // repurposed from this content item
+  sourcePublicationId,   // or from this published article
+  draftId,               // blog/website articles: the draft in the content pipeline (its review is the approval)
+  platform, format,      // a key of content/platforms.js, e.g. instagram/carousel, website/page
+  topic, title,
+  body,                  // the platform's own shape (the spec's JSON schema)
+  text,                  // rendered copy, what a person would paste
+  media: [{ type, description, aspectRatio, altText }],
+  hashtags: [],          // without '#'
+  quality: { score, passed, issues: [{ id, severity: 'fail' | 'warn', message, fix }], scores? /* landing pages: seo/aeo/geo/overall/voice */ },
+  brief,                 // what it was written from: title, angle, rationale, evidence, campaign, persona, offering, cta, source?, instruction?
+  status: 'generating' | 'draft' | 'pending_approval' | 'failed',   // M4 adds approved, rejected, scheduled, published
+  approvalStatus: 'not_requested' | 'pending',                      // M4 adds approved, rejected
+  scheduledDate, scheduledTime, timezone,
+  profileVersion,        // the brand profile version it was written to
+  version, provider, model, costUsd /* every call, rewrites included */, error, createdBy,
+}
+
+// marketing_content_versions: every generation, revision, regeneration and edit
+{ id, siteId, contentId, version, body, text, quality, reason: 'generated' | 'revised' | 'regenerated' | 'edited', createdBy, createdAt }
+```
+
+Added to existing marketing tables: `marketing_plan_items.contentId` (the content written for that post),
+`marketing_ideas.plannedDate` (a campaign piece's date; the weekly planner takes a dated idea only in its own week),
+`marketing_campaigns.goals` (`[{ metric, target }]`), `.channels` and `.brief` (`{ summary, keyMessage, audienceInsight,
+proofPoints[], hooks[], cta, landingPage: { needed, purpose }, costUsd, provider, model }`).
+
 ## Socket.io events
 
 Client → server: `crawl:subscribe` (jobId), `crawl:unsubscribe` (jobId). Room = `job:<id>`.

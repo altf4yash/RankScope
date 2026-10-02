@@ -92,6 +92,28 @@ server/src/
                            FAQPage/HowTo/Article JSON-LD builders and normalizeSources
   controllers/pipelineController.js  /api/sites/:id/pipeline*
   store/draftStore.js      the review queue (drafts table)
+  store/migrate.js         migration runner; store/migrations/NNN_name.sql run once each, after schema.sql
+  store/userStore.js, middleware/actor.js   req.actor from the proxy's Basic auth username; GET /api/me
+  store/auditStore.js, services/audit/      append-only audit trail (recordEvent never throws, redacts secrets)
+  services/publish/liveCheck.js  is a published article really on the website (also the `livecheck` task)
+  services/marketing/brand/      AI marketing agent M1: profile.js (pure validation + completeness),
+                           index.js (CRUD + audit), context.js (brand + existing data → digest), suggest.js
+  store/marketingStore.js  marketing_profiles / offerings / personas / brand_facts
+  controllers/marketingController.js, routes/marketingRoutes.js   /api/sites/:id/marketing/*
+  services/marketing/research/   M2 research agent: seasonal.js (pure calendar), trends.js (grounded, verified),
+                           opportunities.js (pure ranking), index.js (runResearch)
+  services/marketing/planning/   M2 planning agent: planner.js (AI + cleanPlan + evidencePlan), schedule.js (pure
+                           calendar placement), inputs.js (validation), index.js (generatePlan, plan/item/idea/campaign CRUD)
+  store/tableStore.js      defineTable(spec): one spec drives memory + MySQL; store/planningStore.js uses it
+  controllers/planningController.js   /api/sites/:id/marketing/{research,plans,calendar,ideas,campaigns}
+client/src/pages/MarketingBrandPage.jsx   /marketing/:siteId/brand (components in components/marketing/)
+client/src/pages/MarketingPlanPage.jsx    /marketing/:siteId/plan (calendar, ideas, campaigns, research)
+  services/marketing/content/    M3: platforms.js (the registry of 21 formats), engine.js (one writer + code-side
+                           disclaimers/facts/hashtags), index.js (queue + worker, write plan/campaign/one, repurpose, edit, versions)
+  services/marketing/quality/    M3 quality & compliance review (deterministic rules)
+  services/marketing/campaigns/  M3 campaign builder (goals → brief → dated content plan)
+  store/contentStore.js, controllers/marketingContentController.js   /api/sites/:id/marketing/content*, campaigns/build
+client/src/pages/MarketingContentPage.jsx /marketing/:siteId/content (list + ContentDetail dialog)
 client/src/pages/          SearchPage (/search/:siteId), VisibilityPage (/visibility/:siteId),
                            CompetitorsPage (/competitors/:siteId), PipelinePage (/pipeline/:siteId),
                            DraftDetailPage (/pipeline/:siteId/drafts/:draftId)
@@ -197,8 +219,10 @@ client/src/
   work out what changed against the current state first, then call `setState` once with the result.
 - **There is one scheduler, `services/automation`.** It replaced the three per-feature timers (GSC, PageSpeed,
   visibility); do not add a fourth. The runner and the Settings screen both read `planFor()`, so anything that
-  decides whether a task runs belongs there and nowhere else. Env vars (`GSC_SYNC`, `VISIBILITY_SCHEDULE`) remain
-  as global kill switches that a per-site setting can narrow but never widen. A task with nothing to do returns
+  decides whether a task runs belongs there and nowhere else. **Settings is the control**: every task that spends
+  defaults to `off` there, so a new site costs nothing until someone opts in, and "Pause all" is the emergency
+  stop. `VISIBILITY_SCHEDULE` is **ignored** (two controls for one decision confused people); the only env switch
+  left is `GSC_SYNC=off`, which stops the whole scheduler on a test machine. A task with nothing to do returns
   `skip(reason)` — not a throw — so it stays due and does not log a failure every 15 minutes.
 - **A scheduled task that fans out needs a per-run cap.** The competitor re-crawl queued 26 crawls (650 fetches
   against other people's servers) on its first live tick. It is capped at 8, stalest first. Check any new task
@@ -222,6 +246,46 @@ client/src/
   JSON and MySQL's sort buffer overflows (`ER_OUT_OF_SORTMEMORY`), which surfaces as a 500 on a screen that
   worked fine for smaller crawls. This has now bitten twice (the jobs list, then crawl detail). Sort in Node.
 
+- **Schema changes are migrations now.** Add `server/src/store/migrations/NNN_snake_case.sql`; never edit one that
+  has run (its checksum is compared on boot) and never edit `schema.sql` for an existing table. MySQL DDL is not
+  transactional: use `CREATE TABLE IF NOT EXISTS`, and put all of one table's column changes in a single
+  `ALTER TABLE` (atomic). MySQL 8.0 has no `ADD COLUMN IF NOT EXISTS`. The old "add tables, never columns" rule is retired.
+- **The AI Marketing Agent is per site and industry-agnostic** ([docs/MARKETING_AGENT.md](docs/MARKETING_AGENT.md)).
+  Agents read `buildBrandContext()` / `brandDigest()`, never the stores directly, and the digest carries verified
+  facts only. Nothing publishes without an approval; Zoho-specific code stays inside `integrations/zoho-social/`.
+- **Identity comes from the proxy.** `IDENTITY_MODE=basic` reads the username from Apache's forwarded Basic auth
+  header and discards the password. It is only trustworthy while :5000 is not reachable around the proxy.
+  Pass `req.actor` to `recordEvent()` for anything a person does.
+- **Brand keys use the registrable domain label** (`registrableLabel`): reading the first label made
+  `new.tommyandfurry.com` the brand "new". The brand profile's `brandTerms` also count (`withBrandTerms(site)`).
+- **Backticks inside `node -e "…"` in Bash run as command substitution** unless every one is escaped, and it can
+  half-write a file. For any patch containing Markdown or template literals, write the text with the Write tool
+  and have the script read it from a file.
+
+- **Marketing planning: the model decides what, code decides when.** The planner must cite an opportunity id per
+  idea (`cleanPlan` drops the rest); dates and times come from `planning/schedule.js`. Trends come only from
+  Perplexity via `generateJson({ provider: 'perplexity' })` and are kept only if a cited URL is in the engine's own
+  `search_results`. Never add lunar-calendar festival dates to `seasonal.js`; they move every year.
+- **Planning tests pin the AI off** (`config.ai.provider = 'none-in-tests'`) because `.env` configures a real provider
+  and a test must never spend. Do the same in any test that reaches `generateJson`.
+- **`/tmp` in Git Bash is not `/tmp` to Node on Windows** (`C:\tmp`). Write scratch files to the scratchpad path.
+
+- **Check a path is free before writing a new file.** M3 wrote a new controller to `controllers/contentController.js`,
+  which already existed (Content Studio) — the Write tool said "updated", not "created", and the dev server crashed on
+  boot. Marketing files are prefixed (`marketing*`). After adding routes, smoke-test with `createApp()`, not just an
+  import: importing never builds the routers, so a missing handler only fails when the app starts.
+- **Marketing content: one engine, a registry, code-side compliance.** A new platform/format is an entry in
+  `content/platforms.js` (a test checks every format the planner schedules has one). Disclaimers are appended in code,
+  verbatim; never rely on the model to include them. Content is written from accepted plans only. Spend lands in
+  `marketing_content.cost_usd` and campaign `brief.costUsd`, both counted by `spendSince`.
+- **A dialog is a CSS grid with a max height.** A child that clips its own overflow (`overflow-x-auto`, a scrolling tab
+  row) can be squeezed to zero height when the content outgrows a phone screen. Give it `min-h-*`/`shrink-0`. Screenshot
+  dialogs at 390px with real, long content.
+- **Several Claude sessions may share this working tree.** Check `git status` for files you did not touch, and use
+  `ListAgents`/`SendMessage` to agree file ownership before editing shared files (sidebar, PROGRESS.md, api.js).
+- **For multi-line patches with backticks, use a quoted heredoc** (`cat > file <<'EOF'`) or the Write/Edit tools.
+  Inside `node -e "..."`, Bash runs backticks as commands and silently drops the text between them.
+
 ## Verifying UI changes
 
 Build (`npm run build`) to catch compile errors, then screenshot with Puppeteer from the scratchpad
@@ -230,5 +294,7 @@ using `require('<repo>/node_modules/puppeteer')`. Check desktop (1440×900) and 
 
 ## Git
 
-Repo is initialized (`git init`) but **nothing has been committed yet** unless PROGRESS.md says otherwise.
+Remote: `TommyandFurry-Dev2/ai-seo-dashboard` on GitHub; work happens on `feature/*` branches merged into `main` by PR.
+Past commits are authored as `TommyandFurry-Dev2 <dev2@tommyandfurry.com>`; there is no global git identity on this
+machine, and the GitHub CLI is not installed.
 Commit or push only when the user asks.

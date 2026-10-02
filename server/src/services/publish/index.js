@@ -4,6 +4,7 @@ import { HttpError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
 import { applyFills, placeholderFields, unfilledTokens } from '../pipeline/placeholders.js';
 import { scoreDraft, storedScores } from '../pipeline/scoreDraft.js';
+import { articleUrlFor, checkLater } from './liveCheck.js';
 import { revalidateSite } from './revalidate.js';
 import { toMarkdown } from '../content/index.js';
 import { toArticle } from './toArticle.js';
@@ -27,6 +28,10 @@ import { toArticle } from './toArticle.js';
  * Reading the token out of the copy — rather than trusting the generator's own list — means a fact
  * it forgot to declare still blocks, which is the case that would otherwise reach the site.
  */
+/** How long after a publish or withdrawal the website is first checked. */
+const LIVE_CHECK_SOON_MS = 10_000;
+const LIVE_CHECK_LATER_MS = 90_000;
+
 const blockingFor = (content) =>
   unfilledTokens(content).map((id) => `"${id}" has not been filled in`);
 
@@ -124,7 +129,10 @@ export async function publishDraft(site, draftId, { force = false, ...options } 
 
   // Best-effort, and awaited only so the response can say whether the site picked it up
   const revalidated = await revalidateSite(site, 'published');
-  return { publication, warnings, revalidated };
+  // Then look at the real page. A renderer that took the ping serves it at once; one that did not
+  // refreshes within a minute or so, so the first look waits for that
+  checkLater(site, publication.id, revalidated?.ok ? LIVE_CHECK_SOON_MS : LIVE_CHECK_LATER_MS);
+  return { publication, warnings, revalidated, url: articleUrlFor(site, publication.slug) };
 }
 
 /** Takes an article off the site. The renderer stops serving its route as soon as it refreshes. */
@@ -138,7 +146,8 @@ export async function withdrawPublication(site, publicationId) {
     await draftStore.update(site.id, publication.draftId, { status: 'approved' }).catch(() => {});
   }
   logger.info(`Publish: ${site.domain} withdrew /blog/${publication.slug}`);
-  await revalidateSite(site, 'withdrawn');
+  const revalidated = await revalidateSite(site, 'withdrawn');
+  checkLater(site, publicationId, revalidated?.ok ? LIVE_CHECK_SOON_MS : LIVE_CHECK_LATER_MS);
   return withdrawn;
 }
 
@@ -162,6 +171,8 @@ export async function buildPublishReport(site) {
   return {
     live: rows.filter((row) => row.status === 'live').length,
     withdrawn: rows.filter((row) => row.status === 'withdrawn').length,
+    // Published here AND confirmed on the website by the last check: the number that matters
+    onWebsite: rows.filter((row) => row.status === 'live' && row.live?.status === 'live').length,
     publications: rows.map((row) => ({
       id: row.id,
       draftId: row.draftId,
@@ -172,6 +183,9 @@ export async function buildPublishReport(site) {
       warnings: row.warnings ?? [],
       publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,
+      url: articleUrlFor(site, row.slug),
+      // The last look at the real page; null until the first check has run
+      liveCheck: row.live ?? null,
     })),
   };
 }

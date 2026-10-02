@@ -121,7 +121,7 @@ function SiteVisibility({ siteId, sites }) {
       description={
         data
           ? `${site?.name ?? ''} · ${questionCount} question${questionCount === 1 ? '' : 's'} asked to ${data.engine}${
-              data.schedule === 'weekly' ? ' weekly' : ''
+              data.schedule && data.schedule !== 'off' ? ` ${data.schedule}` : ''
             }`
           : site?.name
       }

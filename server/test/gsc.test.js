@@ -8,6 +8,7 @@ import {
   matchProperty,
   pageKey,
   periodFor,
+  registrableLabel,
   strikingDistance,
   sumTotals,
   summarizePages,
@@ -44,6 +45,25 @@ test('brand detection survives the ways people type a brand', () => {
     assert.equal(isBrandQuery(query, keys), false, query);
   }
   assert.equal(isBrandQuery('regtech api docs', brandKeysFor({ domain: 'regtechapi.in', name: 'RegTech API' })), true);
+});
+
+test('brand detection reads the registrable name, not a subdomain', () => {
+  // The site moved to new.tommyandfurry.com and its name gained "Insurance": "tommy and furry" must still be brand
+  const keys = brandKeysFor({ domain: 'new.tommyandfurry.com', name: 'TommyAndFurry Insurance' });
+  for (const query of ['tommy and furry', 'tommyandfurry', 'tommy and furry pune']) {
+    assert.equal(isBrandQuery(query, keys), true, query);
+  }
+  // A subdomain word like "insurance" must never become a brand key, or every query would be brand
+  assert.equal(isBrandQuery('pet insurance india', brandKeysFor({ domain: 'insurance.tommyandfurry.com', name: 'T&F' })), false);
+  assert.equal(registrableLabel('www.acme.co.in'), 'acme');
+  assert.equal(registrableLabel('shop.acme.com.au'), 'acme');
+  assert.equal(registrableLabel('docboyz.in'), 'docboyz');
+});
+
+test('brand terms from the marketing profile count as brand searches', () => {
+  const keys = brandKeysFor({ domain: 'tommyandfurry.com', name: 'Tommy & Furry', brandTerms: ['Tommy Insurance'] });
+  assert.equal(isBrandQuery('tommy insurance', keys), true);
+  assert.equal(isBrandQuery('pet insurance', keys), false);
 });
 
 test('summarizeQueries takes totals from query rows and only the page names from query×page rows', () => {

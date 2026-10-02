@@ -68,7 +68,29 @@ class MemoryPublicationStore {
     row.updatedAt = new Date().toISOString();
     return row;
   }
+
+  async setLiveCheck(siteId, id, check) {
+    const row = await this.get(siteId, id);
+    if (!row) return null;
+    row.live = { ...check };
+    return row;
+  }
 }
+
+/**
+ * The last "is it on the website?" check, or null when it has never been checked. Not part of
+ * `updatedAt`: checking a page is not a change to what was published.
+ */
+const liveFrom = (row) =>
+  row.live_checked_at
+    ? {
+        status: row.live_status,
+        url: row.live_url,
+        httpStatus: row.live_http_status,
+        detail: row.live_detail,
+        checkedAt: toIso(row.live_checked_at),
+      }
+    : null;
 
 class MySqlPublicationStore {
   #pool;
@@ -143,6 +165,26 @@ class MySqlPublicationStore {
     return { ...current, status, withdrawnAt: status === 'withdrawn' ? now : null, updatedAt: now };
   }
 
+  async setLiveCheck(siteId, id, check) {
+    const current = await this.get(siteId, id);
+    if (!current) return null;
+    await this.#pool.execute(
+      `UPDATE publications
+          SET live_status = ?, live_url = ?, live_http_status = ?, live_detail = ?, live_checked_at = ?
+        WHERE id = ? AND site_id = ?`,
+      [
+        check.status,
+        check.url ? String(check.url).slice(0, 2048) : null,
+        check.httpStatus ?? null,
+        check.detail ? String(check.detail).slice(0, 500) : null,
+        toSql(check.checkedAt),
+        id,
+        siteId,
+      ],
+    );
+    return { ...current, live: { ...check } };
+  }
+
   #toRow(row) {
     return {
       id: row.id,
@@ -155,6 +197,7 @@ class MySqlPublicationStore {
       publishedAt: toIso(row.published_at),
       updatedAt: toIso(row.updated_at),
       withdrawnAt: toIso(row.withdrawn_at),
+      live: liveFrom(row),
     };
   }
 }
@@ -171,6 +214,7 @@ export const publicationStore = {
   getBySlug: (siteId, slug) => active.getBySlug(siteId, slug),
   get: (siteId, id) => active.get(siteId, id),
   setStatus: (siteId, id, status) => active.setStatus(siteId, id, status),
+  setLiveCheck: (siteId, id, check) => active.setLiveCheck(siteId, id, check),
 };
 
 export { MemoryPublicationStore };

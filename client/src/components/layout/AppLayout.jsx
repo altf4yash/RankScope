@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { ChevronRight, Menu, Plus, X } from 'lucide-react';
+import { ChevronRight, Menu, Plus, UserRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageLabelProvider } from '@/components/shell';
 import { api } from '@/lib/api';
@@ -28,7 +28,9 @@ const CRUMBS = [
   { match: /^\/seo$/, trail: ['Analysis', 'SEO'] },
   { match: /^\/aeo-geo$/, trail: ['Analysis', 'AEO & GEO'] },
   { match: /^\/ai$/, trail: ['Analysis', 'AI Insights'] },
-  { match: /^\/content$/, trail: ['Create', 'Content Studio'] },
+  { match: /^\/marketing(\/[^/]+)?\/plan$/, trail: ['Marketing', 'Plan'] },
+  { match: /^\/marketing(\/[^/]+)?\/content$/, trail: ['Marketing', 'Content'] },
+  { match: /^\/marketing(\/[^/]+(\/brand)?)?$/, trail: ['Marketing', 'Brand'] },
 ];
 
 function Breadcrumbs({ pathname, pageLabel }) {
@@ -64,6 +66,33 @@ const CRUMB_LINKS = {
   Sites: '/sites',
   Crawls: '/crawls',
 };
+
+/**
+ * Who the app thinks you are. Approvals and the audit trail are recorded against this name, so it is
+ * shown rather than assumed — "anonymous" here means the proxy is not passing a username through.
+ */
+function CurrentUser() {
+  const [actor, setActor] = useState(null);
+
+  useEffect(() => {
+    api
+      .me()
+      .then((data) => setActor(data.actor))
+      .catch(() => setActor(null));
+  }, []);
+
+  if (!actor) return null;
+  const named = actor.type === 'user';
+  return (
+    <span
+      className="hidden max-w-40 items-center gap-1.5 text-xs text-muted-foreground sm:flex"
+      title={named ? 'Approvals and changes are recorded under this name' : 'No username from the proxy: changes are recorded as anonymous'}
+    >
+      <UserRound className="size-3.5 shrink-0" />
+      <span className="truncate">{named ? actor.name : 'anonymous'}</span>
+    </span>
+  );
+}
 
 function ApiStatus() {
   const [online, setOnline] = useState(null);
@@ -143,6 +172,7 @@ export function AppLayout() {
           </Button>
           <Breadcrumbs pathname={location.pathname} pageLabel={pageLabel} />
           <div className="ml-auto flex items-center gap-2">
+            <CurrentUser />
             <ApiStatus />
             <Button asChild size="sm" className="h-7 text-[13px]">
               <Link to="/crawl/new">

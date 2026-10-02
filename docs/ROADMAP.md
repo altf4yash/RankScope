@@ -399,6 +399,25 @@ likely a Git commit for the React sites, or a small endpoint each site exposes.
 
 ---
 
+## AI Marketing Agent (phases M1–M6)
+
+Added 2026-10-02: a marketing module that researches, plans, creates, and (after human approval)
+publishes across social, search and AI answers, then measures and improves. Social publishing goes
+through Zoho Social behind a connector interface. Design, decisions and per-phase scope live in
+[MARKETING_AGENT.md](MARKETING_AGENT.md).
+
+- [x] **M1 — Foundation & brand intelligence** (migrations, identity, audit trail, brand profile, context digest)
+- [x] **M2 — Research & planning** (ranked opportunities, grounded trends, ideas, campaigns, editable calendar)
+- [x] **M3 — Campaign & content engine** (campaign builder, one engine over a platform registry, quality + compliance, repurposing, versions)
+- [ ] **M4 — Approval & social publishing** (approval engine, roles, credential vault, Zoho Social, scheduling, retries)
+- [ ] **M5 — PR & outreach** (publications, PR angles, media lists, pitches, outreach tracking)
+- [ ] **M6 — Off-page SEO & link acquisition** (link opportunities, outreach, crawler-verified backlinks)
+- [ ] **M7 — Analytics & continuous optimisation** (campaign/post metrics, backlinks, traffic, conversions, learning)
+
+Revised to seven phases on 2026-10-02; engagement (comments, messages, leads) is deferred.
+
+---
+
 ## Open questions blocking specific phases
 
 1. **What are the three sites built on?** docboyz.in is React; the other two are unidentified and not WordPress.

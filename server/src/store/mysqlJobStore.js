@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { gradeFor } from '../services/analysis/scoring.js';
+import { runMigrations } from './migrate.js';
 
 /**
  * MySQL-backed crawl job repository.
@@ -58,6 +59,11 @@ export async function createPool(databaseUrl) {
     await pool.end().catch(() => {});
     throw err;
   }
+
+  // After the baseline, so a migration can alter a table schema.sql created. A failed migration is
+  // logged and leaves MySQL in use: falling back to memory would hide every existing crawl and draft
+  // to protect the one feature whose tables are missing.
+  await runMigrations(pool);
 
   return pool;
 }

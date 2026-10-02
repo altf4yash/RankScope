@@ -1,0 +1,111 @@
+import { buildCampaign } from '../services/marketing/campaigns/index.js';
+import {
+  contentFormats,
+  editContent,
+  getContent,
+  getVersion,
+  listContent,
+  regenerate,
+  removeContent,
+  repurpose,
+  writeCampaign,
+  writeOne,
+  writePlan,
+} from '../services/marketing/content/index.js';
+import { siteStore } from '../store/siteStore.js';
+import { HttpError } from '../utils/errors.js';
+
+/**
+ * `/api/sites/:id/marketing` content and campaigns (phase 3).
+ *
+ * Writing is queued: the POSTs answer at once with rows in `generating`, and the screen polls the
+ * list. Nothing here approves or publishes; that is phase 4.
+ */
+
+async function findSite(id) {
+  const site = await siteStore.get(id);
+  if (!site) throw new HttpError(404, 'Site not found');
+  return site;
+}
+
+const CONTENT_STATUSES = ['generating', 'draft', 'pending_approval', 'failed'];
+
+export const marketingContentController = {
+  /** GET /content/formats — every platform/format the engine writes, with its limits and fields. */
+  formats(_req, res) {
+    res.json({ formats: contentFormats() });
+  },
+
+  /** GET /content?status=&platform=&campaignId=&planId= */
+  async list(req, res) {
+    const site = await findSite(req.params.id);
+    const status = req.query.status ? String(req.query.status) : null;
+    if (status && !CONTENT_STATUSES.includes(status)) throw new HttpError(400, `"status" must be one of ${CONTENT_STATUSES.join(', ')}`);
+    res.json({
+      content: await listContent(site, {
+        status,
+        platform: req.query.platform ? String(req.query.platform) : null,
+        campaignId: req.query.campaignId ? String(req.query.campaignId) : null,
+        planId: req.query.planId ? String(req.query.planId) : null,
+      }),
+    });
+  },
+
+  /** POST /content `{ platform, format?, title, angle?, campaignId?, personaId?, offeringId?, scheduledDate? }` */
+  async create(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(202).json({ content: await writeOne(site, req.body ?? {}, req.actor) });
+  },
+
+  /** POST /content/repurpose `{ contentId | publicationId, targets: [{ platform, format }] }` */
+  async repurpose(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(202).json(await repurpose(site, req.body ?? {}, req.actor));
+  },
+
+  async get(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await getContent(site, req.params.contentId));
+  },
+
+  /** PATCH /content/:contentId `{ title?, body }` — a person's edit, saved as a new version and re-reviewed. */
+  async edit(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ content: await editContent(site, req.params.contentId, req.body ?? {}, req.actor) });
+  },
+
+  /** POST /content/:contentId/regenerate `{ instruction? }` */
+  async regenerate(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(202).json({ content: await regenerate(site, req.params.contentId, req.body ?? {}, req.actor) });
+  },
+
+  async remove(req, res) {
+    const site = await findSite(req.params.id);
+    await removeContent(site, req.params.contentId, req.actor);
+    res.status(204).end();
+  },
+
+  async version(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ version: await getVersion(site, req.params.contentId, req.params.versionId) });
+  },
+
+  /** POST /plans/:planId/write `{ itemId? }` — write an accepted plan's posts (or one of them). */
+  async writePlan(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(202).json(await writePlan(site, req.params.planId, req.actor, { itemId: req.body?.itemId ?? null }));
+  },
+
+  /** POST /campaigns/build `{ objective, goals?, startDate, endDate, channels?, offeringId?, personaId?, name? }` */
+  async buildCampaign(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(201).json(await buildCampaign(site, req.body ?? {}, req.actor));
+  },
+
+  /** POST /campaigns/:campaignId/write — write every piece of a campaign's content plan. */
+  async writeCampaign(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(202).json(await writeCampaign(site, req.params.campaignId, req.actor));
+  },
+};

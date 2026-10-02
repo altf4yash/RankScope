@@ -31,9 +31,13 @@ function backoffFor(attempt, error) {
   return Math.round(Math.random() * Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** attempt));
 }
 
-/** The configured provider's settings, or null when it has no key. */
-export function activeProvider() {
-  const name = config.ai.provider;
+/**
+ * The configured provider's settings, or null when it has no key.
+ *
+ * `name` overrides AI_PROVIDER for one purpose. Trend research uses it to ask a search-grounded engine
+ * whatever the default provider is, because trends from a model without live search are guesses.
+ */
+export function activeProvider(name = config.ai.provider) {
   const provider = PROVIDERS[name];
   if (!provider) {
     logger.warn(`Unknown AI_PROVIDER "${name}" (expected ${PROVIDER_NAMES.join(', ')})`);
@@ -50,6 +54,9 @@ export function activeProvider() {
  * because inviting it to produce statistics it cannot verify is how you get fabricated numbers.
  */
 export const isGrounded = () => Boolean(activeProvider()?.provider.grounded);
+
+/** Whether a specific provider has a key, for a caller that needs that one and no other. */
+export const isProviderConfigured = (name) => activeProvider(name) != null;
 
 /** Whether an AI call can be attempted at all. False means every caller should fall back. */
 export const isAiConfigured = () => activeProvider() != null;
@@ -68,12 +75,13 @@ export function aiDescription() {
  * @param {string} options.prompt    the user turn (our digest, serialized)
  * @param {object} options.schema    JSON Schema the output must match
  * @param {string} [options.label]   what this call is, for log lines
+ * @param {string} [options.provider] a provider name to use instead of AI_PROVIDER, for this call only
  * @returns {Promise<{ data: object, usage: object|null, model: string, provider: string }>}
  * @throws {AiProviderError} when unconfigured, out of retries, timed out, or the JSON is unusable
  */
-export async function generateJson({ system, prompt, schema, label = 'ai' }) {
-  const active = activeProvider();
-  if (!active) throw new AiProviderError(`No API key for AI provider "${config.ai.provider}"`);
+export async function generateJson({ system, prompt, schema, label = 'ai', provider = null }) {
+  const active = activeProvider(provider ?? config.ai.provider);
+  if (!active) throw new AiProviderError(`No API key for AI provider "${provider ?? config.ai.provider}"`);
 
   const { maxRetries, timeoutMs, budgetMs } = config.ai;
   // Someone is watching a spinner. Past this point a deterministic answer now beats a better one later,

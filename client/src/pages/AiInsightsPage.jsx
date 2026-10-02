@@ -3,12 +3,11 @@ import { AlertTriangle, ArrowRight, Bot, Plus } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { PageTitle } from '@/components/shell';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AiInsights, AiInsightsSkeleton } from '@/components/analysis/AiInsights';
+import { CrawlPicker, defaultJobId } from '@/components/analysis/CrawlPicker';
 import { EmptyState } from '@/components/shared';
 import { useAiInsights } from '@/hooks/useAiInsights';
 import { useJobs } from '@/hooks/useJobs';
-import { hostnameOf, timeAgo } from '@/lib/format';
 
 /** AI insights for the latest analyzed crawl, with a picker for older ones. */
 export function AiInsightsPage() {
@@ -16,7 +15,7 @@ export function AiInsightsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const analyzed = (jobs || []).filter((job) => job.analysis?.overall?.score != null);
-  const jobId = searchParams.get('job') || analyzed[0]?.id || null;
+  const jobId = searchParams.get('job') || defaultJobId(analyzed);
   const job = analyzed.find((j) => j.id === jobId);
   const ai = useAiInsights(jobId);
 
@@ -27,18 +26,12 @@ export function AiInsightsPage() {
       actions={
         analyzed.length > 0 && (
           <>
-            <Select value={jobId ?? ''} onValueChange={(id) => setSearchParams({ job: id })}>
-              <SelectTrigger className="w-full bg-card sm:w-80" aria-label="Choose a crawl">
-                <SelectValue placeholder="Choose a crawl" />
-              </SelectTrigger>
-              <SelectContent>
-                {analyzed.map((j) => (
-                  <SelectItem key={j.id} value={j.id}>
-                    {hostnameOf(j.url)} · {j.analysis.overall.score}/100 · {timeAgo(j.createdAt)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <CrawlPicker
+              jobs={analyzed}
+              value={jobId}
+              onChange={(id) => setSearchParams({ job: id })}
+              label={(j) => `${j.analysis.overall.score}/100`}
+            />
             {job && (
               <Button variant="outline" asChild>
                 <Link to={`/crawls/${job.id}?tab=ai`}>

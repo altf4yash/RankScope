@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { config } from '../../config/index.js';
 import { gscStore } from '../../store/gscStore.js';
+import { automationStore } from '../../store/automationStore.js';
 import { siteStore } from '../../store/siteStore.js';
 import { visibilityStore } from '../../store/visibilityStore.js';
 import { HttpError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
 import { generateJson, isAiConfigured } from '../ai/aiClient.js';
 import { brandKeysFor, periodFor, summarizeQueries } from '../gsc/metrics.js';
+import { resolveSchedules } from '../automation/schedule.js';
 import { analyzeAnswer, gainedQueries, lostQueries, shareOfVoice } from './citations.js';
 import { ask, engineName, isEngineConfigured } from './engine.js';
 
@@ -176,7 +178,13 @@ export async function suggestQuestions(site, { count = 20 } = {}) {
 // Report
 
 export async function buildVisibilityReport(site) {
-  const [queries, sweeps] = await Promise.all([visibilityStore.listQueries(site.id), visibilityStore.listSweeps(site.id, 20)]);
+  const [queries, sweeps, automation] = await Promise.all([
+    visibilityStore.listQueries(site.id),
+    visibilityStore.listSweeps(site.id, 20),
+    automationStore.get(site.id),
+  ]);
+  // What will actually happen: the site's Settings choice, unless automation is paused or switched off
+  const schedule = !config.gsc.schedulerEnabled || automation.paused ? 'off' : resolveSchedules(automation.schedules).visibility;
   const finished = sweeps.filter((sweep) => sweep.finishedAt);
   const latest = finished[0] ?? null;
   const previous = finished[1] ?? null;
@@ -226,7 +234,7 @@ export async function buildVisibilityReport(site) {
   return {
     configured: isEngineConfigured(),
     engine: engineName(),
-    schedule: config.visibility.schedule,
+    schedule,
     estimate: { questions: Math.min(queries.length, config.visibility.maxQueries), usd: Number(estimate.toFixed(3)), cap: config.visibility.maxQueries },
     running: runningSweep(site.id),
     sweeps: [...sweeps].reverse(),

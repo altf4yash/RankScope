@@ -33,8 +33,8 @@ export const api = {
   getAiInsights: (jobId) => request(`/ai/insights/${jobId}`).then((data) => data.insights),
   generateAiInsights: (jobId, { refresh = false } = {}) =>
     request(`/ai/insights/${jobId}${refresh ? '?refresh=true' : ''}`, { method: 'POST' }).then((data) => data.insights),
-  contentFormats: () => request('/content/formats'),
-  generateContent: (format, body) => request(`/content/${format}`, { method: 'POST', body: JSON.stringify(body) }),
+  // Rewrite one crawled page from its own SEO/AEO/GEO findings (what remains of Content Studio)
+  optimizePage: (body) => request('/content/optimize', { method: 'POST', body: JSON.stringify(body) }),
   listSites: () => request('/sites').then((data) => data.sites),
   getSite: (id) => request(`/sites/${id}`).then((data) => data.site),
   inspectSite: (domain) => request('/sites/inspect', { method: 'POST', body: JSON.stringify({ domain }) }),
@@ -73,6 +73,9 @@ export const api = {
   publishedList: (id) => request(`/sites/${id}/pipeline/published`),
   withdrawPublication: (id, publicationId) =>
     request(`/sites/${id}/pipeline/published/${publicationId}/withdraw`, { method: 'POST' }),
+  checkPublications: (id) => request(`/sites/${id}/pipeline/published/check`, { method: 'POST' }).then((data) => data.checks),
+  checkPublication: (id, publicationId) =>
+    request(`/sites/${id}/pipeline/published/${publicationId}/check`, { method: 'POST' }).then((data) => data.check),
   reviewDraft: (id, draftId, body) =>
     request(`/sites/${id}/pipeline/drafts/${draftId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.draft),
   deleteDraft: (id, draftId) => request(`/sites/${id}/pipeline/drafts/${draftId}`, { method: 'DELETE' }),
@@ -89,4 +92,85 @@ export const api = {
   pageSpeed: (id) => request(`/sites/${id}/pagespeed`),
   runPageSpeed: (id, body = {}) => request(`/sites/${id}/pagespeed`, { method: 'POST', body: JSON.stringify(body) }),
   searchPage: (id, url, days = 90) => request(`/sites/${id}/gsc/page?url=${encodeURIComponent(url)}&days=${days}`),
+
+  me: () => request('/me'),
+
+  // Marketing agent: brand intelligence
+  marketingBrand: (id) => request(`/sites/${id}/marketing/brand`),
+  updateBrandProfile: (id, body) =>
+    request(`/sites/${id}/marketing/brand/profile`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.profile),
+  suggestBrand: (id) => request(`/sites/${id}/marketing/brand/suggest`, { method: 'POST' }),
+  createOffering: (id, body) =>
+    request(`/sites/${id}/marketing/brand/offerings`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.offering),
+  updateOffering: (id, offeringId, body) =>
+    request(`/sites/${id}/marketing/brand/offerings/${offeringId}`, { method: 'PATCH', body: JSON.stringify(body) }).then(
+      (data) => data.offering,
+    ),
+  removeOffering: (id, offeringId) => request(`/sites/${id}/marketing/brand/offerings/${offeringId}`, { method: 'DELETE' }),
+  createPersona: (id, body) =>
+    request(`/sites/${id}/marketing/brand/personas`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.persona),
+  updatePersona: (id, personaId, body) =>
+    request(`/sites/${id}/marketing/brand/personas/${personaId}`, { method: 'PATCH', body: JSON.stringify(body) }).then(
+      (data) => data.persona,
+    ),
+  removePersona: (id, personaId) => request(`/sites/${id}/marketing/brand/personas/${personaId}`, { method: 'DELETE' }),
+  saveFact: (id, key, body) =>
+    request(`/sites/${id}/marketing/brand/facts/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(body) }).then(
+      (data) => data.fact,
+    ),
+  removeFact: (id, key) => request(`/sites/${id}/marketing/brand/facts/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+  brandContext: (id) => request(`/sites/${id}/marketing/context`),
+  marketingAudit: (id, limit = 100) => request(`/sites/${id}/marketing/audit?limit=${limit}`).then((data) => data.events),
+
+  // Marketing agent: research and planning
+  researchRuns: (id) => request(`/sites/${id}/marketing/research`),
+  runResearch: (id, body = {}) =>
+    request(`/sites/${id}/marketing/research`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.run),
+  researchRun: (id, runId) => request(`/sites/${id}/marketing/research/${runId}`).then((data) => data.run),
+  plans: (id) => request(`/sites/${id}/marketing/plans`),
+  generatePlan: (id, body = {}) => request(`/sites/${id}/marketing/plans`, { method: 'POST', body: JSON.stringify(body) }),
+  plan: (id, planId) => request(`/sites/${id}/marketing/plans/${planId}`),
+  updatePlan: (id, planId, body) =>
+    request(`/sites/${id}/marketing/plans/${planId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.plan),
+  deletePlan: (id, planId) => request(`/sites/${id}/marketing/plans/${planId}`, { method: 'DELETE' }),
+  addPlanItem: (id, planId, body) =>
+    request(`/sites/${id}/marketing/plans/${planId}/items`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.item),
+  updatePlanItem: (id, planId, itemId, body) =>
+    request(`/sites/${id}/marketing/plans/${planId}/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(body) }).then(
+      (data) => data.item,
+    ),
+  removePlanItem: (id, planId, itemId) => request(`/sites/${id}/marketing/plans/${planId}/items/${itemId}`, { method: 'DELETE' }),
+  marketingIdeas: (id, status) => request(`/sites/${id}/marketing/ideas${status ? `?status=${status}` : ''}`).then((data) => data.ideas),
+  createMarketingIdea: (id, body) =>
+    request(`/sites/${id}/marketing/ideas`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.idea),
+  updateMarketingIdea: (id, ideaId, body) =>
+    request(`/sites/${id}/marketing/ideas/${ideaId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.idea),
+  removeMarketingIdea: (id, ideaId) => request(`/sites/${id}/marketing/ideas/${ideaId}`, { method: 'DELETE' }),
+  campaigns: (id) => request(`/sites/${id}/marketing/campaigns`).then((data) => data.campaigns),
+  createCampaign: (id, body) =>
+    request(`/sites/${id}/marketing/campaigns`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.campaign),
+  updateCampaign: (id, campaignId, body) =>
+    request(`/sites/${id}/marketing/campaigns/${campaignId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.campaign),
+  removeCampaign: (id, campaignId) => request(`/sites/${id}/marketing/campaigns/${campaignId}`, { method: 'DELETE' }),
+
+  // Marketing agent: campaigns and the content engine
+  buildCampaign: (id, body) => request(`/sites/${id}/marketing/campaigns/build`, { method: 'POST', body: JSON.stringify(body) }),
+  writeCampaignContent: (id, campaignId) => request(`/sites/${id}/marketing/campaigns/${campaignId}/write`, { method: 'POST' }),
+  writePlanContent: (id, planId, itemId = null) =>
+    request(`/sites/${id}/marketing/plans/${planId}/write`, { method: 'POST', body: JSON.stringify(itemId ? { itemId } : {}) }),
+  marketingFormats: (id) => request(`/sites/${id}/marketing/content/formats`).then((data) => data.formats),
+  marketingContent: (id, filters = {}) => {
+    const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+    return request(`/sites/${id}/marketing/content${query ? `?${query}` : ''}`).then((data) => data.content);
+  },
+  writeContentPiece: (id, body) => request(`/sites/${id}/marketing/content`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content),
+  repurposeContent: (id, body) => request(`/sites/${id}/marketing/content/repurpose`, { method: 'POST', body: JSON.stringify(body) }),
+  contentPiece: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}`),
+  editContentPiece: (id, contentId, body) =>
+    request(`/sites/${id}/marketing/content/${contentId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.content),
+  regenerateContentPiece: (id, contentId, body = {}) =>
+    request(`/sites/${id}/marketing/content/${contentId}/regenerate`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content),
+  removeContentPiece: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}`, { method: 'DELETE' }),
+  contentVersion: (id, contentId, versionId) =>
+    request(`/sites/${id}/marketing/content/${contentId}/versions/${versionId}`).then((data) => data.version),
 };

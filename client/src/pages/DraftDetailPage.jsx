@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { IssueList } from '@/components/analysis/IssueList';
+import { LiveBanner } from '@/components/pipeline/LiveStatus';
 import { PlaceholderForm } from '@/components/pipeline/PlaceholderForm';
 import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th } from '@/components/shell';
 import { KeyValue } from '@/components/shared';
@@ -33,16 +34,23 @@ export function DraftDetailPage() {
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState('content');
   const [preview, setPreview] = useState(null);
+  const [publication, setPublication] = useState(null);
+  const [checking, setChecking] = useState(false);
 
   // The preview carries the placeholder fields and what is blocking publication. Loaded alongside the
   // draft rather than behind the Publish button, so a reviewer sees the outstanding facts immediately.
   const load = useCallback(async () => {
-    const [full, view] = await Promise.all([
+    const [full, view, published] = await Promise.all([
       api.getDraft(siteId, draftId),
       api.previewPublication(siteId, draftId).catch(() => null),
+      api.publishedList(siteId).catch(() => null),
     ]);
     setDraft(full);
     setPreview(view);
+    // The live publication made from this draft, if there is one: it carries the last website check
+    setPublication(
+      (published?.publications ?? []).find((row) => row.draftId === draftId && row.status === 'live') ?? null,
+    );
   }, [siteId, draftId]);
 
   useEffect(() => {
@@ -71,7 +79,9 @@ export function DraftDetailPage() {
     try {
       const result = await api.publishDraft(siteId, draftId);
       await load();
-      toast.success(`Published /blog/${result.publication.slug} — live on the next site build`);
+      toast.success(`Published /blog/${result.publication.slug}. Checking the website shortly.`);
+      // The server looks at the real page 10–90s after a publish; pick its verdict up without a reload
+      for (const delay of [15_000, 100_000]) setTimeout(() => load().catch(() => {}), delay);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -88,6 +98,20 @@ export function DraftDetailPage() {
       toast.error(err.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const checkLive = async () => {
+    if (!publication) return;
+    setChecking(true);
+    try {
+      const check = await api.checkPublication(siteId, publication.id);
+      setPublication({ ...publication, liveCheck: check });
+      toast[check.status === 'live' ? 'success' : 'warning'](check.detail);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -195,6 +219,10 @@ export function DraftDetailPage() {
           </>
         }
       />
+
+      {draft.status === 'published' && publication && (
+        <LiveBanner publication={publication} busy={checking} onCheck={checkLive} />
+      )}
 
       {blocking.length > 0 && (
         <Alert>
