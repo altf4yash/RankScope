@@ -13,6 +13,7 @@ import { HistoryPage } from '@/pages/HistoryPage';
 import { MarketingBrandPage } from '@/pages/MarketingBrandPage';
 import { MarketingContentPage } from '@/pages/MarketingContentPage';
 import { MarketingPlanPage } from '@/pages/MarketingPlanPage';
+import { MarketingPublishingPage } from '@/pages/MarketingPublishingPage';
 import { NewCrawlPage } from '@/pages/NewCrawlPage';
 import { PageDetailPage } from '@/pages/PageDetailPage';
 import { PipelinePage } from '@/pages/PipelinePage';
@@ -57,10 +58,12 @@ export default function App() {
         <Route path="marketing/brand" element={<MarketingBrandPage />} />
         <Route path="marketing/plan" element={<MarketingPlanPage />} />
         <Route path="marketing/content" element={<MarketingContentPage />} />
+        <Route path="marketing/publishing" element={<MarketingPublishingPage />} />
         <Route path="marketing/:siteId" element={<MarketingBrandPage />} />
         <Route path="marketing/:siteId/brand" element={<MarketingBrandPage />} />
         <Route path="marketing/:siteId/plan" element={<MarketingPlanPage />} />
         <Route path="marketing/:siteId/content" element={<MarketingContentPage />} />
+        <Route path="marketing/:siteId/publishing" element={<MarketingPublishingPage />} />
         <Route path="competitors" element={<CompetitorsPage />} />
         <Route path="competitors/:siteId" element={<CompetitorsPage />} />
         <Route path="crawls" element={<HistoryPage />} />

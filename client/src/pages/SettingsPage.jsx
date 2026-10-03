@@ -23,6 +23,8 @@ import { timeAgo } from '@/lib/format';
 
 const FREQUENCIES = [
   { value: 'off', label: 'Off' },
+  // Only offered to a task that declares it (publishing): see `frequencies` on the server's task list
+  { value: 'continuous', label: 'Every 15 min' },
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
@@ -302,7 +304,7 @@ function TaskRow({ task, busy, onChange }) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {FREQUENCIES.map((frequency) => (
+            {FREQUENCIES.filter((frequency) => (task.frequencies ?? ['off', 'daily', 'weekly', 'monthly']).includes(frequency.value)).map((frequency) => (
               <SelectItem key={frequency.value} value={frequency.value}>
                 {frequency.label}
               </SelectItem>

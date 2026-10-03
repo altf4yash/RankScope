@@ -409,12 +409,19 @@ through Zoho Social behind a connector interface. Design, decisions and per-phas
 - [x] **M1 — Foundation & brand intelligence** (migrations, identity, audit trail, brand profile, context digest)
 - [x] **M2 — Research & planning** (ranked opportunities, grounded trends, ideas, campaigns, editable calendar)
 - [x] **M3 — Campaign & content engine** (campaign builder, one engine over a platform registry, quality + compliance, repurposing, versions)
-- [ ] **M4 — Approval & social publishing** (approval engine, roles, credential vault, Zoho Social, scheduling, retries)
-- [ ] **M5 — PR & outreach** (publications, PR angles, media lists, pitches, outreach tracking)
-- [ ] **M6 — Off-page SEO & link acquisition** (link opportunities, outreach, crawler-verified backlinks)
-- [ ] **M7 — Analytics & continuous optimisation** (campaign/post metrics, backlinks, traffic, conversions, learning)
+- [x] **M4 — Approval & social publishing** (hash-bound approvals, credential vault, Zoho Social, post by hand, scheduling, retries; roles recorded, not enforced)
+- [x] **M5 — Live publishing through Zapier** (server-side Zapier connector: Facebook, Instagram, YouTube; pre-publish "final check")
+- [ ] **M6 — Dashboard & targets** (followers, views, likes, watch time vs targets, posts against target, monetisation readiness)
+- [ ] **M7 — Create & viral toolkit** (tool registry + Viral Kit, Virality Engine, Hook Extractor, Humaniser, Comment Drafter, Story/Reel upgrades)
+- [ ] **M8 — Engage & leads** (Reply Handler, Engagement Loop, Lead Qualifier, Lead Magnet, leads pipeline, Persona Builder)
+- [ ] **M9 — Plan & grow** (Growth Planner, Grid Planner, Profile Optimizer, Keyword Mapper, Social Profile SEO)
+- [ ] **M10 — Search, PR & link tracker** (Press Release, Directory Kit, Backlink Planner, link tracker verified by the crawler)
 
-Revised to seven phases on 2026-10-02; engagement (comments, messages, leads) is deferred.
+**Revised 2026-10-03** after a meeting with the senior: the reference is **Postroom** (a Claude artifact the senior's team
+built: 25 AI modules, approval queue, Zapier publishing, leads, link tracker, dashboard); every Postroom feature lands in
+this app except WhatsApp/SMS/RCS messaging, which is **out of scope** for the DM agent. The goal is a demo first; scale
+(n8n self-hosted hub, video/media generation, messaging, multi-tenant login) is decided after the senior sees it.
+The earlier M5–M7 (PR, links, analytics) are folded into M6 and M10.
 
 ---
 

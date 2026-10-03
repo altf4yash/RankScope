@@ -114,6 +114,16 @@ client/src/pages/MarketingPlanPage.jsx    /marketing/:siteId/plan (calendar, ide
   services/marketing/campaigns/  M3 campaign builder (goals → brief → dated content plan)
   store/contentStore.js, controllers/marketingContentController.js   /api/sites/:id/marketing/content*, campaigns/build
 client/src/pages/MarketingContentPage.jsx /marketing/:siteId/content (list + ContentDetail dialog)
+  services/marketing/approval/   M4: rules.js (pure state machine + contentHash), index.js (approve/reject/withdraw)
+  services/marketing/publishing/ M4: index.js (schedule/publish/unschedule/retry/markPublished, runPublishing task),
+                           connections.js (OAuth start/callback, brand choice, channel sync), time.js (tz ↔ UTC), media.js
+  services/vault/          AES-256-GCM seal/open for connector credentials (VAULT_KEY)
+  integrations/            connector.js (interface + ConnectorError), manual/, zoho-social/ (parked), zapier/ (shape.js
+                           pure, index.js via Zapier MCP), mcp/client.js (Streamable HTTP MCP client, no SDK)
+  store/publishingStore.js approvals, connections, channels, publish attempts (migration 009)
+  controllers/marketingPublishingController.js, routes/integrationRoutes.js (/api/integrations/:connector/callback)
+client/src/pages/MarketingPublishingPage.jsx /marketing/:siteId/publishing (queue + channels);
+                           components/marketing/PublishPanel.jsx (WorkflowPanel, MediaList, PublishingHistory)
 client/src/pages/          SearchPage (/search/:siteId), VisibilityPage (/visibility/:siteId),
                            CompetitorsPage (/competitors/:siteId), PipelinePage (/pipeline/:siteId),
                            DraftDetailPage (/pipeline/:siteId/drafts/:draftId)
@@ -283,6 +293,29 @@ client/src/
   dialogs at 390px with real, long content.
 - **Several Claude sessions may share this working tree.** Check `git status` for files you did not touch, and use
   `ListAgents`/`SendMessage` to agree file ownership before editing shared files (sidebar, PROGRESS.md, api.js).
+- **An approval is bound to a hash of the content** (`approval/rules.js` `contentHash`). Anything that changes what the
+  audience sees (an edit, a regeneration, an attached image) must clear the approval (`CLEAR_APPROVAL`), and anything
+  that sends a piece out must re-check `approvalHolds()` on the row as claimed. Claim with `tableStore.updateIf`
+  (compare-and-set), never get-then-update: two ticks or a tick and a person would both post.
+- **Never auto-retry an ambiguous publishing failure** (timeout, 500, connection reset): the post may exist. Only a
+  `ConnectorError` with `retryable: true` is retried. A new connector must classify its errors the same way.
+- **Zoho Social posts by network + brand, not by channel id**; `schedule_time` is epoch ms; HTTP 200 can still be a
+  failure (`data[].success`); the API host is `social.zoho.<dc>`, not the token's `api_domain`; the auth header is
+  `Zoho-oauthtoken`. Never send the client secret to an `accounts-server` that is not in `DATA_CENTRES`.
+- **Zapier from the server goes through Zapier MCP with a connection token**, never the claude.ai connector (that only
+  works in a browser inside claude.ai). Action names and params come from `inspect_zapier_actions`; never guess them.
+  Zapier cannot hold a post for later, so the engine holds it (`hold()` / `dispatchHeld()` in `publishing/index.js`).
+- **The final check runs before approval and adds nothing.** A search-grounded model (Perplexity) researches while
+  it rewrites and slipped insurer names and "according to" sources into a post. `decideReach` rejects new figures
+  and new names (`newNames`, the brand digest allowed); keep both guards on any AI step that edits approved-bound copy.
+  Reach is scored by code (`reachScore`), never by the model grading itself.
+- **Publish the caption, not `text`.** A Reel's `text` is its shooting script and a carousel's includes the slides;
+  `postFrom()` passes `caption` = the spec's `checkText`, which every connector must post.
+- **Credentials never leave `connectionContext()`**: lists read `CONNECTION_PUBLIC_FIELDS`, never `credentials`.
+- **Port 5000 may be the user's own `npm run dev`.** For a live test, run a second server on another port
+  (`PORT=5055 GSC_SYNC=off IDENTITY_DEV_USER=<name> node src/index.js`) rather than killing theirs. It serves `client/dist`.
+- **A task can only use the frequencies it declares** (`frequencies` in `automation/schedule.js`); `continuous` (every
+  tick) exists for publishing only.
 - **For multi-line patches with backticks, use a quoted heredoc** (`cat > file <<'EOF'`) or the Write/Edit tools.
   Inside `node -e "..."`, Bash runs backticks as commands and silently drops the text between them.
 

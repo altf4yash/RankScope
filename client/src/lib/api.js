@@ -173,4 +173,35 @@ export const api = {
   removeContentPiece: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}`, { method: 'DELETE' }),
   contentVersion: (id, contentId, versionId) =>
     request(`/sites/${id}/marketing/content/${contentId}/versions/${versionId}`).then((data) => data.version),
+
+  // Marketing agent M4: approval and publishing
+  approveContent: (id, contentId, body) => contentAction(id, contentId, 'approve', body),
+  rejectContent: (id, contentId, body) => contentAction(id, contentId, 'reject', body),
+  withdrawApproval: (id, contentId, body = {}) => contentAction(id, contentId, 'withdraw', body),
+  optimizeContent: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/optimize`, { method: 'POST' }),
+  attachContentImage: (id, contentId, index, url) =>
+    request(`/sites/${id}/marketing/content/${contentId}/media/${index}`, { method: 'PUT', body: JSON.stringify({ url }) }).then((data) => data.content),
+  contentDestinations: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/destinations`),
+  scheduleContent: (id, contentId, body) => contentAction(id, contentId, 'schedule', body),
+  publishContentNow: (id, contentId, body) => contentAction(id, contentId, 'publish', body),
+  unscheduleContent: (id, contentId) => contentAction(id, contentId, 'unschedule'),
+  retryContent: (id, contentId) => contentAction(id, contentId, 'retry'),
+  markContentPosted: (id, contentId, body) => contentAction(id, contentId, 'posted', body),
+  publishingQueue: (id) => request(`/sites/${id}/marketing/publishing`).then((data) => data.items),
+  connections: (id) => request(`/sites/${id}/marketing/connections`),
+  connectWithToken: (id, connector, token) =>
+    request(`/sites/${id}/marketing/connections/${connector}/token`, { method: 'POST', body: JSON.stringify({ token }) }).then((data) => data.connection),
+  startConnection: (id, connector, body) =>
+    request(`/sites/${id}/marketing/connections/${connector}/start`, { method: 'POST', body: JSON.stringify(body) }),
+  chooseConnectionAccount: (id, connectionId, optionId) =>
+    request(`/sites/${id}/marketing/connections/${connectionId}/account`, { method: 'POST', body: JSON.stringify({ optionId }) }),
+  syncConnection: (id, connectionId) => request(`/sites/${id}/marketing/connections/${connectionId}/sync`, { method: 'POST' }),
+  disconnectConnection: (id, connectionId) => request(`/sites/${id}/marketing/connections/${connectionId}`, { method: 'DELETE' }),
+  updateChannel: (id, channelId, body) =>
+    request(`/sites/${id}/marketing/channels/${channelId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.channel),
 };
+
+/** One of a content piece's state-changing actions (approve, schedule, …), answering with the piece. */
+function contentAction(id, contentId, action, body = {}) {
+  return request(`/sites/${id}/marketing/content/${contentId}/${action}`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content);
+}

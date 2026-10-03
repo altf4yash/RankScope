@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { marketingController as controller } from '../controllers/marketingController.js';
 import { marketingContentController as content } from '../controllers/marketingContentController.js';
+import { marketingPublishingController as publishing } from '../controllers/marketingPublishingController.js';
 import { planningController as planning } from '../controllers/planningController.js';
 
 /**
@@ -70,6 +71,31 @@ export function createMarketingRouter() {
   router.delete('/content/:contentId', content.remove);
   router.post('/content/:contentId/regenerate', content.regenerate);
   router.get('/content/:contentId/versions/:versionId', content.version);
+
+  // M4: approval
+  router.post('/content/:contentId/approve', publishing.approve);
+  router.post('/content/:contentId/reject', publishing.reject);
+  router.post('/content/:contentId/withdraw', publishing.withdraw);
+  router.put('/content/:contentId/media/:index', publishing.attachMedia);
+  router.post('/content/:contentId/optimize', publishing.optimize);
+
+  // M4: publishing
+  router.get('/content/:contentId/destinations', publishing.destinations);
+  router.post('/content/:contentId/schedule', publishing.schedule);
+  router.post('/content/:contentId/publish', publishing.publishNow);
+  router.post('/content/:contentId/unschedule', publishing.unschedule);
+  router.post('/content/:contentId/retry', publishing.retry);
+  router.post('/content/:contentId/posted', publishing.markPublished);
+  router.get('/publishing', publishing.queue);
+
+  // M4: connections and channels
+  router.get('/connections', publishing.connections);
+  router.post('/connections/:connector/start', publishing.startConnect);
+  router.post('/connections/:connector/token', publishing.connectWithToken);
+  router.post('/connections/:connectionId/account', publishing.chooseAccount);
+  router.post('/connections/:connectionId/sync', publishing.syncChannels);
+  router.delete('/connections/:connectionId', publishing.disconnect);
+  router.patch('/channels/:channelId', publishing.updateChannel);
 
   return router;
 }

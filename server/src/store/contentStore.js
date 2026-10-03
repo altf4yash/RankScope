@@ -26,9 +26,20 @@ const content = defineTable({
     brief: { column: 'brief', type: 'json' },
     status: { column: 'status' },
     approvalStatus: { column: 'approval_status' },
+    // Phase 4 (migration 009): the approval, bound to a hash of what was approved, and where it went
+    approvedHash: { column: 'approved_hash' },
+    approvedVersion: { column: 'approved_version', type: 'number' },
+    approvedBy: { column: 'approved_by' },
+    approvedAt: { column: 'approved_at', type: 'datetime' },
+    reviewNote: { column: 'review_note' },
+    channelId: { column: 'channel_id' },
     scheduledDate: { column: 'scheduled_date', type: 'date' },
     scheduledTime: { column: 'scheduled_time' },
     timezone: { column: 'timezone' },
+    publishAt: { column: 'publish_at', type: 'datetime' },
+    publishedAt: { column: 'published_at', type: 'datetime' },
+    publishedUrl: { column: 'published_url' },
+    externalId: { column: 'external_id' },
     profileVersion: { column: 'profile_version', type: 'number' },
     version: { column: 'version', type: 'number' },
     provider: { column: 'provider' },
@@ -61,8 +72,9 @@ const versions = defineTable({
 export const CONTENT_LIST_FIELDS = [
   'id', 'siteId', 'planId', 'planItemId', 'ideaId', 'campaignId', 'parentId', 'sourcePublicationId', 'draftId',
   'platform', 'format', 'topic', 'title', 'media', 'hashtags', 'quality', 'status', 'approvalStatus',
-  'scheduledDate', 'scheduledTime', 'timezone', 'version', 'provider', 'model', 'costUsd', 'error',
-  'createdBy', 'createdAt', 'updatedAt',
+  'approvedBy', 'approvedAt', 'approvedVersion', 'reviewNote', 'channelId',
+  'scheduledDate', 'scheduledTime', 'timezone', 'publishAt', 'publishedAt', 'publishedUrl', 'externalId',
+  'version', 'provider', 'model', 'costUsd', 'error', 'createdBy', 'createdAt', 'updatedAt',
 ];
 
 let active = { content: content.memory(), versions: versions.memory() };

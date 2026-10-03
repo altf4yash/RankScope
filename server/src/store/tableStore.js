@@ -120,6 +120,12 @@ class MemoryTable {
     return { ...next };
   }
 
+  async updateIf(siteId, id, expected, patch) {
+    const row = this.#rows.get(id);
+    if (!row || row.siteId !== siteId || !matches(row, expected)) return null;
+    return this.update(siteId, id, patch);
+  }
+
   async remove(siteId, id) {
     const row = this.#rows.get(id);
     return row && row.siteId === siteId ? this.#rows.delete(id) : false;
@@ -242,6 +248,22 @@ class MySqlTable {
       [...names.map((name) => toDb(next[name], this.#fields[name].type)), id, siteId],
     );
     return roundTrip(next, this.#fields);
+  }
+
+  /**
+   * Compare-and-set: applies `patch` only while the row still matches `expected` (an equality filter),
+   * and returns null when it no longer does. Only the patched columns are written, in one statement,
+   * so two processes claiming the same row cannot both win — which is what a publisher needs.
+   */
+  async updateIf(siteId, id, expected, patch) {
+    const { sql, params } = this.#where({ id, siteId, ...expected }, null);
+    const values = stamp(patch, this.#fields, { creating: false });
+    const names = Object.keys(values).filter((name) => this.#fields[name] && !['id', 'siteId', 'createdAt'].includes(name));
+    const [result] = await this.#pool.query(
+      `UPDATE ${this.#spec.table} SET ${names.map((name) => `${this.#column(name)} = ?`).join(', ')} ${sql}`,
+      [...names.map((name) => toDb(values[name], this.#fields[name].type)), ...params],
+    );
+    return result.affectedRows > 0 ? this.get(siteId, id) : null;
   }
 
   async remove(siteId, id) {

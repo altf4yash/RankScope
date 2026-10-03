@@ -7,17 +7,22 @@ import { publicationStore } from '../../../store/publicationStore.js';
 import { siteStore } from '../../../store/siteStore.js';
 import { HttpError } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
-import { isAiConfigured, isGrounded } from '../../ai/aiClient.js';
+import { generateJson, isAiConfigured, isGrounded, isProviderConfigured } from '../../ai/aiClient.js';
 import { describeProviderError } from '../../ai/providers.js';
 import { recordEvent } from '../../audit/index.js';
 import { generateContent, toMarkdown } from '../../content/index.js';
+import { approvalHistory, CLEAR_APPROVAL } from '../approval/index.js';
+import { approvalHolds, check, contentHash } from '../approval/rules.js';
+import { publishingStore } from '../../../store/publishingStore.js';
+import { inspectMedia } from '../publishing/media.js';
 import { applyFills } from '../../pipeline/placeholders.js';
 import { scoreDraft, storedScores } from '../../pipeline/scoreDraft.js';
 import { brandDigest, buildBrandContext } from '../brand/context.js';
 import { emptyProfile, marketOf, PLATFORMS, timezoneOf } from '../brand/profile.js';
 import { DEFAULT_TIME, PLATFORM_FORMATS } from '../planning/schedule.js';
 import { revisionNotesFor, reviewContent } from '../quality/index.js';
-import { ensureDisclaimers, titleOf, writePiece } from './engine.js';
+import { decideReach, newFigures, newNames, reachPrompt, reachSchema, reachScore, reachSystem } from '../quality/reach.js';
+import { ensureDisclaimers, finishPiece, titleOf, writePiece } from './engine.js';
 import { listSpecs, specFor } from './platforms.js';
 
 /**
@@ -39,6 +44,12 @@ const MAX_AD_HOC_TITLE = 300;
 
 const actorName = (actor) => actor?.username ?? actor?.name ?? null;
 const now = () => new Date().toISOString();
+
+/** Applies the approval engine's rule for an action, or refuses with its reason. */
+function enforce(action, row) {
+  const verdict = check(action, row);
+  if (!verdict.ok) throw new HttpError(verdict.code, verdict.reason);
+}
 
 // ---------------------------------------------------------------------------------------------------
 // Brand context, cached per site for a few minutes: a batch of twenty pieces should not rebuild the
@@ -273,6 +284,8 @@ async function runJob({ siteId, contentId, actor, previousStatus = null }) {
 
     await contentStore.items.update(siteId, contentId, {
       ...fields,
+      // A rewrite is new content: whatever was approved before was not this
+      ...CLEAR_APPROVAL,
       costUsd: Number(((row.costUsd ?? 0) + (result.costUsd ?? 0)).toFixed(5)) || null,
       profileVersion: brand.profile.version ?? null,
       version,
@@ -622,6 +635,7 @@ export async function regenerate(site, id, body = {}, actor) {
   requireAi();
   const row = await findContent(site, id);
   if (row.status === 'generating') throw new HttpError(409, 'This piece is already being written.');
+  enforce('regenerate', row);
   const instruction = str(body.instruction, 'instruction', 500);
   const brief = { ...row.brief, instruction };
   const updated = await contentStore.items.update(site.id, id, { status: 'generating', brief, error: null });
@@ -649,11 +663,15 @@ export function coerceBody(schema, value) {
 export async function editContent(site, id, body = {}, actor) {
   const row = await findContent(site, id);
   if (row.status === 'generating') throw new HttpError(409, 'Wait for this piece to finish writing before editing it.');
+  enforce('edit', row);
   const spec = specFor(row.platform, row.format);
   if (spec.route === 'draft') throw new HttpError(409, 'Articles are edited in the content pipeline, where they are scored and published.');
   if (!body.body || typeof body.body !== 'object') throw new HttpError(400, '"body" is required');
 
   const next = coerceBody(spec.schema, { ...row.body, ...body.body });
+  // The schema has no place for an attached image (the model must never invent one), so attachments
+  // are carried over from the stored media by position
+  next.media = keepAttachments(next.media, row.media);
   const profile = (await marketingStore.getProfile(site.id)) ?? emptyProfile(site.id);
   const quality = reviewContent({ spec, body: next, profile, grounded: isGrounded() });
   const version = (row.version ?? 0) + 1;
@@ -668,9 +686,12 @@ export async function editContent(site, id, body = {}, actor) {
     quality,
     status: quality.passed ? 'pending_approval' : 'draft',
     approvalStatus: quality.passed ? 'pending' : 'not_requested',
+    // An edit after approval sends it back for approval: the approval was of the old words
+    ...CLEAR_APPROVAL,
     version,
   });
   await contentStore.versions.insert({ siteId: site.id, contentId: id, version, body: next, text: updated.text, quality, reason: 'edited', createdBy: actorName(actor) });
+  const voided = row.status === 'approved' || row.status === 'publish_failed';
   recordEvent({
     actor,
     siteId: site.id,
@@ -678,13 +699,152 @@ export async function editContent(site, id, body = {}, actor) {
     entityType: 'marketing_content',
     entityId: id,
     platform: row.platform,
-    summary: `Edited "${title}" (version ${version}) — ${quality.passed ? 'passes' : 'does not pass'} the AI review`,
+    summary: `Edited "${title}" (version ${version}) — ${quality.passed ? 'passes' : 'does not pass'} the AI review${voided ? '; its approval no longer applies' : ''}`,
+  });
+  return updated;
+}
+
+/**
+ * The final check before approval: one AI call proposes keywords and a tightened version; code scores
+ * reach before and after (`quality/reach.js`), re-runs the compliance review, and keeps the rewrite
+ * only if it reaches further, still passes, and invents no figures. Either way the outcome is recorded
+ * on the piece, so the reviewer sees what was tried. A kept rewrite is a new version and voids any approval.
+ *
+ * @returns {Promise<{ content: object, reach: object }>}
+ */
+export async function optimizeForReach(site, id, actor) {
+  requireAi();
+  const row = await findContent(site, id);
+  enforce('edit', row);
+  const spec = specFor(row.platform, row.format);
+  if (spec.route !== 'social') throw new HttpError(409, 'Articles are optimised in the content pipeline, where they are scored against the real page rules.');
+
+  const brand = await brandFor(site);
+  // A search-grounded model (Perplexity) researches as it writes, and the first live run came back with
+  // insurer names and "according to" sources the post never had. The final check adds nothing, so a
+  // model that does not search is used when one is configured; the name and figure guards apply either way.
+  const groundedDefault = isGrounded();
+  const provider = groundedDefault ? (['anthropic', 'openai', 'gemini'].find((name) => isProviderConfigured(name)) ?? null) : null;
+  const grounded = provider ? false : groundedDefault;
+  let generated;
+  try {
+    generated = await generateJson({
+      label: `marketing:reach:${spec.platform}/${spec.format}`,
+      system: reachSystem(spec),
+      schema: reachSchema(spec),
+      prompt: reachPrompt({ spec, body: row.body ?? {}, digest: brand.digest }),
+      provider,
+    });
+  } catch (err) {
+    throw new HttpError(502, `The final check could not run: ${describeProviderError(err).message}`);
+  }
+  const cost = generated.usage?.cost?.total_cost ?? null;
+  const keywords = (generated.data?.keywords ?? []).map((word) => String(word).trim()).filter(Boolean).slice(0, 8);
+  const fixes = (generated.data?.fixes ?? []).map((line) => String(line).trim()).filter(Boolean).slice(0, 6);
+  const main = keywords[0] ?? null;
+
+  // Code finishes the rewrite exactly as it finishes a first draft; the media (and any attached files)
+  // are the piece's own, never the model's
+  const rewritten = finishPiece(coerceBody(spec.schema, generated.data?.body ?? {}), spec, brand.finishing);
+  rewritten.media = row.media ?? [];
+
+  const before = reachScore({ spec, body: row.body ?? {}, keyword: main });
+  const after = reachScore({ spec, body: rewritten, keyword: main });
+  const qualityAfter = reviewContent({ spec, body: rewritten, profile: brand.profile, grounded });
+  const invented = newFigures(spec.textOf(row.body ?? {}), spec.textOf(rewritten));
+  // Names the brand itself uses (its own name, offerings, verified facts) are in the digest and allowed
+  const names = newNames(spec.textOf(row.body ?? {}), spec.textOf(rewritten), brand.digest);
+  const decision = decideReach({ before, after, qualityBefore: row.quality, qualityAfter, invented, names });
+
+  const reach = { keywords, fixes, before: before.score, after: after.score, kept: decision.keep, reason: decision.reason, at: now(), costUsd: cost };
+  const costUsd = Number(((row.costUsd ?? 0) + (cost ?? 0)).toFixed(5)) || null;
+  let updated;
+
+  if (decision.keep) {
+    const version = (row.version ?? 0) + 1;
+    updated = await contentStore.items.update(site.id, id, {
+      body: rewritten,
+      text: spec.textOf(rewritten),
+      title: titleOf(rewritten, row.brief ?? { title: row.title }),
+      hashtags: rewritten.hashtags ?? [],
+      quality: { ...qualityAfter, reach },
+      status: qualityAfter.passed ? 'pending_approval' : 'draft',
+      approvalStatus: qualityAfter.passed ? 'pending' : 'not_requested',
+      ...CLEAR_APPROVAL,
+      version,
+      costUsd,
+    });
+    await contentStore.versions.insert({ siteId: site.id, contentId: id, version, body: rewritten, text: updated.text, quality: updated.quality, reason: 'optimised', createdBy: actorName(actor) });
+  } else {
+    // Nothing changed in the copy, so an approval stands; only the record of the attempt is added
+    updated = await contentStore.items.update(site.id, id, { quality: { ...(row.quality ?? {}), reach }, costUsd });
+  }
+
+  recordEvent({
+    actor,
+    agent: 'content-agent',
+    siteId: site.id,
+    action: 'marketing.content.optimize',
+    entityType: 'marketing_content',
+    entityId: id,
+    platform: row.platform,
+    summary: `Final check on "${row.title}": ${decision.reason}`,
+    details: { before: before.score, after: after.score, kept: decision.keep, keywords, costUsd: cost },
+  });
+  return { content: updated, reach };
+}
+
+const ATTACHMENT_KEYS = ['url', 'kind', 'width', 'height', 'size', 'format', 'name'];
+
+/** Media items with the attached image of the item at the same position kept. Pure. */
+export function keepAttachments(next = [], previous = []) {
+  return (next ?? []).map((item, index) => {
+    const old = previous?.[index];
+    if (!old?.url) return item;
+    return { ...item, ...Object.fromEntries(ATTACHMENT_KEYS.map((key) => [key, old[key]])) };
+  });
+}
+
+/**
+ * Attaches a real image to one of the media items the piece describes (or detaches it, `url: null`).
+ * The image is fetched and measured first. It changes what would be published, so a piece that was
+ * approved goes back for approval — the approver approves the post with its picture.
+ */
+export async function attachMedia(site, id, index, body = {}, actor) {
+  const row = await findContent(site, id);
+  enforce('edit', row);
+  const spec = specFor(row.platform, row.format);
+  if (spec.route === 'draft') throw new HttpError(409, 'Articles get their images in the content pipeline.');
+  const position = Number(index);
+  if (!Number.isInteger(position) || position < 0 || position >= (row.media ?? []).length) throw new HttpError(404, 'No such media item on this piece.');
+
+  // An image is measured; a video is identified from its first bytes (Reels and YouTube need one)
+  const image = body.url ? await inspectMedia(body.url) : null;
+  const strip = (item) => Object.fromEntries(Object.entries(item).filter(([key]) => !ATTACHMENT_KEYS.includes(key)));
+  const media = row.media.map((item, i) => (i === position ? (image ? { ...strip(item), ...image } : strip(item)) : item));
+  const wasApproved = row.status === 'approved' || row.status === 'publish_failed';
+
+  const updated = await contentStore.items.update(site.id, id, {
+    media,
+    body: { ...row.body, media },
+    ...(wasApproved ? { status: 'pending_approval', approvalStatus: 'pending', ...CLEAR_APPROVAL } : {}),
+  });
+  recordEvent({
+    actor,
+    siteId: site.id,
+    action: image ? 'marketing.content.attach' : 'marketing.content.detach',
+    entityType: 'marketing_content',
+    entityId: id,
+    platform: row.platform,
+    summary: `${image ? `Attached ${image.kind === 'video' ? `a ${image.format} video` : `a ${image.width}×${image.height} ${image.format}`} to` : 'Removed an attachment from'} "${row.title}"${wasApproved ? '; it needs approving again' : ''}`,
+    details: image ? { index: position, url: image.url, kind: image.kind, width: image.width ?? null, height: image.height ?? null } : { index: position },
   });
   return updated;
 }
 
 export async function removeContent(site, id, actor) {
   const row = await findContent(site, id);
+  enforce('delete', row);
   if (row.planItemId) await planningStore.items.update(site.id, row.planItemId, { contentId: null }).catch(() => null);
   await contentStore.versions.removeWhere({ siteId: site.id, contentId: id });
   await contentStore.items.remove(site.id, id);
@@ -718,12 +878,25 @@ export async function listContent(site, { status = null, platform = null, campai
 export async function getContent(site, id) {
   const row = await settle(site, await findContent(site, id));
   const spec = specFor(row.platform, row.format);
-  const [versions, draft] = await Promise.all([
+  const [versions, draft, approvals, attempts, channel] = await Promise.all([
     contentStore.versions.find({ siteId: site.id, contentId: id }, { fields: ['id', 'version', 'reason', 'createdBy', 'createdAt'] }),
     row.draftId ? draftStore.get(site.id, row.draftId) : null,
+    approvalHistory(site, id),
+    publishingStore.attempts.find({ siteId: site.id, contentId: id }),
+    row.channelId ? publishingStore.channels.get(site.id, row.channelId) : null,
   ]);
   return {
     content: row,
+    // The hash the approver's screen sends back, so an approval lands only on what they saw
+    hash: contentHash(row),
+    // Reach signals, measured by code on every view (free); the keyword is the last final check's
+    reach: spec?.route === 'social' && row.body ? reachScore({ spec, body: row.body, keyword: row.quality?.reach?.keywords?.[0] ?? null }) : null,
+    approvalHolds: approvalHolds(row),
+    approvals,
+    attempts: attempts
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .map(({ response, ...attempt }) => attempt),
+    channel: channel && { id: channel.id, name: channel.name, network: channel.network, platform: channel.platform, connector: channel.connector },
     spec: spec && { platform: spec.platform, format: spec.format, label: spec.label, route: spec.route, aspect: spec.aspect, limits: spec.limits, fields: spec.fields },
     versions: versions.sort((a, b) => b.version - a.version),
     // For an article, where it actually is: the content pipeline's own review status

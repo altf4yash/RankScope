@@ -18,6 +18,7 @@ are data a business enters, never code.
 | Brand scope | One brand per site. | Each site is a different business, and the product will serve other businesses. |
 | Schema changes | Numbered migrations (`server/src/store/migrations/NNN_name.sql`, runner in `store/migrate.js`). `schema.sql` stays as the baseline. | Production data must change by migration, and later phases need real columns. |
 | Blog / website content | Marketing items for blog or website link to the existing `drafts` pipeline and publish through it. | The draft scorer, fact gate and content API already exist; a second pipeline would drift. |
+| Approvers (2026-10-03) | Anyone signed in through the proxy may approve; an anonymous request may not. No in-app roles are enforced yet (`users.role` is recorded). | One small team today. Every decision is stored with the person, the version and the content hash, so roles can be enforced later without losing history. |
 | Social publishing | Zoho Social behind a connector interface (`server/src/integrations/zoho-social/`), added in M4. Direct platform APIs can be added beside it. | Avoid rebuilding social publishing. The plan may change, so nothing outside the connector knows about Zoho. |
 
 ## Architecture
@@ -58,13 +59,75 @@ Rules that hold in every phase:
 | M1 — Foundation & brand intelligence | Migrations, identity, audit trail, brand profile / offerings / personas / verified facts, brand context + digest, "Draft from website", Brand screen | ✅ Done |
 | M2 — Research & planning | Research agent (GSC, visibility, gaps, Perplexity trends, seasonal calendar), ideas, campaigns, weekly plan + calendar the user can edit | ✅ Done |
 | M3 — Campaign & content engine | Campaign builder (goals, brief, dated content plan), one content engine over a platform spec registry (social posts, carousels, Reels/Shorts/video scripts, stories, LinkedIn articles, YouTube, Google Business, landing pages; blogs through the drafts pipeline), hashtags, repurposing, the quality & compliance review, versions | ✅ Done |
-| M4 — Approval & social publishing | Approval engine and inbox (review/edit/regenerate already exist), in-app roles, credential vault, Zoho Social OAuth (data-centre aware), channel sync, scheduling, publishing engine with retries and history | Next |
-| M5 — PR & outreach | Relevant publications (seeded from the publications answer engines cite), PR angles, media lists (public contact pages; no scraped emails), personalised pitches through approval, outreach tracking | |
-| M6 — Off-page SEO & link acquisition | Relevant sites, guest-post and resource-page opportunities, outreach content, acquired backlinks verified by the crawler (follow/nofollow, still live). A backlink index (e.g. DataForSEO) is a budget decision | |
-| M7 — Analytics & continuous optimisation | Campaign and per-post metrics, backlinks, referral traffic, conversions; recommendations fed into the next plan | |
+| M4 — Approval & social publishing | Hash-bound approval engine, credential vault, connector interface, Zoho Social (OAuth, data-centre aware, channel sync, schedule/publish/cancel/status), post by hand, image attachments, publishing engine with retries and history, Marketing → Publishing | ✅ Done (Zoho not yet run live) |
+| M5 — Live publishing through Zapier | Server-side Zapier connector via Zapier MCP (Facebook Page post/video, Instagram photo/carousel/Reel, YouTube upload); the app holds scheduled posts for Zapier; video attachments; the final check before approval (keywords, hashtags, hook; reach scored by code; no new figures or names) | ✅ Done (live post waits on Zapier accounts) |
+| M6 — Dashboard & targets | Followers, views, likes, watch minutes per platform against targets; posts against target; monetisation readiness; this week's output. Manual entry first, pulled automatically where a connector can | Next |
+| M7 — Create & viral toolkit | A tool registry (one spec per tool, like `platforms.js`) and Postroom's creation tools: Viral Kit, Virality Engine, Hook Extractor, Humaniser, Comment Drafter, Story Builder stickers/Highlights, Reel Scripter cover lines. Any output can be sent to the content queue | |
+| M8 — Engage & leads | Reply Handler, Engagement Loop, Lead Qualifier, Lead Magnet, a leads pipeline (new → contacted → qualified → won/lost, follow-ups due), Persona Builder from real leads | |
+| M9 — Plan & grow | Growth Planner (90-day realistic targets), Grid Planner, Profile Optimizer, Keyword Mapper (from Search Console), Social Profile SEO | |
+| M10 — Search, PR & link tracker | Press Release, Directory Kit, Backlink Planner, and a link tracker whose "live" status the crawler verifies | |
 
-The plan was revised on 2026-10-02 to seven phases. Engagement (comments, messages, reviews, leads) from the
-first plan is not in it; it is deferred, not built.
+**Revised 2026-10-03:** the senior's reference app is **Postroom** (a Claude artifact: 25 AI modules, an approval queue,
+publishing through the user's Zapier connector, leads, a link tracker and a dashboard). Its features are to be built
+here, except **WhatsApp / SMS / RCS messaging, which is out of scope**. Demo first; n8n, media/video generation,
+messaging and multi-tenant login are decided after the demo. Zoho Social stays in the code, switched off.
+
+## Phase M4: what exists
+
+**Lifecycle** (`services/marketing/approval/rules.js`, pure): `pending_approval → approved | rejected`;
+`approved → scheduled → publishing → published | publish_failed`; `scheduled → approved` (unscheduled);
+`publish_failed → scheduled` (retry); `scheduled | publish_failed → published` (posted by hand). `failed` still means
+the *writing* failed. A scheduled, publishing or published piece cannot be edited, regenerated or deleted.
+
+**Approval bound to content.** `contentHash()` is SHA-256 over canonical JSON of platform, format, title, body, rendered
+text, media (with attached images) and hashtags; status, dates and cost are not content. Approve sends the hash the
+screen showed (`expectedHash`) and is refused if the piece changed. Editing, regenerating or attaching an image
+clears the approval. Scheduling and marking posted re-check `approvalHolds()`. Every decision goes to
+`marketing_approvals` (version + hash + note + person); a rejection needs a reason. Articles keep using the drafts
+pipeline's review queue.
+
+**Vault** (`services/vault/`): AES-256-GCM, key `VAULT_KEY`, format `v1.iv.tag.ciphertext`, the connection id as
+additional authenticated data (a ciphertext moved to another row fails to open). Opened only in
+`connectionContext()`, which only connectors receive; refreshed tokens are re-sealed through `saveCredentials`.
+
+**Connectors** (`integrations/`): the interface and `ConnectorError` in `connector.js` — `retryable` only when the
+service certainly did not act (429/502/503/504, connection refused); a timeout or 500 is `ambiguous` and never
+retried automatically. `manual/` posts by hand. `zoho-social/`: `shape.js` (pure: data centres, network ↔ platform,
+`supports`, request body, reading answers and errors) and `index.js` (OAuth with `access_type=offline&prompt=consent`;
+the callback's `accounts-server` is only believed if it is a known Zoho host, because the client secret is sent there;
+portal + brand chosen per site; access token cached until 5 minutes before expiry; images uploaded from their URL).
+Zoho addresses posts by **network + brand**, not by channel, so a brand with two channels on one network is refused.
+It cannot upload video or thread on X: Reels, Stories, videos, YouTube and threads go by hand.
+
+**Images.** The engine only describes media. `PUT /content/:id/media/:index { url }` fetches the image through the SSRF
+guard (≤ 15 MB), reads PNG/JPEG/GIF/WebP dimensions from its header (Zoho requires width and height and does not
+report them), and stores url/size/format/name on the media item. Edits keep attachments by position.
+
+**Publishing engine** (`services/marketing/publishing/`): `schedulePiece` (brand timezone → `publish_at` UTC instant,
+≥ 2 min ahead), `publishNow`, `unschedule` (cancels at the service), `retry`, `markPublished`. Claims are compare-and-set
+(`tableStore.updateIf` on status + version + approved hash), so two requests or ticks cannot both send a post. Every
+call is a `marketing_publish_attempts` row keyed by `sha256(content | approved hash | channel)`; a retry adopts an
+earlier success under the same key instead of posting twice. `runPublishing` (automation task `publishing`, frequency
+`continuous` = every 15-minute tick, on by default because it only acts on scheduled pieces) confirms posts after
+their time, fails over interrupted claims after 10 minutes, and retries retryable failures up to three times. Pausing
+automation does not stop a post already handed to Zoho; unscheduling does.
+
+**API** (under `/api/sites/:id/marketing`): `POST /content/:id/{approve,reject,withdraw,schedule,publish,unschedule,retry,posted}`,
+`PUT /content/:id/media/:index`, `GET /content/:id/destinations`, `GET /publishing`, `GET /connections`,
+`POST /connections/:connector/start`, `POST /connections/:id/{account,sync}`, `DELETE /connections/:id`,
+`PATCH /channels/:id`; and `GET /api/integrations/:connector/callback` (redirects to Publishing → Channels).
+Config: `VAULT_KEY`, `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REDIRECT_URI`, `PUBLIC_BASE_URL`.
+
+**Client:** the content dialog shows what can be done in the piece's state (approve / reject with a reason / withdraw /
+schedule to a channel or by hand / publish now / unschedule / retry / mark posted) and an Approval tab (decisions with
+their hash, and every attempt). Media items take an image URL. Marketing → Publishing has the queue (upcoming, needs
+attention, published) and Channels (connect Zoho Social with a data centre, pick the brand, sync, toggle channels,
+disconnect). Settings offers each task only its own frequencies.
+
+**Verified 2026-10-03:** 30 unit tests (rules, vault, time zones, image headers, Zoho shapes from their documented
+samples, and the whole flow on memory stores with a fake connector, including a race and an ambiguous failure);
+migration on the real MySQL; two racing claims on MySQL → one winner; the by-hand flow live through the API and UI.
+**Not verified:** any call to the real Zoho Social API — no credentials exist yet.
 
 ## Phase M3: what exists
 

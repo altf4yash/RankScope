@@ -1,5 +1,5 @@
 import { HttpError } from '../utils/errors.js';
-import { FREQUENCIES, taskById } from '../services/automation/schedule.js';
+import { frequenciesFor, taskById } from '../services/automation/schedule.js';
 
 /**
  * Per-site automation settings, and what the site has actually spent this month.
@@ -45,8 +45,8 @@ export function parseAutomationInput(body = {}) {
     const schedules = {};
     for (const [id, frequency] of Object.entries(body.schedules)) {
       if (!taskById(id)) throw new HttpError(400, `Unknown task "${id}"`);
-      if (!FREQUENCIES.includes(frequency)) {
-        throw new HttpError(400, `"${id}" must be one of ${FREQUENCIES.join(', ')}`);
+      if (!frequenciesFor(taskById(id)).includes(frequency)) {
+        throw new HttpError(400, `"${id}" must be one of ${frequenciesFor(taskById(id)).join(', ')}`);
       }
       schedules[id] = frequency;
     }

@@ -19,15 +19,21 @@ import { cn } from '@/lib/utils';
  * Marketing agent, phase 3: everything the content engine has written.
  *
  * Pieces arrive here from accepted plans, from campaigns, from "Write a piece", and from repurposing.
- * Each has passed (or not) the AI review; nothing is approved or published from this screen.
+ * Each has passed (or not) the AI review. Opening one is where it is approved, scheduled and published
+ * (phase 4); the Publishing screen shows what is scheduled across all of them.
  */
 
 const STATUS_FILTERS = [
   { id: '', label: 'All' },
   { id: 'pending_approval', label: 'Pending approval' },
   { id: 'draft', label: 'Needs changes' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'scheduled', label: 'Scheduled' },
+  { id: 'published', label: 'Published' },
+  { id: 'rejected', label: 'Rejected' },
+  { id: 'publish_failed', label: 'Publishing failed' },
   { id: 'generating', label: 'Writing' },
-  { id: 'failed', label: 'Failed' },
+  { id: 'failed', label: 'Writing failed' },
 ];
 
 function NewPiece({ siteId, formats, campaigns, open, onClose, onQueued }) {
@@ -179,6 +185,8 @@ function SiteContent({ siteId, sites }) {
       total: all.length,
       pending: all.filter((row) => row.status === 'pending_approval').length,
       changes: all.filter((row) => row.status === 'draft').length,
+      ready: all.filter((row) => ['approved', 'scheduled', 'publishing'].includes(row.status)).length,
+      published: all.filter((row) => row.status === 'published').length,
       cost: all.reduce((sum, row) => sum + (row.costUsd ?? 0), 0),
     };
   }, [rows]);
@@ -189,7 +197,7 @@ function SiteContent({ siteId, sites }) {
     <div className="space-y-4">
       <PageTitle
         title="Content"
-        description={`${site?.name ?? ''} · written by the content agent, checked by the AI review, waiting for a person`}
+        description={`${site?.name ?? ''} · written by the content agent, checked by the AI review, approved by a person`}
         actions={
           <>
             <SiteSelect siteId={siteId} sites={sites} section="content" />
@@ -200,10 +208,11 @@ function SiteContent({ siteId, sites }) {
         }
       />
 
-      <MetricRow>
+      <MetricRow className="lg:grid-cols-5">
         <Metric label="Pieces" value={counts.total} hint={status || campaignId ? 'in this filter' : 'all content'} />
-        <Metric label="Pending approval" value={counts.pending} hint="passed the AI review" tone={counts.pending ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
+        <Metric label="Pending approval" value={counts.pending} hint="passed the AI review" tone={counts.pending ? 'text-primary' : undefined} />
         <Metric label="Needs changes" value={counts.changes} hint="did not pass the AI review" tone={counts.changes ? 'text-amber-600 dark:text-amber-400' : undefined} />
+        <Metric label="Approved / scheduled" value={counts.ready} hint={`${counts.published} published`} tone={counts.ready ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
         <Metric label="Spent" value={`$${counts.cost.toFixed(2)}`} hint="writing, rewrites included" />
       </MetricRow>
 
