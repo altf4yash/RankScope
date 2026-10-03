@@ -10,6 +10,7 @@ import { createAiRouter } from './routes/aiRoutes.js';
 import { createAnalysisRouter } from './routes/analysisRoutes.js';
 import { createContentRouter } from './routes/contentRoutes.js';
 import { createCrawlRouter } from './routes/crawlRoutes.js';
+import { createIntegrationRouter } from './routes/integrationRoutes.js';
 import { createPublicRouter } from './routes/publicRoutes.js';
 import { createSiteRouter } from './routes/siteRoutes.js';
 
@@ -36,6 +37,7 @@ export function createApp(io) {
   app.use('/api/ai', createAiRouter());
   app.use('/api/content', createContentRouter());
   app.use('/api/sites', createSiteRouter());
+  app.use('/api/integrations', createIntegrationRouter());
   // Published content only, read-only and unauthenticated: the website's build reads this
   app.use('/api/public', createPublicRouter());
   app.get('/api/gsc/status', gscController.status);

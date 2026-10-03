@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Megaphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -30,12 +30,13 @@ const recall = () => {
 };
 
 /**
- * @param {string} section 'brand' | 'plan' — the URL segment after the site id
+ * @param {string} section 'brand' | 'plan' | 'content' | 'publishing' — the URL segment after the site id
  * @returns {{ siteId, site, sites, empty: boolean }}
  */
 export function useMarketingSite(section) {
   const { siteId } = useParams();
   const navigate = useNavigate();
+  const { search } = useLocation();
   const { sites } = useSites();
 
   useEffect(() => {
@@ -45,8 +46,9 @@ export function useMarketingSite(section) {
     }
     if (!sites?.length) return;
     const pick = sites.find((site) => site.id === recall()) ?? sites[0];
-    navigate(`/marketing/${pick.id}/${section}`, { replace: true });
-  }, [siteId, sites, navigate, section]);
+    // The query survives the redirect: an OAuth callback lands here with `?error=` for the screen to show
+    navigate(`/marketing/${pick.id}/${section}${search}`, { replace: true });
+  }, [siteId, sites, navigate, section, search]);
 
   return {
     siteId,

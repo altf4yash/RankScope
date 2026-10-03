@@ -10,6 +10,7 @@ import {
   Megaphone,
   Radar,
   ScanSearch,
+  Send,
   Settings2,
   Swords,
   Workflow,
@@ -52,13 +53,14 @@ const NAV = [
     ],
   },
   {
-    // The AI marketing agent. Content, approvals and publishing join these in later phases.
-    // `match` because both live under /marketing/:siteId/…, which NavLink's prefix rule cannot tell apart
+    // The AI marketing agent: brand, plan, content (approved in its dialog) and publishing.
+    // `match` because all live under /marketing/:siteId/…, which NavLink's prefix rule cannot tell apart
     label: 'Marketing',
     items: [
-      { to: '/marketing/brand', label: 'Brand', icon: Megaphone, match: /^\/marketing(\/brand|\/(?!(plan|content)\/?$)[^/]+(\/brand)?)?\/?$/ },
+      { to: '/marketing/brand', label: 'Brand', icon: Megaphone, match: /^\/marketing(\/brand|\/(?!(plan|content|publishing)\/?$)[^/]+(\/brand)?)?\/?$/ },
       { to: '/marketing/plan', label: 'Plan', icon: CalendarDays, match: /^\/marketing(\/[^/]+)?\/plan\/?$/ },
       { to: '/marketing/content', label: 'Content', icon: FileText, match: /^\/marketing(\/[^/]+)?\/content\/?$/ },
+      { to: '/marketing/publishing', label: 'Publishing', icon: Send, match: /^\/marketing(\/[^/]+)?\/publishing\/?$/ },
     ],
   },
 ];

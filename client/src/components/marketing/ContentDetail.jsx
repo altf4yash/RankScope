@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { humanize } from './fields';
 import { formatName } from './FormatPicker';
 import { PlatformBadge } from './PlanCalendar';
+import { LOCKED_STATUSES, MediaList, PublishingHistory, ReachSection, WorkflowPanel } from './PublishPanel';
 
 /**
  * One content item: preview, edit, the AI review, and its history.
@@ -27,8 +28,14 @@ import { PlatformBadge } from './PlanCalendar';
 export const CONTENT_STATUS = {
   generating: { label: 'Writing…', tone: 'info' },
   draft: { label: 'Needs changes', tone: 'warning' },
-  pending_approval: { label: 'Pending approval', tone: 'success' },
-  failed: { label: 'Failed', tone: 'danger' },
+  pending_approval: { label: 'Pending approval', tone: 'info' },
+  failed: { label: 'Writing failed', tone: 'danger' },
+  approved: { label: 'Approved', tone: 'success' },
+  rejected: { label: 'Rejected', tone: 'danger' },
+  scheduled: { label: 'Scheduled', tone: 'info' },
+  publishing: { label: 'Publishing…', tone: 'info' },
+  published: { label: 'Published', tone: 'success' },
+  publish_failed: { label: 'Publishing failed', tone: 'danger' },
 };
 
 /** Sub-fields of the repeated-item kinds, in the order a person reads them. */
@@ -106,7 +113,7 @@ function FieldEditor({ field, value, onChange }) {
   );
 }
 
-function Preview({ content, draft, siteId }) {
+function Preview({ content, draft, siteId, onChanged }) {
   return (
     <div className="space-y-4">
       {draft && (
@@ -122,16 +129,8 @@ function Preview({ content, draft, siteId }) {
       <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-md border bg-card p-3 font-sans text-[13px] leading-relaxed">{content.text || '—'}</pre>
       {content.media?.length > 0 && (
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Media to create</div>
-          <ul className="space-y-1.5">
-            {content.media.map((item, index) => (
-              <li key={index} className="rounded-md bg-muted/40 p-2 text-[13px]">
-                <span className="font-medium">{humanize(item.type)}</span> <span className="text-muted-foreground">· {item.aspectRatio}</span>
-                <p>{item.description}</p>
-                {item.altText && <p className="text-xs text-muted-foreground">Alt text: {item.altText}</p>}
-              </li>
-            ))}
-          </ul>
+          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{LOCKED_STATUSES.has(content.status) ? 'Media' : 'Media · attach the real image or video to publish it'}</div>
+          <MediaList siteId={siteId} content={content} onChanged={onChanged} />
         </div>
       )}
       {content.brief && (
@@ -182,7 +181,7 @@ function Review({ quality }) {
       )}
       <p className="text-xs text-muted-foreground">
         The review is rule-based, not a second AI: banned terms and claims, required disclaimers, platform limits, stock phrases,
-        emoji policy and facts still to supply. Approval comes next, in phase 4.
+        emoji policy and facts still to supply. Only a piece that passes can be approved.
       </p>
     </div>
   );
@@ -343,7 +342,12 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
 
   const content = view?.content;
   const spec = view?.spec;
-  const editable = spec?.route === 'social' && content?.status !== 'generating';
+  const editable = spec?.route === 'social' && content?.status !== 'generating' && !LOCKED_STATUSES.has(content?.status);
+  const locked = LOCKED_STATUSES.has(content?.status);
+  const refresh = () => {
+    load();
+    onChanged();
+  };
 
   return (
     <Dialog open={Boolean(contentId)} onOpenChange={(open) => !open && onClose()}>
@@ -378,7 +382,10 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
               </div>
             ) : (
               <>
-                {content.error && <p className="rounded-md bg-red-500/10 p-2 text-[13px] text-red-600 dark:text-red-400">{content.error}</p>}
+                {content.error && content.status !== 'publish_failed' && (
+                  <p className="rounded-md bg-red-500/10 p-2 text-[13px] text-red-600 dark:text-red-400">{content.error}</p>
+                )}
+                <WorkflowPanel siteId={siteId} view={view} onChanged={refresh} />
                 {/* min-h: inside the dialog's grid, a row that clips its own overflow can be squeezed to
                     zero height when the content outgrows a phone screen, and the tabs vanish */}
                 <div className="min-h-9 max-w-full shrink-0 overflow-x-auto overflow-y-hidden">
@@ -390,11 +397,14 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                         AI review {content.quality ? `(${content.quality.score})` : ''}
                       </TabsTrigger>
                       <TabsTrigger value="history" className="text-[13px]">History ({view.versions.length})</TabsTrigger>
+                      <TabsTrigger value="publishing" className="text-[13px]">
+                        Approval{view.approvals?.length || view.attempts?.length ? ` (${(view.approvals?.length ?? 0) + (view.attempts?.length ?? 0)})` : ''}
+                      </TabsTrigger>
                     </TabsList>
                   </Tabs>
                 </div>
 
-                {tab === 'preview' && <Preview content={content} draft={view.draft} siteId={siteId} />}
+                {tab === 'preview' && <Preview content={content} draft={view.draft} siteId={siteId} onChanged={refresh} />}
                 {tab === 'edit' && editable && form && (
                   <div className="space-y-3">
                     {spec.fields.map((field) => (
@@ -402,8 +412,14 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                     ))}
                   </div>
                 )}
-                {tab === 'review' && <Review quality={content.quality} />}
+                {tab === 'review' && (
+                  <div className="space-y-3">
+                    <Review quality={content.quality} />
+                    <ReachSection reach={view.reach} last={content.quality?.reach} />
+                  </div>
+                )}
                 {tab === 'history' && <History siteId={siteId} contentId={content.id} versions={view.versions} />}
+                {tab === 'publishing' && <PublishingHistory view={view} />}
 
                 <div ref={panelRef} className="empty:hidden">
                 {panel === 'regenerate' && (
@@ -441,7 +457,8 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                     size="sm"
                     variant="ghost"
                     className="text-muted-foreground hover:text-destructive sm:mr-auto"
-                    disabled={Boolean(busy)}
+                    disabled={Boolean(busy) || content.status === 'scheduled' || content.status === 'publishing'}
+                    title={content.status === 'scheduled' ? 'Unschedule it first' : undefined}
                     onClick={() =>
                       act('delete', () => api.removeContentPiece(siteId, content.id), 'Deleted').then(onClose)
                     }
@@ -465,9 +482,11 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                       <Repeat2 /> Repurpose
                     </Button>
                   )}
-                  <Button size="sm" variant="outline" onClick={() => setPanel(panel === 'regenerate' ? null : 'regenerate')}>
-                    <RotateCcw /> Regenerate
-                  </Button>
+                  {!locked && (
+                    <Button size="sm" variant="outline" onClick={() => setPanel(panel === 'regenerate' ? null : 'regenerate')}>
+                      <RotateCcw /> Regenerate
+                    </Button>
+                  )}
                   {tab === 'edit' && editable && (
                     <Button size="sm" disabled={Boolean(busy)} onClick={() => act('save', () => api.editContentPiece(siteId, content.id, { body: form }), 'Saved as a new version and re-reviewed')}>
                       {busy === 'save' ? <Loader2 className="animate-spin" /> : <Save />} Save

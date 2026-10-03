@@ -54,6 +54,27 @@ export const config = {
     // Local development has no proxy; this names the person instead of "anonymous"
     devUser: (process.env.IDENTITY_DEV_USER || '').trim(),
   },
+  vault: {
+    // Encrypts connector credentials at rest (AES-256-GCM). 32 bytes, base64 or hex:
+    // `openssl rand -base64 32`. Changing it makes stored tokens unreadable, so accounts must reconnect.
+    key: (process.env.VAULT_KEY || '').trim(),
+  },
+  zohoSocial: {
+    // One OAuth client per deployment, from https://api-console.zoho.com (type "Server-based
+    // Applications"). Each site connects its own Zoho Social account through it; the tokens that
+    // result are per site and live in the vault, never here.
+    clientId: (process.env.ZOHO_CLIENT_ID || '').trim(),
+    clientSecret: (process.env.ZOHO_CLIENT_SECRET || '').trim(),
+    // Must match the redirect URI registered on the client exactly. Defaults to this server's callback.
+    redirectUri: (process.env.ZOHO_REDIRECT_URI || '').trim(),
+  },
+  zapier: {
+    // Zapier MCP's one endpoint (Streamable HTTP). Each site connects with its own connection token,
+    // created at mcp.zapier.com and stored in the vault; the token is never configured here.
+    mcpUrl: (process.env.ZAPIER_MCP_URL || 'https://mcp.zapier.com/api/v1/connect').trim(),
+  },
+  // Where people reach this app (the proxy's URL), for OAuth redirects. Falls back to the request's host.
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
   publicApi: {
     // `/api/public/*` serves published articles to the website's build. It is public content by
     // definition, so the token is optional: set PUBLIC_API_TOKEN to require a bearer token anyway

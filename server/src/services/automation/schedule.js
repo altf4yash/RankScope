@@ -11,9 +11,20 @@
  * Pure: frequencies, due-dates and budget arithmetic. The runner lives in `index.js`.
  */
 
-export const FREQUENCIES = ['off', 'daily', 'weekly', 'monthly'];
+export const FREQUENCIES = ['off', 'continuous', 'daily', 'weekly', 'monthly'];
 
-const HOURS = { daily: 24, weekly: 24 * 7, monthly: 24 * 30 };
+/** What a task may be set to unless it declares its own `frequencies`. */
+export const DEFAULT_FREQUENCIES = ['off', 'daily', 'weekly', 'monthly'];
+
+/**
+ * `continuous` is every tick of the runner (15 minutes). Slightly under a tick, or a run that finished
+ * a few seconds after the tick started would only be due again on the tick after next. Only a task that
+ * lists it in `frequencies` can use it: a crawl every fifteen minutes is never what anyone means.
+ */
+const HOURS = { continuous: 10 / 60, daily: 24, weekly: 24 * 7, monthly: 24 * 30 };
+
+/** The frequencies one task can be set to. */
+export const frequenciesFor = (task) => task?.frequencies ?? DEFAULT_FREQUENCIES;
 
 /**
  * The task catalogue, with the default every site gets until someone changes it.
@@ -96,6 +107,18 @@ export const TASKS = [
     requires: null,
   },
   {
+    id: 'publishing',
+    label: 'Publish approved posts',
+    description: 'Check that scheduled posts went out, record where, and retry ones that failed for a passing reason.',
+    // Costs nothing and only acts on posts a person approved and scheduled, so it is on by default:
+    // without it a post handed to the publishing service is never confirmed and a failure never retried
+    recommended: 'continuous',
+    frequencies: ['off', 'continuous', 'daily'],
+    why: 'Publishing times are held by the publishing service, so this only confirms and retries. Pausing it does not stop a post already handed over; unschedule the post for that.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
     id: 'drafts',
     label: 'Write a draft',
     description: 'Take the top gap off the queue and write it, for a person to review.',
@@ -116,7 +139,7 @@ export const recommendedSchedules = () =>
 export function resolveSchedules(stored = {}) {
   const resolved = recommendedSchedules();
   for (const [id, frequency] of Object.entries(stored ?? {})) {
-    if (taskById(id) && FREQUENCIES.includes(frequency)) resolved[id] = frequency;
+    if (taskById(id) && frequenciesFor(taskById(id)).includes(frequency)) resolved[id] = frequency;
   }
   return resolved;
 }

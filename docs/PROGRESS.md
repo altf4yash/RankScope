@@ -5,8 +5,8 @@
 > **The product changed direction on 2026-09-24**: from a tool that audits any site, to an agent that
 > operates our own three sites (tommyandfurry.com, regtechapi.in, docboyz.in). Phases 6–11 in
 > [ROADMAP.md](ROADMAP.md) were rewritten around that. Phases 1–5 are unaffected and still stand.
-> Last updated: **2026-10-02**. Phases 1 to 10 are complete, plus 11a (content API). A new **AI Marketing Agent**
-> module started on 2026-10-02 ([MARKETING_AGENT.md](MARKETING_AGENT.md)); its phase M1 is done. Work is focused
+> Last updated: **2026-10-03**. Phases 1 to 10 are complete, plus 11a (content API). A new **AI Marketing Agent**
+> module started on 2026-10-02 ([MARKETING_AGENT.md](MARKETING_AGENT.md)); phases M1–M4 are done. Work is focused
 > on **tommyandfurry.com only** for now; regtechapi.in and docboyz.in are parked (neither is verified in Search Console yet).
 
 ## Status at a glance
@@ -27,8 +27,10 @@
 | M1 — Marketing: foundation & brand | — | Migrations, identity, audit trail, brand profile, context digest | ✅ **Done** |
 | M2 — Marketing: research & planning | — | Ranked opportunities, grounded trends, ideas, campaigns, editable calendar | ✅ **Done** |
 | M3 — Marketing: campaign & content engine | — | Campaign builder, one engine across 21 formats, quality + compliance | ✅ **Done** |
-| M4 — Marketing: approval & social publishing | — | Approval engine, roles, Zoho Social, scheduling | ⏭️ **Next** |
-| M5–M7 — Marketing | — | PR & outreach, off-page SEO & links, analytics | Planned |
+| M4 — Marketing: approval & social publishing | — | Hash-bound approvals, vault, Zoho Social connector, scheduling, post by hand | ✅ **Done** (Zoho untested live: no credentials yet) |
+| M5 — Marketing: live publishing via Zapier | — | Server-side Zapier connector (FB, IG, YouTube), final check | ✅ **Done** (a live post waits on Zapier accounts being connected) |
+| M6 — Marketing: dashboard & targets | — | Followers, views, likes, watch time vs targets; posts against target | ⏭️ **Next** |
+| M7–M10 — Marketing | — | Create & viral tools; engage & leads; plan & grow; search, PR & link tracker | Planned (Postroom parity) |
 
 Detailed specs for each phase: [ROADMAP.md](ROADMAP.md).
 
@@ -427,14 +429,33 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
-**In code: Marketing phase M4 — approval & social publishing** ([MARKETING_AGENT.md](MARKETING_AGENT.md#phases)).
-Content items already arrive as `pending_approval` (passed the AI review) or `draft`; review/edit/regenerate exist.
-M4 adds the approval engine (approve/reject with the approver, an approval bound to a hash of the content so an edit
-after approval sends it back), scheduled → published/failed, and the publishing engine behind a connector interface
-with Zoho Social first (`server/src/integrations/zoho-social/`, OAuth at the account's data centre, tokens in an
-encrypted vault, never in prompts or logs). **Decide first: who may approve** — users and roles were deferred, and an
-approval needs a named approver. Open M5/M6 questions: a backlink-data budget, and whether outreach is sent from Zoho
-Mail or a person's mailbox.
+**Plan changed on 2026-10-03** (meeting with the senior): build to parity with **Postroom**, the senior's reference
+Claude artifact, for a demo; WhatsApp/SMS/RCS messaging is out of scope. See [ROADMAP.md](ROADMAP.md) for M5–M10.
+
+**M5, part 1 done (2026-10-03): the Zapier connector.** The server calls Zapier MCP itself (connection token,
+Streamable HTTP, `integrations/mcp/client.js`) with the same actions Postroom uses. **To post live (you, not code):**
+connect a Facebook Page, an Instagram Business account and a YouTube channel at zapier.com/app/connections (the
+Zapier account has the actions enabled but **0 accounts connected**), create an MCP server for an "other" client at
+mcp.zapier.com, and paste its token in Marketing → Publishing → Channels. `VAULT_KEY` was added to the local
+`server/.env`. Then approve a Facebook text post and press "Publish now".
+
+**M5, part 2 done: the final check** (before approval, since approval binds the exact words).
+
+**In code next: M6 — Dashboard & targets** (Postroom's dashboard): followers, views, likes and watch minutes per
+platform against targets; posts against target; this week's output; YouTube/Instagram monetisation readiness. Manual
+entry first, as Postroom does; pulled automatically later where a connector can (Facebook "Page Post Insights" and
+YouTube "Get Report" exist in the Zapier account).
+
+**Zoho Social (M4) is parked, not removed.** To switch it on later (you, not code):
+1. `VAULT_KEY` in `server/.env` (`openssl rand -base64 32`). Never commit it; changing it later means reconnecting.
+2. A **Server-based** client at https://api-console.zoho.in → `ZOHO_CLIENT_ID` / `ZOHO_CLIENT_SECRET` in `server/.env`.
+3. Register the redirect URI shown under Marketing → Publishing → Channels (on the deployed copy set
+   `PUBLIC_BASE_URL=https://seo-ai.regtechapi.in`, giving `…/api/integrations/zoho-social/callback`).
+4. Connect, choose the brand, check the channels, then schedule **one** approved text-only LinkedIn post a few minutes
+   ahead and watch it go out. The connector was built from Zoho's docs and unit-tested against their samples; it has
+   never talked to the real API. Expect to fix something on the first live run. If Zoho answers `API_NOT_ALLOWED`,
+   API access must be enabled by support@zohosocial.com.
+Until then, "Post by hand" works for every platform: approve → schedule without a channel → copy → mark posted.
 
 **Found on 2026-10-02 (you, not code):**
 
@@ -801,3 +822,39 @@ proposed and not built.
 - **2026-10-02 (session 9):** Hid the Brand screen's Activity tab at the user's request (one user today). The audit
   trail is still recorded server-side (`audit_events`, `GET /api/sites/:id/marketing/audit`) because the approval
   phase needs it; `components/marketing/ActivityLog.jsx` is kept, unused, to bring the tab back when there are more users.
+- **2026-10-03 (session 10):** Marketing phase **M4 — approval & social publishing**. Decided with the user: **anyone
+  signed in may approve** (an anonymous request may not), and with no Zoho credentials yet, build a manual
+  "post by hand" connector beside Zoho Social. Migration 009 (approval columns on `marketing_content`,
+  `marketing_approvals`, `marketing_connections`, `marketing_channels`, `marketing_publish_attempts`). Approval engine
+  (`approval/rules.js` pure state machine + SHA-256 content hash; approve sends the hash the screen showed; edit,
+  regenerate or attaching an image voids an approval; scheduled pieces are locked). AES-256-GCM vault bound to the
+  connection id. Connector interface (`integrations/connector.js`), manual connector, Zoho Social connector
+  (7 data centres, offline OAuth with a whitelisted callback accounts server, token cached in the sealed credentials,
+  network + brand addressing, epoch-ms schedules, image upload with dimensions measured on attach, status polling).
+  Publishing engine with compare-and-set claims (`tableStore.updateIf`), idempotency keys, ambiguous-vs-retryable
+  failures, and a `publishing` automation task on a new `continuous` (every tick) frequency. UI: approval/publishing
+  panel and history tab in the content dialog, image attach, Marketing → Publishing (queue + channels), Settings shows
+  each task only its own frequencies. 364 tests pass (30 new); migration applied to the real MySQL; two racing
+  claims on MySQL → one winner; full by-hand flow verified live on a throwaway piece (then deleted with its history);
+  desktop + 390px screenshots with no console errors or overflow. Zoho itself is **not** verified live.
+- **2026-10-03 (session 10, later):** Plan changed after the senior's meeting: parity with **Postroom**, messaging out
+  of scope, demo first (ROADMAP M5–M10). **M5 part 1:** Zapier connector called from the server through Zapier MCP
+  (connection token, `https://mcp.zapier.com/api/v1/connect`): a dependency-free MCP client (JSON and SSE answers,
+  session id), `integrations/zapier/` (pure `shape.js`: what can go where, the exact `execute_zapier_write_action`
+  calls for Facebook post/video, Instagram photos/carousel/Reel, YouTube upload, reading answers and channel lists;
+  `index.js`: verify, list channels read-only, publish). Zapier cannot hold a time, so the engine now **holds**
+  scheduled posts and publishes them when due on the automation tick. Posts send the **caption** (`checkText`), not a
+  Reel's shooting script (Zoho fixed the same way). Attachments accept videos (identified from their first 64 KB).
+  Channels screen: "Connect Zapier" with a token; Zoho is hidden until configured. 376 tests pass (12 new, including
+  an end-to-end run against a fake Zapier MCP server). Live: the real Zapier endpoint rejected a fake token with a
+  clear message; nothing posted, because no social accounts are connected in Zapier yet.
+- **2026-10-03 (session 10, M5 part 2):** The **final check** (`quality/reach.js`, `optimizeForReach`,
+  `POST /content/:id/optimize`): one AI call proposes keywords, hashtags and a tighter hook; **code** scores reach before
+  and after (hook in the visible first line, keyword early, one CTA, hashtag range, length, a reason to save/share)
+  and keeps the rewrite only if reach rises, the compliance review still passes, and it adds no figures **and no
+  names or "according to" sources**. Runs before approval; a kept rewrite is a new version (`optimised`) and voids
+  any approval; a rejected one leaves the copy and approval untouched and records the attempt. Live run 1 (Perplexity,
+  $0.018) found the flaw: the grounded model added insurer names and policy-document attributions, which the figure
+  guard missed — fixed with the name guard, a no-research system prompt, and a non-search provider when one is
+  configured. Live run 2: 65 → 100, facts intact. Review tab shows the reach signals on every piece (free) and the last
+  final check. 387 tests pass (11 new). Throwaway pieces deleted.

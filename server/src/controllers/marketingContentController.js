@@ -12,6 +12,7 @@ import {
   writeOne,
   writePlan,
 } from '../services/marketing/content/index.js';
+import { STATUSES } from '../services/marketing/approval/rules.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -19,7 +20,7 @@ import { HttpError } from '../utils/errors.js';
  * `/api/sites/:id/marketing` content and campaigns (phase 3).
  *
  * Writing is queued: the POSTs answer at once with rows in `generating`, and the screen polls the
- * list. Nothing here approves or publishes; that is phase 4.
+ * list. Approval and publishing are in `marketingPublishingController.js` (phase 4).
  */
 
 async function findSite(id) {
@@ -28,7 +29,7 @@ async function findSite(id) {
   return site;
 }
 
-const CONTENT_STATUSES = ['generating', 'draft', 'pending_approval', 'failed'];
+const CONTENT_STATUSES = STATUSES;
 
 export const marketingContentController = {
   /** GET /content/formats — every platform/format the engine writes, with its limits and fields. */

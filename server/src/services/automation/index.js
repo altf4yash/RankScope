@@ -15,6 +15,7 @@ import { checkAllPublications } from '../publish/liveCheck.js';
 import { agentActor } from '../audit/index.js';
 import { generatePlan, listPlans } from '../marketing/planning/index.js';
 import { runResearch } from '../marketing/research/index.js';
+import { runPublishing } from '../marketing/publishing/index.js';
 import { isTrendResearchConfigured } from '../marketing/research/trends.js';
 import { publicationStore } from '../../store/publicationStore.js';
 import { isEngineConfigured } from '../visibility/engine.js';
@@ -176,6 +177,9 @@ const RUNNERS = {
     const { plan, items } = await generatePlan(site, { weekStart: nextMonday, weeks: 1, researchRunId: run.id }, actor);
     return `planned ${items.length} posts for the week of ${plan.periodStart}, waiting for review`;
   },
+  // Confirms scheduled posts went out, recovers interrupted ones, retries passing failures. Only ever
+  // acts on pieces a person approved and scheduled
+  publishing: (site) => runPublishing(site),
   drafts: async (site) => {
     const draft = await generateDraft(site);
     return `drafted "${draft.title}" ($${(draft.costUsd ?? 0).toFixed(4)})`;
