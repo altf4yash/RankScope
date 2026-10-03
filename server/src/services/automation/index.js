@@ -11,6 +11,12 @@ import { startCrawlJob } from '../crawlJobService.js';
 import { isGscConfigured, syncSite } from '../gsc/sync.js';
 import { enqueue as enqueuePageSpeed, isPageSpeedConfigured } from '../pagespeed/index.js';
 import { generateDraft } from '../pipeline/index.js';
+import { checkAllPublications } from '../publish/liveCheck.js';
+import { agentActor } from '../audit/index.js';
+import { generatePlan, listPlans } from '../marketing/planning/index.js';
+import { runResearch } from '../marketing/research/index.js';
+import { isTrendResearchConfigured } from '../marketing/research/trends.js';
+import { publicationStore } from '../../store/publicationStore.js';
 import { isEngineConfigured } from '../visibility/engine.js';
 import { startSweep } from '../visibility/index.js';
 import { estimateMonthly, monthStart, planFor, taskById } from './schedule.js';
@@ -43,16 +49,15 @@ export const availableIntegrations = () => ({
 });
 
 /**
- * Global kill switches, kept from the environment variables this replaced.
+ * Settings decides what runs; "Pause all" there is the emergency stop. The one environment switch
+ * left is `GSC_SYNC=off`, a developer's way to keep a test machine from running the scheduler at all.
+ * `VISIBILITY_SCHEDULE` is ignored on purpose: two controls for one decision left Settings saying
+ * "Weekly" while a file nobody could see from the app said no.
  *
- * A deployment that set `GSC_SYNC=off` or left `VISIBILITY_SCHEDULE` unset did so for a reason, and
- * an upgrade that quietly started spending because the default is "weekly" would be a nasty surprise.
- * The per-site setting can only narrow these, never widen them.
+ * Returns why a task is blocked, naming the variable to change, or null when it is allowed.
  */
-function allowedByEnv(taskId) {
-  if (!config.gsc.schedulerEnabled) return false;
-  if (taskId === 'visibility' && config.visibility.schedule !== 'weekly') return false;
-  return true;
+function blockedByEnv() {
+  return config.gsc.schedulerEnabled ? null : 'stopped by GSC_SYNC=off in server/.env';
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -72,7 +77,9 @@ async function runCrawl(site, io) {
     {
       startUrl,
       mode: 'site',
-      maxPages: Math.min(defaults.maxPages ?? 50, config.crawler.maxPagesLimit),
+      // The whole site by default. This crawl becomes the latest audit and the gap baseline, so a
+      // 50-page sample (the old default) quietly replaced a 177-page audit with a third of the site
+      maxPages: Math.min(defaults.maxPages ?? config.crawler.maxPagesLimit, config.crawler.maxPagesLimit),
       maxDepth: defaults.maxDepth ?? 3,
       render: defaults.render ?? false,
       respectRobots: true,
@@ -93,6 +100,13 @@ async function runCrawl(site, io) {
  * does not wait a week once someone adds one.
  */
 const skip = (reason) => ({ skip: reason });
+
+/** Next Monday in UTC. A day either side does not matter: the plan snaps to whole weeks. */
+function nextMondayUtc(now = new Date()) {
+  const day = now.getUTCDay();
+  const next = new Date(now.getTime() + ((8 - day) % 7 || 7) * 86_400_000);
+  return next.toISOString().slice(0, 10);
+}
 
 /**
  * How many competitors one scheduled run will crawl.
@@ -143,6 +157,25 @@ const RUNNERS = {
     const sweep = await startSweep(site);
     return `sweep ${sweep?.id ?? ''} started`;
   },
+  livecheck: async (site) => {
+    if (!(await publicationStore.list(site.id, { status: null })).length) return skip('nothing published yet');
+    const checks = await checkAllPublications(site);
+    const live = checks.filter((check) => check.status === 'live').length;
+    const problems = checks.filter((check) => ['mismatch', 'missing', 'still_live', 'error'].includes(check.status)).length;
+    return `${live} on the website${problems ? `, ${problems} need attention` : ''}`;
+  },
+  marketingplan: async (site) => {
+    // Next week only, and never over a plan that already exists: a person may be editing it
+    const nextMonday = nextMondayUtc();
+    const covered = (await listPlans(site)).some(
+      (plan) => plan.status !== 'archived' && plan.periodStart <= nextMonday && plan.periodEnd >= nextMonday,
+    );
+    if (covered) return skip('next week already has a plan');
+    const actor = agentActor('planning-agent');
+    const run = await runResearch(site, { includeTrends: isTrendResearchConfigured(), actor });
+    const { plan, items } = await generatePlan(site, { weekStart: nextMonday, weeks: 1, researchRunId: run.id }, actor);
+    return `planned ${items.length} posts for the week of ${plan.periodStart}, waiting for review`;
+  },
   drafts: async (site) => {
     const draft = await generateDraft(site);
     return `drafted "${draft.title}" ($${(draft.costUsd ?? 0).toFixed(4)})`;
@@ -173,8 +206,8 @@ export async function buildPlan(site, { now = new Date() } = {}) {
     ...task,
     // The environment still has the final say, and the screen should say so rather than promising a
     // run that the deployment will refuse
-    blocked: task.blocked ?? (allowedByEnv(task.id) ? null : 'disabled for this deployment'),
-    due: task.due && allowedByEnv(task.id),
+    blocked: task.blocked ?? blockedByEnv(task.id),
+    due: task.due && !blockedByEnv(task.id),
   }));
 
   return {
@@ -234,7 +267,7 @@ export function startAutomation(io) {
   const first = setTimeout(run, FIRST_TICK_MS);
   first.unref();
 
-  const names = Object.keys(RUNNERS).filter(allowedByEnv).join(', ');
+  const names = Object.keys(RUNNERS).filter((id) => !blockedByEnv(id)).join(', ');
   logger.info(`Automation: on, checking every ${TICK_MS / 60_000} minutes (${names || 'nothing enabled'})`);
 }
 

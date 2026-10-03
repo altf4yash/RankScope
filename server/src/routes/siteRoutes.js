@@ -6,6 +6,7 @@ import { pipelineController } from '../controllers/pipelineController.js';
 import { pagespeedController } from '../controllers/pagespeedController.js';
 import { siteController as controller } from '../controllers/siteController.js';
 import { visibilityController } from '../controllers/visibilityController.js';
+import { createMarketingRouter } from './marketingRoutes.js';
 
 export function createSiteRouter() {
   const router = Router();
@@ -60,6 +61,12 @@ export function createSiteRouter() {
   router.patch('/:id/pipeline/drafts/:draftId/placeholders', pipelineController.fill);
   router.post('/:id/pipeline/drafts/:draftId/publish', pipelineController.publish);
   router.post('/:id/pipeline/published/:publicationId/withdraw', pipelineController.withdraw);
+  // Before the per-publication route, or Express reads "check" as a publication id
+  router.post('/:id/pipeline/published/check', pipelineController.checkAll);
+  router.post('/:id/pipeline/published/:publicationId/check', pipelineController.checkOne);
+
+  // Marketing agent: brand intelligence and, in later phases, planning, content and approvals
+  router.use('/:id/marketing', createMarketingRouter());
 
   return router;
 }

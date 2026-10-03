@@ -2,7 +2,8 @@ import { HttpError } from '../../utils/errors.js';
 
 /** Request validation shared by every content format, mirroring `controllers/crawlOptions.js`. */
 
-export const FORMATS = ['linkedin', 'youtube', 'blog', 'optimize', 'page'];
+// LinkedIn and YouTube moved to the marketing content engine (services/marketing/content), with Content Studio
+export const FORMATS = ['blog', 'optimize', 'page'];
 
 /** Page types the `page` format knows how to write, matching `competitors/profile.js`. */
 export const PAGE_TYPES = ['faq', 'comparison', 'pricing', 'about', 'contact', 'claims', 'glossary', 'guide', 'reviews'];

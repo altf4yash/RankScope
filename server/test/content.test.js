@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blogToMarkdown, faqPageJsonLd } from '../src/services/content/generators/blog.js';
-import { linkedInToMarkdown } from '../src/services/content/generators/linkedin.js';
 import { buildPageBrief, optimizeToMarkdown } from '../src/services/content/generators/optimize.js';
-import { youTubeToMarkdown } from '../src/services/content/generators/youtube.js';
 import { buildKeywordReport, textOf } from '../src/services/content/keywordReport.js';
 import { FORMATS, parseContentOptions } from '../src/services/content/options.js';
 import { briefFor, lengthFor } from '../src/services/content/prompts.js';
@@ -23,7 +21,7 @@ test('parseContentOptions applies defaults and normalizes keywords', () => {
 });
 
 test('parseContentOptions accepts an array of keywords too', () => {
-  const options = parseContentOptions('linkedin', { topic: 'x', keywords: ['a', 'b'], tone: 'FRIENDLY', length: 'long' });
+  const options = parseContentOptions('blog', { topic: 'x', keywords: ['a', 'b'], tone: 'FRIENDLY', length: 'long' });
   assert.deepEqual(options.keywords, ['a', 'b']);
   assert.equal(options.tone, 'friendly');
   assert.equal(options.length, 'long');
@@ -56,7 +54,7 @@ test('briefFor names the primary keyword separately from the rest', () => {
 });
 
 test('lengthFor is format-specific and falls back to medium', () => {
-  assert.equal(lengthFor('linkedin', 'short'), '120–160 words');
+  assert.equal(lengthFor('blog', 'short'), '700–900 words');
   assert.equal(lengthFor('blog', 'long'), '2000–2500 words');
   assert.equal(lengthFor('blog', 'nonsense'), '1200–1600 words');
   assert.equal(lengthFor('optimize', 'medium'), '');
@@ -111,29 +109,6 @@ test('keyword report flags stuffing and thin usage', () => {
 
 test('textOf flattens nested parts and drops empties', () => {
   assert.equal(textOf('a', ['b', null, 'c'], '', undefined, 'd'), 'a\n\nb\n\nc\n\nd');
-});
-
-test('LinkedIn markdown is paste-ready with hashed tags', () => {
-  const markdown = linkedInToMarkdown({
-    hook: 'Most runners overtrain.',
-    body: 'Here is why.',
-    callToAction: 'What is your weekly mileage?',
-    hashtags: ['running', 'marathon'],
-  });
-  assert.equal(markdown, 'Most runners overtrain.\n\nHere is why.\n\nWhat is your weekly mileage?\n\n#running #marathon');
-});
-
-test('YouTube markdown carries timestamps, b-roll and metadata', () => {
-  const markdown = youTubeToMarkdown({
-    titles: ['How to train'],
-    hook: 'You are training wrong.',
-    chapters: [{ timestamp: '0:00', title: 'Intro', script: 'Welcome.', bRoll: 'Shoe close-up' }],
-    description: 'A guide.',
-    tags: ['running'],
-  });
-  assert.match(markdown, /### 0:00 — Intro/);
-  assert.match(markdown, /\*B-roll: Shoe close-up\*/);
-  assert.match(markdown, /## Description/);
 });
 
 const BLOG = {
@@ -223,7 +198,9 @@ test('buildPageBrief handles a page with no analysis at all', () => {
 test('toMarkdown dispatches per format and rejects unknown ones', () => {
   assert.match(toMarkdown('blog', BLOG), /^# How to pick trail shoes$/m);
   assert.throws(() => toMarkdown('tiktok', {}), /Unknown content format/);
-  assert.deepEqual(FORMATS, ['linkedin', 'youtube', 'blog', 'optimize', 'page']);
+  // LinkedIn and YouTube were removed with Content Studio; the marketing engine writes them now
+  assert.deepEqual(FORMATS, ['blog', 'optimize', 'page']);
+  assert.throws(() => toMarkdown('linkedin', {}), /Unknown content format/);
 });
 
 test('provider errors become our status and our wording, not the provider\'s', () => {

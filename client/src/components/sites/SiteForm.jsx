@@ -20,7 +20,7 @@ import { api } from '@/lib/api';
  * empty — what someone has typed is a decision, and a suggestion must not overwrite one.
  */
 
-const EMPTY = { domain: '', name: '', industry: '', audience: '', categories: '', competitors: '', startUrl: '' };
+const EMPTY = { domain: '', name: '', industry: '', audience: '', categories: '', competitors: '', startUrl: '', maxPages: '' };
 
 const toForm = (site) =>
   site
@@ -32,6 +32,7 @@ const toForm = (site) =>
         categories: (site.categories ?? []).join(', '),
         competitors: (site.competitors ?? []).join('\n'),
         startUrl: site.crawlDefaults?.startUrl ?? '',
+        maxPages: site.crawlDefaults?.maxPages ?? '',
       }
     : EMPTY;
 
@@ -100,7 +101,12 @@ export function SiteForm({ site, onSubmit, onCancel }) {
         categories: splitList(form.categories, ','),
         competitors: splitList(form.competitors, '\n'),
         // Merged rather than replaced: `crawlDefaults` also carries maxPages, render and targetKeyword
-        crawlDefaults: { ...(site?.crawlDefaults ?? {}), startUrl: form.startUrl.trim() || null },
+        // Blank pages means the whole site; the server drops the key and validates the range
+        crawlDefaults: {
+          ...(site?.crawlDefaults ?? {}),
+          startUrl: form.startUrl.trim() || null,
+          maxPages: String(form.maxPages).trim() || null,
+        },
       });
       toast.success(editing ? 'Site updated' : 'Site added');
       if (!editing) {
@@ -170,15 +176,27 @@ export function SiteForm({ site, onSubmit, onCancel }) {
             source={inspection?.source?.audience}
           />
 
-          <Field
-            id="startUrl"
-            label="Crawl start URL"
-            value={form.startUrl}
-            onChange={set('startUrl')}
-            placeholder={`https://${form.domain.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'example.com'}/`}
-            source={inspection?.source?.startUrl}
-            hint="Only needed when the real site is not the apex domain — a scheduled crawl starts here."
-          />
+          <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+            <Field
+              id="startUrl"
+              label="Crawl start URL"
+              value={form.startUrl}
+              onChange={set('startUrl')}
+              placeholder={`https://${form.domain.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'example.com'}/`}
+              source={inspection?.source?.startUrl}
+              hint="Only needed when the real site is not the apex domain — a scheduled crawl starts here."
+            />
+            <Field
+              id="maxPages"
+              label="Pages per crawl"
+              type="number"
+              min={1}
+              value={form.maxPages}
+              onChange={set('maxPages')}
+              placeholder="Whole site"
+              hint="Blank crawls the whole site, up to the server's limit. Lower it only for a very large site."
+            />
+          </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="competitors">Competitors</Label>
@@ -222,7 +240,7 @@ export function SiteForm({ site, onSubmit, onCancel }) {
 }
 
 /** A labelled input that says where its value came from, when it was suggested rather than typed. */
-function Field({ id, label, value, onChange, placeholder, hint, source }) {
+function Field({ id, label, value, onChange, placeholder, hint, source, ...inputProps }) {
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -233,7 +251,7 @@ function Field({ id, label, value, onChange, placeholder, hint, source }) {
           </span>
         )}
       </div>
-      <Input id={id} value={value} onChange={onChange} placeholder={placeholder} />
+      <Input id={id} value={value} onChange={onChange} placeholder={placeholder} {...inputProps} />
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );

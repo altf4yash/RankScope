@@ -101,8 +101,7 @@ AEO (answer engines) and GEO (generative engines), and generates actionable cont
 | POST | `/api/analysis/:pillar` | Synchronous single-page crawl + one analysis (e.g. `POST /api/analysis/seo`) |
 | GET | `/api/ai/insights/:jobId` | Cached AI insights (404 when none generated yet, 409 while the crawl runs) |
 | POST | `/api/ai/insights/:jobId` | Generate insights, or return the cache. `?refresh=true` regenerates. Always answers, with `source: 'ai' | 'fallback'` |
-| GET | `/api/content/formats` | Formats, tones, lengths, and whether an AI provider is configured |
-| POST | `/api/content/:format` | Generate content. `linkedin` | `youtube` | `blog` take `{ topic, keywords?, audience?, tone?, length?, notes? }`; `optimize` takes `{ jobId, pageId, ... }` |
+| POST | `/api/content/optimize` | Rewrite one crawled page from its own findings: `{ jobId, pageId, keywords?, tone?, notes? }`. Launched from the page detail screen ("Optimize this page"). Content Studio and its LinkedIn/YouTube/blog formats were retired on 2026-10-02 in favour of Marketing → Content; `services/content` stays as the long-form writer for the drafts pipeline and marketing articles. |
 
 ## Phase 4 — AI Agent (implemented)
 
@@ -158,7 +157,7 @@ would be exceeded — a user is watching a spinner, and a deterministic answer n
 
 One insights generation costs 3 requests, so the free tier allows about **6 generations per day**.
 
-## Phase 5 — Content Generation (implemented)
+## Phase 5 — Content Generation (implemented; the Content Studio screen was retired on 2026-10-02)
 
 ```
 server/src/services/content/
@@ -257,7 +256,8 @@ citations are what is measured. It sends the question as a user would: no system
 lost/gained queries. `index.js` runs sweeps with 2 in parallel. The first live sweep at 3 in parallel lost 4
 of 22 questions to 429s, so retries now back off 3s/8s/20s and honour `Retry-After`. Suggested questions
 come from the site profile (one model call) or GSC non-brand queries. A person always reviews them before
-they're added, because each one is a recurring cost. Weekly sweeps are opt-in (`VISIBILITY_SCHEDULE=weekly`).
+they're added, because each one is a recurring cost. Scheduled sweeps are opt-in per site in Settings (off by
+default). `VISIBILITY_SCHEDULE` is no longer read; "Pause all" in Settings is the emergency stop.
 
 | Method | Route | Purpose |
 |--------|-------|---------|
@@ -345,6 +345,35 @@ it were finished. Issues with no emitter are dropped rather than passed through 
 | PATCH | `/api/sites/:id/pipeline/drafts/:draftId` `{ status, notes? }` | Approve / reject (never `published`) |
 | DELETE | `/api/sites/:id/pipeline/drafts/:draftId` | Discard |
 | GET | `/api/sites/:id/pipeline/fixes` | Technical fixes as pasteable code, from the newest crawl |
+
+## AI Marketing Agent (phases M1–M2 implemented)
+
+A module that runs a business's marketing (research, planning, content, approval, publishing, engagement,
+analytics), per site. Full design, decisions and phase plan: [MARKETING_AGENT.md](MARKETING_AGENT.md).
+
+M1 added the plumbing every later phase needs and the brand the agents read:
+
+- **Migrations**: `store/migrate.js` applies `store/migrations/NNN_name.sql` once each, after `schema.sql`.
+- **Identity**: `middleware/actor.js` sets `req.actor` from the proxy's Basic auth username (`IDENTITY_MODE`);
+  users are recorded in `users` on first sight. `GET /api/me`.
+- **Audit trail**: `services/audit` → `audit_events` (append-only, redacted). The pipeline's approve, reject,
+  publish and withdraw are audited too.
+- **Brand intelligence**: `services/marketing/brand/*` + `/api/sites/:id/marketing/*`. `buildBrandContext`
+  joins the brand to the audit, GSC, visibility and gap data the platform already holds; `brandDigest` is the
+  bounded prompt block (verified facts only) that every marketing agent will receive.
+- **Live check**: `services/publish/liveCheck.js` confirms a published article is really on the website
+  (`POST /api/sites/:id/pipeline/published[/:publicationId]/check`, daily `livecheck` automation task).
+
+M2 added research and planning, split so that **the model decides what and code decides when**:
+
+- **Research agent** (`services/marketing/research/`): existing data (GSC, AI visibility, gaps, published articles)
+  + a tag-matched seasonal calendar + Perplexity trends that survive a "cited URL was actually retrieved" check →
+  one ranked opportunity list, stored whole per run.
+- **Planning agent** (`services/marketing/planning/`): the model picks ideas and campaigns from the opportunities and
+  every idea must cite one; `cleanPlan` validates its answer; `evidencePlan` covers no-model; `schedule.js` (pure)
+  puts ideas on days and times. Plans are drafts until a person accepts them.
+- `aiClient.generateJson({ provider })` can now target one provider for one call (trend research → Perplexity).
+- `store/tableStore.js` declares a table once for both the memory and MySQL stores; the planning store uses it.
 
 ## Development Phases
 

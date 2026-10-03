@@ -4,6 +4,7 @@ import cors from 'cors';
 import express from 'express';
 import { config } from './config/index.js';
 import { gscController } from './controllers/gscController.js';
+import { actor } from './middleware/actor.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { createAiRouter } from './routes/aiRoutes.js';
 import { createAnalysisRouter } from './routes/analysisRoutes.js';
@@ -23,6 +24,12 @@ export function createApp(io) {
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', uptimeSeconds: Math.round(process.uptime()), timestamp: new Date().toISOString() });
+  });
+  // Who is asking, for approvals and the audit trail. The public content feed is read by the
+  // website's build, not a person, so it is left out.
+  app.use('/api', (req, res, next) => (req.path.startsWith('/public/') ? next() : actor(req, res, next)));
+  app.get('/api/me', (req, res) => {
+    res.json({ actor: req.actor, identity: { mode: config.identity.mode } });
   });
   app.use('/api/crawl', createCrawlRouter(io));
   app.use('/api/analysis', createAnalysisRouter());

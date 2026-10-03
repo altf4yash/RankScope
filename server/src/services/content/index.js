@@ -3,10 +3,8 @@ import { describeProviderError } from '../ai/providers.js';
 import { logger } from '../../utils/logger.js';
 import { HttpError } from '../../utils/errors.js';
 import { blogToMarkdown, generateBlog } from './generators/blog.js';
-import { generateLinkedIn, linkedInToMarkdown } from './generators/linkedin.js';
 import { generateOptimization, optimizeToMarkdown } from './generators/optimize.js';
 import { generatePage, pageToMarkdown } from './generators/page.js';
-import { generateYouTube, youTubeToMarkdown } from './generators/youtube.js';
 
 /**
  * Format dispatch for content generation.
@@ -17,8 +15,6 @@ import { generateYouTube, youTubeToMarkdown } from './generators/youtube.js';
  */
 
 const GENERATORS = {
-  linkedin: { generate: generateLinkedIn, toMarkdown: linkedInToMarkdown },
-  youtube: { generate: generateYouTube, toMarkdown: youTubeToMarkdown },
   blog: { generate: generateBlog, toMarkdown: blogToMarkdown },
   optimize: { generate: generateOptimization, toMarkdown: optimizeToMarkdown },
   // Phase 10: a whole site page of a named type, for a Phase 9 page gap

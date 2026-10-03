@@ -256,6 +256,9 @@ const MIN_WORDS = 120;
 const tooThin = (metrics) =>
   metrics.wordCount < MIN_WORDS ? na(`Under ${MIN_WORDS} words of body copy`) : null;
 
+/** Shared with the marketing quality check, so a social post and an article fail on the same phrases. */
+export { STOCK_PHRASES };
+
 export const voiceRules = [
   // ── Rhythm ────────────────────────────────────────────────────────────
   rule({

@@ -60,6 +60,17 @@ test('parseSiteInput in partial mode touches only what was sent', () => {
   assert.deepEqual(parseSiteInput({ audience: null }, { partial: true }), { audience: null });
 });
 
+test('parseSiteInput validates pages per crawl and treats blank as the whole site', () => {
+  const parse = (crawlDefaults) => parseSiteInput({ crawlDefaults }, { partial: true }).crawlDefaults;
+  assert.deepEqual(parse({ startUrl: null, maxPages: '120' }), { startUrl: null, maxPages: 120 });
+  assert.deepEqual(parse({ startUrl: null, maxPages: '' }), { startUrl: null }, 'blank drops the cap');
+  assert.equal(parse(null), null);
+  assert.throws(() => parse({ maxPages: 0 }), /whole number from 1/);
+  assert.throws(() => parse({ maxPages: 12.5 }), /whole number from 1/);
+  assert.throws(() => parse({ maxPages: 100000 }), /whole number from 1/);
+  assert.throws(() => parse('all'), /must be an object/);
+});
+
 test('the in-memory site store round-trips and rejects duplicate domains', async () => {
   const store = new MemorySiteStore();
   const created = await store.create(parseSiteInput({ domain: 'regtechapi.in', name: 'RegTech API' }));

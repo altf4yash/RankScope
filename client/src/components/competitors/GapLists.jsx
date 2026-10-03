@@ -110,11 +110,14 @@ function KeywordGaps({ rows }) {
             {rows.slice(0, 60).map((row) => (
               <tr key={row.query} className="transition-colors hover:bg-muted/40">
                 <Td>
-                  <div className="w-0 min-w-full truncate font-medium">{row.query}</div>
+                  {/* Wraps rather than truncates: the question is the whole point of the row */}
+                  <div className="w-0 min-w-full whitespace-normal break-words font-medium">{row.query}</div>
                   {row.category && <div className="text-[11px] text-muted-foreground">{row.category}</div>}
                 </Td>
                 <Td>
-                  <div className="w-0 min-w-full truncate text-xs">{row.competitors.join(', ')}</div>
+                  <div className="w-0 min-w-full whitespace-normal break-words text-xs">
+                    {row.competitors.join(', ')}
+                  </div>
                 </Td>
                 <Td numeric>{row.impressions ? formatNumber(row.impressions) : '—'}</Td>
                 <Td numeric>{formatPosition(row.position)}</Td>

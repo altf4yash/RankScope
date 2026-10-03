@@ -7,8 +7,6 @@
  */
 
 const LENGTH_GUIDE = {
-  linkedin: { short: '120–160 words', medium: '180–250 words', long: '280–350 words' },
-  youtube: { short: 'a 3–4 minute script', medium: 'a 6–8 minute script', long: 'a 12–15 minute script' },
   blog: { short: '700–900 words', medium: '1200–1600 words', long: '2000–2500 words' },
 };
 
@@ -125,6 +123,9 @@ export function briefFor(options) {
   if (options.notes) lines.push(`Extra instructions from the author: ${options.notes}`);
   return lines.join('\n');
 }
+
+/** The sourcing rules alone, for prompts that do not want the SEO house rules (social posts). */
+export const sourcingRules = ({ grounded = false } = {}) => (grounded ? GROUNDED_RULES : UNGROUNDED_RULES);
 
 /**
  * Wraps a format's own rules in the house rules plus the sourcing rules that match the active provider.

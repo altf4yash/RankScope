@@ -1,12 +1,13 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
   Bot,
   FileSearch,
   Globe,
   History,
+  CalendarDays,
+  FileText,
   LayoutDashboard,
-  PenLine,
-  Plus,
+  Megaphone,
   Radar,
   ScanSearch,
   Settings2,
@@ -48,27 +49,32 @@ const NAV = [
     label: 'Create',
     items: [
       { to: '/pipeline', label: 'Content pipeline', icon: Workflow },
-      { to: '/content', label: 'Content Studio', icon: PenLine },
     ],
   },
   {
-    label: 'Configure',
+    // The AI marketing agent. Content, approvals and publishing join these in later phases.
+    // `match` because both live under /marketing/:siteId/…, which NavLink's prefix rule cannot tell apart
+    label: 'Marketing',
     items: [
-      { to: '/settings', label: 'Settings', icon: Settings2 },
+      { to: '/marketing/brand', label: 'Brand', icon: Megaphone, match: /^\/marketing(\/brand|\/(?!(plan|content)\/?$)[^/]+(\/brand)?)?\/?$/ },
+      { to: '/marketing/plan', label: 'Plan', icon: CalendarDays, match: /^\/marketing(\/[^/]+)?\/plan\/?$/ },
+      { to: '/marketing/content', label: 'Content', icon: FileText, match: /^\/marketing(\/[^/]+)?\/content\/?$/ },
     ],
   },
 ];
 
-function NavItem({ to, label, icon: Icon, end, onNavigate }) {
+function NavItem({ to, label, icon: Icon, end, match, onNavigate }) {
+  const { pathname } = useLocation();
+  const active = (isActive) => (match ? match.test(pathname) : isActive);
   return (
     <NavLink
       to={to}
       end={end}
       onClick={onNavigate}
-      className={({ isActive }) =>
+      className={({ isActive: routeActive }) =>
         cn(
           'group relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors',
-          isActive
+          active(routeActive)
             ? 'bg-sidebar-accent text-sidebar-accent-foreground'
             : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
         )
@@ -80,7 +86,7 @@ function NavItem({ to, label, icon: Icon, end, onNavigate }) {
           <span
             className={cn(
               'absolute left-0 h-4 w-0.5 rounded-r-full bg-primary transition-opacity',
-              isActive ? 'opacity-100' : 'opacity-0',
+              active(isActive) ? 'opacity-100' : 'opacity-0',
             )}
           />
           <Icon className="size-4 shrink-0" />
@@ -117,15 +123,9 @@ export function AppSidebar({ onNavigate }) {
         ))}
       </nav>
 
+      {/* Pinned below the scrolling nav so it is always one click away; "New crawl" lives in the top bar */}
       <div className="border-t p-2">
-        <NavLink
-          to="/crawl/new"
-          onClick={onNavigate}
-          className="flex h-8 items-center gap-2 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-        >
-          <Plus className="size-4" />
-          New crawl
-        </NavLink>
+        <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} />
       </div>
     </div>
   );

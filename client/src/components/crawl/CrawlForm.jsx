@@ -55,8 +55,24 @@ export function CrawlForm({ compact = false }) {
   useEffect(() => {
     if (!siteId || !sites) return;
     const site = sites.find((entry) => entry.id === siteId);
-    if (site && !url.trim()) setUrl(`https://${site.domain}`);
+    if (site && !url.trim()) setUrl(site.crawlDefaults?.startUrl || `https://${site.domain}`);
   }, [siteId, sites, url]);
+
+  // A crawl of one of our sites is its audit, so it starts as the whole site at the site's own page
+  // setting. Once per site chosen, so it never undoes a change made to the form afterwards
+  const [appliedSiteId, setAppliedSiteId] = useState(null);
+  useEffect(() => {
+    if (!siteId || !sites || appliedSiteId === siteId) return;
+    const site = sites.find((entry) => entry.id === siteId);
+    if (!site) return;
+    setAppliedSiteId(siteId);
+    setMode('site');
+    setMaxPages(String(site.crawlDefaults?.maxPages ?? PAGE_LIMITS.at(-1)));
+  }, [siteId, sites, appliedSiteId]);
+  // A site's own setting may not be one of the presets
+  const pageLimits = PAGE_LIMITS.includes(maxPages)
+    ? PAGE_LIMITS
+    : [...PAGE_LIMITS, maxPages].sort((a, b) => Number(a) - Number(b));
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -219,7 +235,7 @@ export function CrawlForm({ compact = false }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {PAGE_LIMITS.map((n) => (
+                {pageLimits.map((n) => (
                   <SelectItem key={n} value={n}>
                     {n} pages
                   </SelectItem>

@@ -1,11 +1,18 @@
 import { pageAnalyses } from '../services/analysis/runAnalysis.js';
 import { generateContent } from '../services/content/index.js';
-import { FORMATS, LENGTHS, TONES, parseContentOptions } from '../services/content/options.js';
-import { isAiConfigured, aiDescription } from '../services/ai/aiClient.js';
+import { parseContentOptions } from '../services/content/options.js';
 import { HttpError } from '../utils/errors.js';
 import { findJob } from './crawlController.js';
 
-/** Loads the crawled page and its three pillar analyses for the `optimize` format. */
+/**
+ * `/api/content/optimize` — rewrite one crawled page from its own SEO/AEO/GEO findings.
+ *
+ * This is what remains of Content Studio. Its other formats (LinkedIn, YouTube, blog) were replaced
+ * by the marketing content engine, which writes them in the brand voice and reviews them; optimising
+ * an existing page has no equivalent there, so it lives on, launched from the crawled page itself.
+ */
+
+/** Loads the crawled page and its three pillar analyses. */
 async function findPageContext(jobId, pageId) {
   const job = await findJob(jobId);
   const page = job.pages.find((candidate) => candidate.id === pageId);
@@ -15,20 +22,10 @@ async function findPageContext(jobId, pageId) {
 }
 
 export const contentController = {
-  /** GET /api/content/formats — what the Content Studio form offers, and whether generation is available. */
-  async getFormats(_req, res) {
-    res.json({
-      formats: FORMATS,
-      tones: TONES,
-      lengths: LENGTHS,
-      ai: { configured: isAiConfigured(), ...aiDescription() },
-    });
-  },
-
-  /** POST /api/content/:format — generate one piece of content. */
-  async create(req, res) {
-    const options = parseContentOptions(req.params.format, req.body);
-    const context = options.format === 'optimize' ? await findPageContext(options.jobId, options.pageId) : {};
+  /** POST /api/content/optimize `{ jobId, pageId, keywords?, tone?, notes? }` */
+  async optimize(req, res) {
+    const options = parseContentOptions('optimize', req.body);
+    const context = await findPageContext(options.jobId, options.pageId);
     res.status(201).json(await generateContent(options, context));
   },
 };

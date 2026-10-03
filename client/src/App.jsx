@@ -6,11 +6,13 @@ import { AiInsightsPage } from '@/pages/AiInsightsPage';
 import { AeoGeoAuditPage, SeoAuditPage } from '@/pages/AuditPage';
 import { ComingSoonPage } from '@/pages/ComingSoonPage';
 import { CompetitorsPage } from '@/pages/CompetitorsPage';
-import { ContentStudioPage } from '@/pages/ContentStudioPage';
 import { CrawlDetailPage } from '@/pages/CrawlDetailPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { DraftDetailPage } from '@/pages/DraftDetailPage';
 import { HistoryPage } from '@/pages/HistoryPage';
+import { MarketingBrandPage } from '@/pages/MarketingBrandPage';
+import { MarketingContentPage } from '@/pages/MarketingContentPage';
+import { MarketingPlanPage } from '@/pages/MarketingPlanPage';
 import { NewCrawlPage } from '@/pages/NewCrawlPage';
 import { PageDetailPage } from '@/pages/PageDetailPage';
 import { PipelinePage } from '@/pages/PipelinePage';
@@ -51,6 +53,14 @@ export default function App() {
         <Route path="pipeline" element={<PipelinePage />} />
         <Route path="pipeline/:siteId" element={<PipelinePage />} />
         <Route path="pipeline/:siteId/drafts/:draftId" element={<DraftDetailPage />} />
+        <Route path="marketing" element={<MarketingBrandPage />} />
+        <Route path="marketing/brand" element={<MarketingBrandPage />} />
+        <Route path="marketing/plan" element={<MarketingPlanPage />} />
+        <Route path="marketing/content" element={<MarketingContentPage />} />
+        <Route path="marketing/:siteId" element={<MarketingBrandPage />} />
+        <Route path="marketing/:siteId/brand" element={<MarketingBrandPage />} />
+        <Route path="marketing/:siteId/plan" element={<MarketingPlanPage />} />
+        <Route path="marketing/:siteId/content" element={<MarketingContentPage />} />
         <Route path="competitors" element={<CompetitorsPage />} />
         <Route path="competitors/:siteId" element={<CompetitorsPage />} />
         <Route path="crawls" element={<HistoryPage />} />
@@ -59,10 +69,11 @@ export default function App() {
         <Route path="seo" element={<SeoAuditPage />} />
         <Route path="aeo-geo" element={<AeoGeoAuditPage />} />
         <Route path="ai" element={<AiInsightsPage />} />
-        <Route path="content" element={<ContentStudioPage />} />
+        {/* Content Studio was retired: its formats live in Marketing → Content, page optimisation on each crawled page */}
+        <Route path="content" element={<Navigate to="/marketing/content" replace />} />
         <Route path="soon/aeo-geo" element={<Navigate to="/aeo-geo" replace />} />
         <Route path="soon/ai-insights" element={<Navigate to="/ai" replace />} />
-        <Route path="soon/content" element={<Navigate to="/content" replace />} />
+        <Route path="soon/content" element={<Navigate to="/marketing/content" replace />} />
         <Route path="soon/:feature" element={<ComingSoonPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

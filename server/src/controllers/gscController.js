@@ -2,6 +2,7 @@ import { serviceAccountEmail } from '../services/google/auth.js';
 import { listProperties } from '../services/gsc/client.js';
 import { buildOverview, buildPageQueries, buildQueryTrend } from '../services/gsc/report.js';
 import { isGscConfigured, syncSite } from '../services/gsc/sync.js';
+import { withBrandTerms } from '../services/marketing/brand/index.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -14,6 +15,9 @@ async function findSite(id) {
   if (!site) throw new HttpError(404, 'Site not found');
   return site;
 }
+
+/** The brand's other names (Marketing → Brand) count as brand searches in every report here. */
+const findBrandedSite = async (id) => withBrandTerms(await findSite(id));
 
 /** `?days=` bounded to what GSC can hold, so a typo cannot ask for a decade. */
 function daysParam(value, fallback) {
@@ -39,7 +43,7 @@ export const gscController = {
 
   /** GET /api/sites/:id/gsc?days=28 */
   async overview(req, res) {
-    const site = await findSite(req.params.id);
+    const site = await findBrandedSite(req.params.id);
     res.json(await buildOverview(site, { days: daysParam(req.query.days, 28) }));
   },
 
@@ -56,7 +60,7 @@ export const gscController = {
 
   /** GET /api/sites/:id/gsc/query?q=…&days=90 */
   async query(req, res) {
-    const site = await findSite(req.params.id);
+    const site = await findBrandedSite(req.params.id);
     const query = String(req.query.q ?? '').trim();
     if (!query) throw new HttpError(400, '"q" is required');
     res.json(await buildQueryTrend(site, query, { days: daysParam(req.query.days, 90) }));
@@ -64,7 +68,7 @@ export const gscController = {
 
   /** GET /api/sites/:id/gsc/page?url=…&days=90 */
   async page(req, res) {
-    const site = await findSite(req.params.id);
+    const site = await findBrandedSite(req.params.id);
     const url = String(req.query.url ?? '').trim();
     if (!url) throw new HttpError(400, '"url" is required');
     res.json(await buildPageQueries(site, url, { days: daysParam(req.query.days, 90) }));

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { config } from '../config/index.js';
 import { HttpError } from '../utils/errors.js';
 
 /**
@@ -69,9 +70,28 @@ export function parseSiteInput(body = {}, { partial = false } = {}) {
   if (body.categories !== undefined) site.categories = asArray(body.categories, 'categories');
   if (body.competitors !== undefined) site.competitors = asArray(body.competitors, 'competitors');
   if (body.publish !== undefined) site.publish = body.publish ?? null;
-  if (body.crawlDefaults !== undefined) site.crawlDefaults = body.crawlDefaults ?? null;
+  if (body.crawlDefaults !== undefined) site.crawlDefaults = parseCrawlDefaults(body.crawlDefaults);
 
   return site;
+}
+
+/** `crawlDefaults` is free-form apart from `maxPages`, which the scheduled crawl trusts. */
+function parseCrawlDefaults(value) {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, '"crawlDefaults" must be an object');
+  const defaults = { ...value };
+  if (defaults.maxPages == null || defaults.maxPages === '') {
+    // Blank means "the whole site, up to the server's limit"
+    delete defaults.maxPages;
+  } else {
+    const limit = config.crawler.maxPagesLimit;
+    const pages = Number(defaults.maxPages);
+    if (!Number.isInteger(pages) || pages < 1 || pages > limit) {
+      throw new HttpError(400, `"Pages per crawl" must be a whole number from 1 to ${limit}`);
+    }
+    defaults.maxPages = pages;
+  }
+  return defaults;
 }
 
 const withDefaults = (site) => ({

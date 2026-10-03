@@ -160,6 +160,18 @@ export function CrawlDetailPage() {
         </Alert>
       )}
 
+      {/* A crawl that hit its cap looks finished; without this, a 50-page sample passes for the whole site */}
+      {!isActive && job.options.mode === 'site' && summary?.pagesCrawled >= job.options.maxPages && (
+        <Alert className="mb-6">
+          <AlertTriangle />
+          <AlertTitle>Stopped at the {job.options.maxPages}-page limit</AlertTitle>
+          <AlertDescription>
+            The site may have more pages, so site-wide numbers (broken links, orphans, duplicates, averages) cover only what
+            was reached. Crawl again with a higher page limit, or raise "Pages per crawl" on the site, for a complete audit.
+          </AlertDescription>
+        </Alert>
+      )}
+
       {summary && (
         <StatRow className="mb-5">
           <StatCard

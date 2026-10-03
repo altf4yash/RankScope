@@ -4,15 +4,14 @@ import { AlertTriangle, ArrowRight, FileSearch, Plus } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { PageTitle } from '@/components/shell';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CrawlPicker, defaultJobId } from '@/components/analysis/CrawlPicker';
 import { PillarReport } from '@/components/analysis/PillarReport';
 import { ScoreBadge } from '@/components/analysis/ScoreRing';
 import { EmptyState } from '@/components/shared';
 import { useJobs } from '@/hooks/useJobs';
 import { api } from '@/lib/api';
-import { hostnameOf, timeAgo } from '@/lib/format';
 import { pillarMeta } from '@/lib/pillars';
 
 const Loading = () => (
@@ -32,7 +31,7 @@ function AuditPage({ pillars, title, description, emptyTitle }) {
   const [report, setReport] = useState({ jobId: null, data: null, error: null });
 
   const analyzed = (jobs || []).filter((job) => pillars.every((pillar) => job.analysis?.[pillar] && !job.analysis[pillar].error));
-  const jobId = searchParams.get('job') || analyzed[0]?.id || null;
+  const jobId = searchParams.get('job') || defaultJobId(analyzed);
   const job = analyzed.find((j) => j.id === jobId);
   const tab = pillars.includes(searchParams.get('tab')) ? searchParams.get('tab') : pillars[0];
   const setParam = (key, value) => setSearchParams((params) => ({ ...Object.fromEntries(params), [key]: value }), { replace: key === 'tab' });
@@ -58,18 +57,7 @@ function AuditPage({ pillars, title, description, emptyTitle }) {
       actions={
         analyzed.length > 0 && (
           <>
-            <Select value={jobId ?? ''} onValueChange={(id) => setParam('job', id)}>
-              <SelectTrigger className="w-full bg-card sm:w-80" aria-label="Choose a crawl">
-                <SelectValue placeholder="Choose a crawl" />
-              </SelectTrigger>
-              <SelectContent>
-                {analyzed.map((j) => (
-                  <SelectItem key={j.id} value={j.id}>
-                    {hostnameOf(j.url)} · {scoreLabel(j)} · {timeAgo(j.createdAt)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <CrawlPicker jobs={analyzed} value={jobId} onChange={(id) => setParam('job', id)} label={scoreLabel} />
             {job && (
               <Button variant="outline" asChild>
                 <Link to={`/crawls/${job.id}?tab=${tab}`}>

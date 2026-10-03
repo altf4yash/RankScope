@@ -9,7 +9,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FixList } from '@/components/pipeline/FixList';
 import { FocusBar } from '@/components/pipeline/FocusBar';
+import { LiveStatus } from '@/components/pipeline/LiveStatus';
 import { NextUpCard } from '@/components/pipeline/NextUpCard';
+import { PublishedList } from '@/components/pipeline/PublishedList';
 import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, ScoreCell, StateDot, Td, Th } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
@@ -86,18 +88,22 @@ function SitePipeline({ siteId, sites }) {
   const [data, setData] = useState(null);
   const [fixes, setFixes] = useState(null);
   const [focus, setFocus] = useState(null);
+  const [published, setPublished] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [tab, setTab] = useState('next');
 
   const load = useCallback(async () => {
     try {
-      const [report, fixReport, focusReport] = await Promise.all([
+      const [report, fixReport, focusReport, publishReport] = await Promise.all([
         api.pipeline(siteId),
         api.pipelineFixes(siteId),
         api.siteFocus(siteId),
+        // Optional: the queue still renders if the live-check view cannot load
+        api.publishedList(siteId).catch(() => null),
       ]);
       setData(report);
+      setPublished(publishReport);
       setFixes(fixReport);
       setFocus(focusReport);
       setError(null);
@@ -146,6 +152,26 @@ function SitePipeline({ siteId, sites }) {
     try {
       await api.reviewDraft(siteId, draft.id, { status });
       await load();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Fetches the real page(s) now. The server stores the verdict, so a reload shows it too. */
+  const checkLive = async (publication) => {
+    setBusy(publication ? `check:${publication.id}` : 'check:all');
+    try {
+      if (publication) {
+        const check = await api.checkPublication(siteId, publication.id);
+        toast[check.status === 'live' || check.status === 'removed' ? 'success' : 'warning'](check.detail);
+      } else {
+        const checks = await api.checkPublications(siteId);
+        const live = checks.filter((check) => check.status === 'live').length;
+        toast.success(`Checked ${checks.length}: ${live} live on the website`);
+      }
+      setPublished(await api.publishedList(siteId));
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -254,6 +280,9 @@ function SitePipeline({ siteId, sites }) {
           <TabsTrigger value="queue" className="text-[13px]">
             Review queue
           </TabsTrigger>
+          <TabsTrigger value="published" className="text-[13px]">
+            Published{published?.publications?.length ? ` (${published.publications.length})` : ''}
+          </TabsTrigger>
           <TabsTrigger value="fixes" className="text-[13px]">
             Technical fixes
           </TabsTrigger>
@@ -262,14 +291,39 @@ function SitePipeline({ siteId, sites }) {
 
       {tab === 'next' && <NextUpCard nextUp={data.nextUp} busy={busy === 'write'} onWrite={write} />}
       {tab === 'queue' && (
-        <DraftQueue drafts={data.drafts} siteId={siteId} busy={busy} onReview={review} onRemove={remove} />
+        <DraftQueue
+          drafts={data.drafts}
+          siteId={siteId}
+          busy={busy}
+          onReview={review}
+          onRemove={remove}
+          liveByDraft={liveByDraft(published)}
+        />
+      )}
+      {tab === 'published' && (
+        <PublishedList
+          data={published}
+          siteId={siteId}
+          busy={busy}
+          onCheckAll={() => checkLive(null)}
+          onCheck={(publication) => checkLive(publication)}
+        />
       )}
       {tab === 'fixes' && <FixList data={fixes} />}
     </>
   );
 }
 
-function DraftQueue({ drafts, siteId, busy, onReview, onRemove }) {
+/** The live publication behind each published draft, so the queue can say whether it is on the website. */
+function liveByDraft(published) {
+  const map = new Map();
+  for (const row of published?.publications ?? []) {
+    if (row.draftId && row.status === 'live') map.set(row.draftId, row);
+  }
+  return map;
+}
+
+function DraftQueue({ drafts, siteId, busy, onReview, onRemove, liveByDraft = new Map() }) {
   if (!drafts.length) {
     return (
       <Panel>
@@ -337,6 +391,9 @@ function DraftQueue({ drafts, siteId, busy, onReview, onRemove }) {
                 <StateDot tone={STATUS_TONE[draft.status]}>
                   <span className="text-xs">{draft.status}</span>
                 </StateDot>
+                {draft.status === 'published' && liveByDraft.has(draft.id) && (
+                  <LiveStatus check={liveByDraft.get(draft.id).liveCheck} className="mt-0.5 block" />
+                )}
               </Td>
               <Td className="align-top">
                 <div className="flex items-center justify-end gap-1">

@@ -32,7 +32,7 @@ describe('automation — the catalogue', () => {
     const recommended = recommendedSchedules();
     // Drafting creates work for a reviewer as well as spending, so it must never start on its own
     assert.equal(recommended.drafts, 'off');
-    assert.equal(recommended.visibility, 'weekly');
+    assert.equal(recommended.visibility, 'off');
   });
 
   it('fills the gaps in a partial or stale stored schedule', () => {
@@ -109,7 +109,7 @@ describe('automation — the plan', () => {
 
   it('blocks only the paid tasks when the cap is reached', () => {
     const plan = planFor({
-      automation: { monthlyBudgetUsd: 5, schedules: { drafts: 'daily' } },
+      automation: { monthlyBudgetUsd: 5, schedules: { visibility: 'weekly', drafts: 'daily' } },
       spentUsd: 4.98,
       available: ALL,
       now: NOW,
@@ -131,12 +131,14 @@ describe('automation — the plan', () => {
   });
 
   it('estimates what the current schedule costs in a month, so a cap can be set on evidence', () => {
-    const weekly = planFor({ available: ALL, now: NOW }).estimatedMonthlyUsd;
+    // Every task that spends starts off, so a site nobody has configured costs nothing
+    assert.equal(planFor({ available: ALL, now: NOW }).estimatedMonthlyUsd, 0);
+
+    const weekly = planFor({ automation: { schedules: { visibility: 'weekly' } }, available: ALL, now: NOW }).estimatedMonthlyUsd;
     assert.ok(weekly > 0, 'weekly sweeps cost something');
 
-    const withDrafts = planFor({ automation: { schedules: { drafts: 'weekly' } }, available: ALL, now: NOW });
+    const withDrafts = planFor({ automation: { schedules: { visibility: 'weekly', drafts: 'weekly' } }, available: ALL, now: NOW });
     assert.ok(withDrafts.estimatedMonthlyUsd > weekly, 'turning drafting on costs more');
-    assert.equal(planFor({ automation: { schedules: { visibility: 'off', drafts: 'off' } }, available: ALL, now: NOW }).estimatedMonthlyUsd, 0);
   });
 });
 

@@ -21,9 +21,9 @@ const HOURS = { daily: 24, weekly: 24 * 7, monthly: 24 * 30 };
  * The defaults are not a guess at what is nice — they follow what the data actually does. Search
  * Console publishes daily, so syncing more often than daily returns the same rows. A site's own
  * content changes when we publish, so a weekly crawl catches it. Competitors change slowly and a
- * crawl of six of them is 150 page fetches, so monthly. Sweeps cost money and move slowly, so weekly.
+ * crawl of six of them is 150 page fetches, so monthly. Sweeps cost money, so they start off.
  *
- * Drafting defaults to **off** deliberately. It is the one task that produces something a person
+ * Every task that spends defaults to **off**. Drafting is off for a second reason too. It is the one task that produces something a person
  * must review, and an agent quietly filling a review queue nobody asked for is how this stops being
  * trusted. Turning it on is a decision, not a default.
  */
@@ -68,12 +68,32 @@ export const TASKS = [
     id: 'visibility',
     label: 'AI visibility sweep',
     description: 'Ask the answer engine every tracked question and record who it cites.',
-    recommended: 'weekly',
+    // Off until someone picks a frequency: this setting is the only thing standing between adding a
+    // site and a recurring charge, now that the environment no longer gates it by default
+    recommended: 'off',
     // The real figure per question, so the estimate below is arithmetic rather than a guess
     costPerQuestion: 0.0055,
-    why: 'The only measure of whether any of this is working. Costs about $0.0055 per question.',
+    why: 'Off by default: it costs about $0.0055 per question. The only measure of whether any of this is working, so weekly when on.',
     costPerRun: 0.12,
     requires: 'ai',
+  },
+  {
+    id: 'livecheck',
+    label: 'Check published articles',
+    description: 'Confirm each published article is on the website, and each withdrawn one has gone.',
+    recommended: 'daily',
+    why: 'Publishing hands an article to the website; a failed build or a stale cache only shows up by looking at the real page.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
+    id: 'marketingplan',
+    label: 'Plan next week’s marketing',
+    description: 'Research, then draft a content plan for next week, for a person to review and accept.',
+    recommended: 'off',
+    why: 'Off by default: it spends on trend research and planning, and every plan needs a person to accept it. Weekly when on.',
+    costPerRun: 0.05,
+    requires: null,
   },
   {
     id: 'drafts',

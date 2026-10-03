@@ -42,6 +42,18 @@ export const config = {
     url: (process.env.REVALIDATE_URL || '').trim(),
     token: (process.env.REVALIDATE_TOKEN || '').trim(),
   },
+  identity: {
+    // Who is making a request. The app has no login of its own: the reverse proxy authenticates, and
+    // the app records the username it was handed so approvals and the audit trail name a person.
+    //   basic  - the username from the proxy's Basic auth header (Apache forwards it by default)
+    //   header - a header the proxy sets, e.g. `RequestHeader set X-Remote-User %{REMOTE_USER}s`
+    //   none   - everyone is anonymous
+    // Only trust either when the API port is reachable through the proxy alone.
+    mode: (process.env.IDENTITY_MODE || 'basic').trim().toLowerCase(),
+    header: (process.env.IDENTITY_HEADER || 'x-remote-user').trim().toLowerCase(),
+    // Local development has no proxy; this names the person instead of "anonymous"
+    devUser: (process.env.IDENTITY_DEV_USER || '').trim(),
+  },
   publicApi: {
     // `/api/public/*` serves published articles to the website's build. It is public content by
     // definition, so the token is optional: set PUBLIC_API_TOKEN to require a bearer token anyway
@@ -55,8 +67,8 @@ export const config = {
     country: (process.env.VISIBILITY_COUNTRY || 'IN').trim().toUpperCase(),
     // Hard cap per sweep, so a runaway query list cannot run up a bill
     maxQueries: num(process.env.VISIBILITY_MAX_QUERIES, 60),
-    // Sweeps cost money, so the schedule is opt-in: 'weekly' to enable
-    schedule: (process.env.VISIBILITY_SCHEDULE || 'off').trim().toLowerCase(),
+    // No `schedule` here: whether sweeps run is each site's Settings choice (off by default), and
+    // VISIBILITY_SCHEDULE in .env is ignored
     // Measured on sonar, 2026-09-26: $0.005 request fee + ~$0.0005 of tokens
     estimatedCostPerQuery: 0.0055,
   },
