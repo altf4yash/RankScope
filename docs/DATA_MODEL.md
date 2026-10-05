@@ -585,6 +585,32 @@ Added to existing marketing tables: `marketing_plan_items.contentId` (the conten
 `marketing_campaigns.goals` (`[{ metric, target }]`), `.channels` and `.brief` (`{ summary, keyMessage, audienceInsight,
 proofPoints[], hooks[], cta, landingPage: { needed, purpose }, costUsd, provider, model }`).
 
+## Deliveries (`store/publishingStore.js`, migration 013)
+
+One approved piece goes to any or all of its platform's accounts. Each destination is a delivery:
+
+```js
+// marketing_deliveries
+{
+  id, siteId, contentId,
+  channelId,             // null = posted by hand
+  connector,             // n8n | zapier | zoho-social | manual
+  status,                // scheduled | publishing | published | publish_failed | cancelled
+  publishAt,             // UTC instant
+  idempotencyKey,        // sha256(contentId | approvedHash | channelId or 'manual')
+  externalId, publishedUrl, publishedAt, error, createdBy, createdAt, updatedAt,
+}
+```
+
+The piece's `status` is `summarize(deliveries)`: any publishing → `publishing`; else any scheduled → `scheduled`; else
+any published → `published` (with `error` "2 of 3 destinations posted, 1 failed: …"); else `publish_failed`; none
+active → `approved`. Its `channelId` / `externalId` / `publishedUrl` keep the first published delivery.
+
+An n8n connection's `settings` hold `{ webhookPath, accounts: [{ platform, name, targetId }] }` (older ones:
+`platforms` + `names`). Each account is a channel, `externalId` `n8n:<platform>:<targetId>` (or `n8n:<platform>`
+without an id); a removed account's channel is kept with `details.gone = true`. The publish event carries
+`account: { name, targetId }`.
+
 ## Socket.io events
 
 Client → server: `crawl:subscribe` (jobId), `crawl:unsubscribe` (jobId). Room = `job:<id>`.

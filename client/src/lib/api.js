@@ -184,17 +184,34 @@ export const api = {
   contentDestinations: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/destinations`),
   scheduleContent: (id, contentId, body) => contentAction(id, contentId, 'schedule', body),
   publishContentNow: (id, contentId, body) => contentAction(id, contentId, 'publish', body),
-  unscheduleContent: (id, contentId) => contentAction(id, contentId, 'unschedule'),
-  retryContent: (id, contentId) => contentAction(id, contentId, 'retry'),
+  // `deliveryId` acts on one destination; without it, on every one that has not gone out
+  unscheduleContent: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'unschedule', deliveryId ? { deliveryId } : {}),
+  retryContent: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'retry', deliveryId ? { deliveryId } : {}),
   markContentPosted: (id, contentId, body) => contentAction(id, contentId, 'posted', body),
+  marketingTools: (id) => request(`/sites/${id}/marketing/tools`).then((data) => data.tools),
+  runTool: (id, toolId, body) => request(`/sites/${id}/marketing/tools/${toolId}/run`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.run),
+  toolRuns: (id, toolId) => request(`/sites/${id}/marketing/tools/runs${toolId ? `?toolId=${toolId}` : ''}`).then((data) => data.runs),
+  toolRun: (id, runId) => request(`/sites/${id}/marketing/tools/runs/${runId}`).then((data) => data.run),
+  deleteToolRun: (id, runId) => request(`/sites/${id}/marketing/tools/runs/${runId}`, { method: 'DELETE' }),
+  toolAction: (id, runId, actionId) => request(`/sites/${id}/marketing/tools/runs/${runId}/actions/${actionId}`, { method: 'POST' }),
+  marketingDashboard: (id) => request(`/sites/${id}/marketing/dashboard`),
+  saveMarketingTargets: (id, body) => request(`/sites/${id}/marketing/dashboard/targets`, { method: 'PUT', body: JSON.stringify(body) }).then((data) => data.targets),
+  saveMarketingNumbers: (id, body) => request(`/sites/${id}/marketing/dashboard/numbers`, { method: 'POST', body: JSON.stringify(body) }),
   publishingQueue: (id) => request(`/sites/${id}/marketing/publishing`).then((data) => data.items),
   connections: (id) => request(`/sites/${id}/marketing/connections`),
+  connectService: (id, connector, body) =>
+    request(`/sites/${id}/marketing/connections/${connector}/token`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.connection),
+  n8nWorkflowUrl: (id, { path, platforms } = {}) =>
+    `/api/sites/${id}/marketing/connections/n8n/workflow?${new URLSearchParams({ ...(path ? { path } : {}), ...(platforms?.length ? { platforms: platforms.join(',') } : {}) })}`,
+  inboundCalls: (id) => request(`/sites/${id}/marketing/connections/inbound`).then((data) => data.inbound),
   connectWithToken: (id, connector, token) =>
     request(`/sites/${id}/marketing/connections/${connector}/token`, { method: 'POST', body: JSON.stringify({ token }) }).then((data) => data.connection),
   startConnection: (id, connector, body) =>
     request(`/sites/${id}/marketing/connections/${connector}/start`, { method: 'POST', body: JSON.stringify(body) }),
   chooseConnectionAccount: (id, connectionId, optionId) =>
     request(`/sites/${id}/marketing/connections/${connectionId}/account`, { method: 'POST', body: JSON.stringify({ optionId }) }),
+  updateConnectionAccounts: (id, connectionId, accounts) =>
+    request(`/sites/${id}/marketing/connections/${connectionId}/accounts`, { method: 'PUT', body: JSON.stringify({ accounts }) }).then((data) => data.connection),
   syncConnection: (id, connectionId) => request(`/sites/${id}/marketing/connections/${connectionId}/sync`, { method: 'POST' }),
   disconnectConnection: (id, connectionId) => request(`/sites/${id}/marketing/connections/${connectionId}`, { method: 'DELETE' }),
   updateChannel: (id, channelId, body) =>

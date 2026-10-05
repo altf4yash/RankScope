@@ -1,4 +1,5 @@
 import { manualConnector } from './manual/index.js';
+import { n8nConnector } from './n8n/index.js';
 import { zapierConnector } from './zapier/index.js';
 import { zohoSocialConnector } from './zoho-social/index.js';
 
@@ -6,7 +7,7 @@ import { zohoSocialConnector } from './zoho-social/index.js';
  * Every publishing connector the app knows. Adding a direct platform API later is one more entry here
  * and a folder beside these; the publishing engine does not change.
  */
-const CONNECTORS = [manualConnector, zapierConnector, zohoSocialConnector];
+const CONNECTORS = [manualConnector, n8nConnector, zapierConnector, zohoSocialConnector];
 
 export const getConnector = (id) => CONNECTORS.find((connector) => connector.id === id) ?? null;
 export const listConnectors = () => [...CONNECTORS];

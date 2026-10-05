@@ -29,8 +29,8 @@
 | M3 — Marketing: campaign & content engine | — | Campaign builder, one engine across 21 formats, quality + compliance | ✅ **Done** |
 | M4 — Marketing: approval & social publishing | — | Hash-bound approvals, vault, Zoho Social connector, scheduling, post by hand | ✅ **Done** (Zoho untested live: no credentials yet) |
 | M5 — Marketing: live publishing via Zapier | — | Server-side Zapier connector (FB, IG, YouTube), final check | ✅ **Done** (a live post waits on Zapier accounts being connected) |
-| M6 — Marketing: dashboard & targets | — | Followers, views, likes, watch time vs targets; posts against target | ⏭️ **Next** |
-| M7–M10 — Marketing | — | Create & viral tools; engage & leads; plan & grow; search, PR & link tracker | Planned (Postroom parity) |
+| M6 — Marketing: n8n hub, dashboard & growth | — | n8n connector + inbound webhooks, workflow templates, dashboard & targets, Growth Planner | ✅ **Done** (n8n not yet run against a real instance) |
+| M7 — Marketing: Postroom toolkit | — | The rest of Postroom's tools on the M6 tool framework, leads pipeline, link tracker | ⏭️ **Next** (last phase) |
 
 Detailed specs for each phase: [ROADMAP.md](ROADMAP.md).
 
@@ -441,10 +441,33 @@ mcp.zapier.com, and paste its token in Marketing → Publishing → Channels. `V
 
 **M5, part 2 done: the final check** (before approval, since approval binds the exact words).
 
-**In code next: M6 — Dashboard & targets** (Postroom's dashboard): followers, views, likes and watch minutes per
-platform against targets; posts against target; this week's output; YouTube/Instagram monetisation readiness. Manual
-entry first, as Postroom does; pulled automatically later where a connector can (Facebook "Page Post Insights" and
-YouTube "Get Report" exist in the Zapier account).
+**Plan condensed on 2026-10-05: the marketing agent ends at M7, and n8n is added.** M4 and M5 were merged (PR #4).
+
+**M6 part 1 done (2026-10-05): the n8n hub** (branch `feature/marketing-m6-n8n`, not committed yet). One n8n
+instance serves every site (`N8N_URL`); each site connects with a webhook path, a shared secret and the platforms its
+workflow posts to. **To use it (you, not code):** run n8n (self-hosted beside the app is the recommendation: free for
+the 4–5 own businesses), set `N8N_URL` and `N8N_APP_URL` in `server/.env`, download the starter workflow from
+Publishing → Channels, import it, add the Header Auth credential and each platform's node, activate, then Connect.
+
+Server setup for n8n: [N8N_SETUP.md](N8N_SETUP.md).
+
+**M6 part 2 done: Marketing → Performance** (dashboard against targets, monetisation readiness, posts against target).
+
+**M6 part 3 done: the tool framework and the Growth Planner** (Marketing → Tools). **M6 is complete.**
+
+**M6 part 4 done: several accounts per platform.** A piece is approved once and sent to any or all of its platform's
+accounts (Facebook Pages, Instagram accounts, LinkedIn profiles); other platforms are covered by repurposing. Each
+destination is a **delivery** (migration 013) with its own status, post id, link and failure; the piece's status is
+their summary. **To use it (you, not code):** re-download the starter workflow, import it in place of the old one, give
+"Get the Page token" and the Instagram nodes a "Meta access token" Query Auth credential (a system user token on the
+server; your long-lived user token while testing), Save + Publish, then add each Page with its ID under Publishing →
+Channels → n8n → Accounts. Steps: [N8N_SETUP.md](N8N_SETUP.md) §6.
+
+**In code next: M7 — the Postroom toolkit, the last phase.** Each remaining Postroom module is one spec in
+`services/marketing/tools/` (fields, context, schema, prompt, a code `finish` pass) plus, where useful, a renderer in
+`components/marketing/ToolResults.jsx`; tools whose output is a post send it to the content queue (approval and the
+final check apply). Two records come with it: a **leads pipeline** (fed by n8n's lead hook, already stored in
+`marketing_inbound`, and by the Lead Qualifier) and a **link tracker** whose "live" status the crawler verifies.
 
 **Zoho Social (M4) is parked, not removed.** To switch it on later (you, not code):
 1. `VAULT_KEY` in `server/.env` (`openssl rand -base64 32`). Never commit it; changing it later means reconnecting.
@@ -858,3 +881,60 @@ proposed and not built.
   guard missed — fixed with the name guard, a no-research system prompt, and a non-search provider when one is
   configured. Live run 2: 65 → 100, facts intact. Review tab shows the reach signals on every piece (free) and the last
   final check. 387 tests pass (11 new). Throwaway pieces deleted.
+- **2026-10-05 (session 11):** PR #4 (M4–M5) merged. Plan condensed to **M7**, n8n added. **M6 part 1, the n8n hub:**
+  `integrations/n8n/` — a connector (publish event to the site's workflow with `X-RankScope-Secret`, which n8n's Webhook
+  node checks with Header Auth; answers `{ok}` / `{accepted}` / `{ok:false,error}`), a generated starter workflow
+  (webhook → ping branch → Switch per platform → answer nodes, instructions in a sticky note, no secret in the file).
+  `/api/hooks/n8n/:siteId/:kind` (result, metrics, lead, comment, event), authenticated by the site's secret in
+  constant time; every call kept in `marketing_inbound`. Late results apply only to the exact piece and approval
+  (idempotency key); a workflow silent for an hour flags the post for a person. Migration 010
+  (`marketing_inbound`, `marketing_metrics` per platform/day, `marketing_post_metrics` per post, matched to pieces by
+  id or link). `N8N_URL` is a server setting so the screen cannot aim the app at internal addresses. Zoho is now
+  `parked`. 400 tests pass (13 new, against a stand-in n8n); live: migration applied, workflow download valid, wrong
+  secret refused, n8n-down gives a clear message. Not verified: a real n8n (no Docker or n8n on this machine).
+- **2026-10-05 (session 11, M6 part 2):** **Marketing → Performance** (`services/marketing/dashboard/`: pure
+  `metrics.js` + service; `GET /dashboard`, `PUT /dashboard/targets`, `POST /dashboard/numbers`). Followers against a
+  100,000 target, 28-day views/likes/watch minutes, per-platform table with a 30-day followers trend, monetisation
+  readiness (YouTube Partner Programme and earlier tier, Instagram Gifts/Subscriptions, Facebook by invitation) with a
+  caution naming the brand's own regulator, this week's output, and every published post against its per-post targets
+  (typed in inline). Typed numbers and n8n's pushes share `parseMetrics`/`recordMetrics`. Migration 011
+  (`marketing_targets`, `marketing_metrics.extra`). 407 tests pass (7 new); sample numbers entered live, screenshots
+  at 1440 and 390 clean, samples deleted. n8n server guide written: `docs/N8N_SETUP.md`.
+- **2026-10-05 (session 11, M6 part 3):** The **tool framework** (`services/marketing/tools/`: `fields.js` validates any
+  tool's inputs; `index.js` runs a spec — brand digest + declared context → one AI call on a non-searching provider when
+  one is configured → the spec's code `finish` → a stored run with cost, counted in the monthly spend; actions on a run)
+  and the **Growth Planner** as its first tool: code sets "now" from Performance, orders ranges, flags a 90-day gain over
+  3× today as ambitious, always adds the never-do list (matched per rule, after the test caught "followers" matching
+  "follow/unfollow"), and offers "use as the follower target". Marketing → Tools renders any tool from its fields, with a
+  generic result view for tools without their own. Migration 012 (`marketing_tool_runs`). 414 tests pass (7 new). Live:
+  one real plan for Tommy & Furry (Gemini, 13 s): Instagram +300–750 on 1,340, a one-hour routine, ₹7k/₹3k paid split,
+  lead-first scorecard; layout fixes after screenshots; the run and sample numbers were deleted.
+- **2026-10-05 (session 11):** Decided with the user: **n8n is the one publishing route** (free, LinkedIn/X too, numbers
+  and leads come back); **Zapier is parked** like Zoho (code and tests kept, hidden from Channels unless already
+  connected). The server is Linux with pm2, so `docs/N8N_SETUP.md` now uses npm + pm2 (no Docker).
+- **2026-10-05 (session 11, local test with a real n8n):** n8n 2.x installed on this machine; Meta app (Pages +
+  Instagram use cases, Development mode, no App Review) and a "RankScope Test" Page. **First real posts:** "Publish now"
+  through n8n reached the Page and came back Published with its link; a **scheduled** post went out on its own at the
+  predicted 15-minute check. Fixed on the way: the starter workflow now has **ready-built Facebook and Instagram
+  branches** (HTTP Request + Query Auth "Facebook Page token", IDs in a Set node; expressions unit-tested by running them),
+  "Save, then Publish" in its note and the guide (n8n runs the published version), a clearer "less than 2 minutes away"
+  message, and **`quality/names.js`**: footnote markers (`[1]`) stripped from everything the engine writes and warned on,
+  and a warning when copy names companies the brand profile does not mention (both found in the scheduled post). 419
+  tests pass. Instagram not yet tested live.
+- **2026-10-05 (session 11, multi-account publishing):** Asked by the senior: post one piece to several Pages and profiles,
+  all or a chosen few. **Deliveries** (`marketing_deliveries`, migration 013, backfilled from scheduled/published pieces):
+  one row per destination with its own state, time, idempotency key (`content|hash|channel`), post id, link and error;
+  `summarize()` (pure) derives the piece's status (publishing > scheduled > published, "2 of 3 posted, 1 failed: …").
+  Schedule / publish now take `channelIds` (all targets resolved before anything is claimed); retry, unschedule and
+  mark-posted take an optional `deliveryId`; metrics match deliveries first. **n8n accounts:** a connection holds
+  `settings.accounts` (`{ platform, name, targetId }`, several per platform, an ID required when there is more than one),
+  one channel each (`n8n:<platform>:<id>`; an account without an ID keeps the old `n8n:<platform>` id). PUT
+  `/connections/:id/accounts` refuses to remove an account with posts waiting; a removed account's channel is marked
+  `details.gone` and comes back on if re-added. Every publish event carries `account.targetId`. The starter workflow
+  fetches the Page's own token (`GET /{page}?fields=access_token`) with one "Meta access token" credential, so adding a
+  Page needs no n8n change; other platforms get a Switch on the account with one answer each. UI: a checkbox list with
+  "All N connected accounts" and by hand, "Schedule to 3" / "Publish now to 3"; a per-destination list with Retry,
+  Posted… and Take off on each line; queue rows show "3 destinations · 1 failed" and partly failed pieces under Needs
+  attention; an accounts editor on the n8n connection. 424 tests pass (n8n accounts, workflow routing, update/remove).
+  Checked live on :5055 (MySQL): the backfill gave both real Facebook posts a delivery; screenshots at 1440/390 with
+  mocked multi-Page answers. Not yet live: posting to two real Pages (needs the new workflow + a user/system token).

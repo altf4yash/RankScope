@@ -1,6 +1,7 @@
 import { STOCK_PHRASES, scoreVoice } from '../../pipeline/voice.js';
 import { findTokens } from '../../pipeline/placeholders.js';
 import { scoreDraft } from '../../pipeline/scoreDraft.js';
+import { citationMarkers, companyNames } from './names.js';
 
 /**
  * The Quality & Compliance Agent: the AI review every piece passes before it can go to a person.
@@ -74,6 +75,15 @@ export function reviewContent({ spec, body, profile = {}, grounded = false }) {
   }
   if (!grounded && FIGURE.test(copy)) {
     add('unsourced-figure', 'warn', 'Contains a figure with no source the reader can check.', 'Name the source in the copy, or make the claim without the number.');
+  }
+
+  // Footnote markers point at a sources list a post does not have (the engine strips them; this catches
+  // ones typed in). Naming another company publicly is a compliance decision for the approver
+  const markers = citationMarkers(all);
+  if (markers.length) add('citation-markers', 'warn', `Footnote markers ${[...new Set(markers)].slice(0, 4).join(' ')} mean nothing on ${spec.label}.`, 'Remove them; name the source in words if it matters.');
+  const others = companyNames(all, JSON.stringify(profile ?? {}));
+  if (others.length) {
+    add('names-companies', 'warn', `Names ${others.slice(0, 4).join(', ')}${others.length > 4 ? ` and ${others.length - 4} more` : ''}, which the brand profile does not mention.`, 'Check the business may name them publicly. Names you are allowed to use go in Brand → compliance review notes, and stop this warning.');
   }
 
   // --- Platform limits -------------------------------------------------------------------------------

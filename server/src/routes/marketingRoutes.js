@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { marketingController as controller } from '../controllers/marketingController.js';
 import { marketingContentController as content } from '../controllers/marketingContentController.js';
 import { marketingPublishingController as publishing } from '../controllers/marketingPublishingController.js';
+import { marketingToolsController as tools } from '../controllers/marketingToolsController.js';
 import { planningController as planning } from '../controllers/planningController.js';
 
 /**
@@ -88,12 +89,29 @@ export function createMarketingRouter() {
   router.post('/content/:contentId/posted', publishing.markPublished);
   router.get('/publishing', publishing.queue);
 
+  // M6: the dashboard
+  router.get('/dashboard', publishing.dashboard);
+  router.put('/dashboard/targets', publishing.saveTargets);
+  router.post('/dashboard/numbers', publishing.saveNumbers);
+
+  // M6/M7: the toolkit (runs before /:toolId, or "runs" reads as a tool id)
+  router.get('/tools', tools.tools);
+  router.get('/tools/runs', tools.runs);
+  router.get('/tools/runs/:runId', tools.getRun);
+  router.delete('/tools/runs/:runId', tools.deleteRun);
+  router.post('/tools/runs/:runId/actions/:actionId', tools.action);
+  router.post('/tools/:toolId/run', tools.run);
+
   // M4: connections and channels
   router.get('/connections', publishing.connections);
+  // M6: before /connections/:connector/…, or "n8n" and "inbound" read as ids
+  router.get('/connections/n8n/workflow', publishing.n8nWorkflow);
+  router.get('/connections/inbound', publishing.inbound);
   router.post('/connections/:connector/start', publishing.startConnect);
   router.post('/connections/:connector/token', publishing.connectWithToken);
   router.post('/connections/:connectionId/account', publishing.chooseAccount);
   router.post('/connections/:connectionId/sync', publishing.syncChannels);
+  router.put('/connections/:connectionId/accounts', publishing.updateAccounts);
   router.delete('/connections/:connectionId', publishing.disconnect);
   router.patch('/channels/:channelId', publishing.updateChannel);
 

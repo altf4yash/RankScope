@@ -6,6 +6,7 @@ import {
   History,
   CalendarDays,
   FileText,
+  Gauge,
   LayoutDashboard,
   Megaphone,
   Radar,
@@ -13,6 +14,7 @@ import {
   Send,
   Settings2,
   Swords,
+  Wand2,
   Workflow,
   Telescope,
   TrendingUp,
@@ -57,10 +59,12 @@ const NAV = [
     // `match` because all live under /marketing/:siteId/…, which NavLink's prefix rule cannot tell apart
     label: 'Marketing',
     items: [
-      { to: '/marketing/brand', label: 'Brand', icon: Megaphone, match: /^\/marketing(\/brand|\/(?!(plan|content|publishing)\/?$)[^/]+(\/brand)?)?\/?$/ },
+      { to: '/marketing/brand', label: 'Brand', icon: Megaphone, match: /^\/marketing(\/brand|\/(?!(plan|content|publishing|performance|tools)\/?$)[^/]+(\/brand)?)?\/?$/ },
       { to: '/marketing/plan', label: 'Plan', icon: CalendarDays, match: /^\/marketing(\/[^/]+)?\/plan\/?$/ },
       { to: '/marketing/content', label: 'Content', icon: FileText, match: /^\/marketing(\/[^/]+)?\/content\/?$/ },
       { to: '/marketing/publishing', label: 'Publishing', icon: Send, match: /^\/marketing(\/[^/]+)?\/publishing\/?$/ },
+      { to: '/marketing/performance', label: 'Performance', icon: Gauge, match: /^\/marketing(\/[^/]+)?\/performance\/?$/ },
+      { to: '/marketing/tools', label: 'Tools', icon: Wand2, match: /^\/marketing(\/[^/]+)?\/tools\/?$/ },
     ],
   },
 ];

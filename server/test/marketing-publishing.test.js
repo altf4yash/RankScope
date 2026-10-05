@@ -18,7 +18,7 @@ import { approve, reject, withdraw } from '../src/services/marketing/approval/in
 import { approvalHolds, canonicalJson, check, contentHash } from '../src/services/marketing/approval/rules.js';
 import { attachMedia, editContent, keepAttachments, removeContent } from '../src/services/marketing/content/index.js';
 import { specFor } from '../src/services/marketing/content/platforms.js';
-import { idempotencyKey, markPublished, runPublishing, schedulePiece, unschedule } from '../src/services/marketing/publishing/index.js';
+import { deliveriesOf, idempotencyKey, markPublished, runPublishing, schedulePiece, summarize, unschedule } from '../src/services/marketing/publishing/index.js';
 import { imageInfo } from '../src/services/marketing/publishing/media.js';
 import { utcToZoned, zonedToUtc } from '../src/services/marketing/publishing/time.js';
 import { frequenciesFor, planFor, taskById } from '../src/services/automation/schedule.js';
@@ -383,10 +383,45 @@ describe('approval and publishing, end to end (memory stores, fake connector)', 
   test('unscheduling cancels it at the service and leaves it approved', async () => {
     const piece = await insertPiece(site);
     await approve(site, piece.id, {}, person);
-    const scheduled = await schedulePiece(site, piece.id, { channelId: channel.id, date: future(), time: '10:00' }, person);
+    await schedulePiece(site, piece.id, { channelId: channel.id, date: future(), time: '10:00' }, person);
+    // The post's id at the service lives on its delivery (the piece keeps only what was published)
+    const [delivery] = await deliveriesOf(site, piece.id);
     const back = await unschedule(site, piece.id, person);
     assert.equal(back.status, 'approved');
-    assert.deepEqual(calls.at(-1), { action: 'cancel', externalId: scheduled.externalId });
+    assert.deepEqual(calls.at(-1), { action: 'cancel', externalId: delivery.externalId });
+  });
+
+  test('one approval, several destinations: each delivered on its own, one failure does not block the others', async () => {
+    const second = await publishingStore.channels.insert({ siteId: site.id, connectionId: channel.connectionId, connector: 'fake-social', externalId: 'c2', platform: 'linkedin', network: 'linkedinpage', name: 'Second page', enabled: true, details: {} });
+    const piece = await insertPiece(site);
+    await approve(site, piece.id, {}, person);
+    const before = calls.length;
+    const scheduled = await schedulePiece(site, piece.id, { channelIds: [channel.id, second.id, null], date: future(), time: '16:00' }, person);
+    assert.equal(scheduled.status, 'scheduled');
+    const deliveries = await deliveriesOf(site, piece.id);
+    assert.equal(deliveries.length, 3);
+    assert.equal(calls.length - before, 2, 'each connected destination got its own call');
+    assert.equal(new Set(deliveries.map((delivery) => delivery.idempotencyKey)).size, 3, 'one idempotency key per destination');
+
+    // Take one destination off: the others stay scheduled
+    const byHand = deliveries.find((delivery) => !delivery.channelId);
+    await unschedule(site, piece.id, { deliveryId: byHand.id }, person);
+    assert.equal((await deliveriesOf(site, piece.id)).filter((delivery) => delivery.status === 'scheduled').length, 2);
+  });
+
+  test('the piece summarises its destinations', () => {
+    const at = (offset) => new Date(Date.now() + offset).toISOString();
+    assert.equal(summarize([]).status, 'approved');
+    assert.equal(summarize([{ status: 'scheduled', publishAt: at(1000) }, { status: 'published', publishedAt: at(0) }]).status, 'scheduled');
+    const partial = summarize([
+      { status: 'published', publishedAt: at(0), externalId: 'p1', publishedUrl: 'https://x/1', channelId: 'a' },
+      { status: 'publish_failed', error: 'Token expired', channelId: 'b' },
+    ]);
+    assert.equal(partial.status, 'published', 'what went out stays published');
+    assert.match(partial.error, /1 of 2 destinations posted, 1 failed: Token expired/);
+    assert.equal(partial.publishedUrl, 'https://x/1');
+    assert.equal(summarize([{ status: 'publish_failed', error: 'No' }, { status: 'cancelled' }]).status, 'publish_failed');
+    assert.equal(summarize([{ status: 'cancelled' }]).status, 'approved');
   });
 
   test('a passing failure is retried by the tick; an ambiguous one waits for a person', async () => {
@@ -439,7 +474,15 @@ describe('approval and publishing, end to end (memory stores, fake connector)', 
   test('times in the past are refused', async () => {
     const piece = await insertPiece(site);
     await approve(site, piece.id, {}, person);
-    await assert.rejects(schedulePiece(site, piece.id, { date: '2020-01-01', time: '10:00' }, person), /in the past/);
+    await assert.rejects(schedulePiece(site, piece.id, { date: '2020-01-01', time: '10:00' }, person), /has already passed/);
+    // One minute ahead is in the future but under the lead time: said as such, not called "the past"
+    const soon = new Date(Date.now() + 60_000);
+    const local = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(soon);
+    const part = (type) => local.find((entry) => entry.type === type).value;
+    await assert.rejects(
+      schedulePiece(site, piece.id, { date: `${part('year')}-${part('month')}-${part('day')}`, time: `${part('hour')}:${part('minute')}` }, person),
+      /less than 2 minutes away/,
+    );
   });
 
   test('attaching an image to an approved piece sends it back for approval', async () => {

@@ -61,11 +61,34 @@ Rules that hold in every phase:
 | M3 — Campaign & content engine | Campaign builder (goals, brief, dated content plan), one content engine over a platform spec registry (social posts, carousels, Reels/Shorts/video scripts, stories, LinkedIn articles, YouTube, Google Business, landing pages; blogs through the drafts pipeline), hashtags, repurposing, the quality & compliance review, versions | ✅ Done |
 | M4 — Approval & social publishing | Hash-bound approval engine, credential vault, connector interface, Zoho Social (OAuth, data-centre aware, channel sync, schedule/publish/cancel/status), post by hand, image attachments, publishing engine with retries and history, Marketing → Publishing | ✅ Done (Zoho not yet run live) |
 | M5 — Live publishing through Zapier | Server-side Zapier connector via Zapier MCP (Facebook Page post/video, Instagram photo/carousel/Reel, YouTube upload); the app holds scheduled posts for Zapier; video attachments; the final check before approval (keywords, hashtags, hook; reach scored by code; no new figures or names) | ✅ Done (live post waits on Zapier accounts) |
-| M6 — Dashboard & targets | Followers, views, likes, watch minutes per platform against targets; posts against target; monetisation readiness; this week's output. Manual entry first, pulled automatically where a connector can | Next |
-| M7 — Create & viral toolkit | A tool registry (one spec per tool, like `platforms.js`) and Postroom's creation tools: Viral Kit, Virality Engine, Hook Extractor, Humaniser, Comment Drafter, Story Builder stickers/Highlights, Reel Scripter cover lines. Any output can be sent to the content queue | |
-| M8 — Engage & leads | Reply Handler, Engagement Loop, Lead Qualifier, Lead Magnet, a leads pipeline (new → contacted → qualified → won/lost, follow-ups due), Persona Builder from real leads | |
-| M9 — Plan & grow | Growth Planner (90-day realistic targets), Grid Planner, Profile Optimizer, Keyword Mapper (from Search Console), Social Profile SEO | |
-| M10 — Search, PR & link tracker | Press Release, Directory Kit, Backlink Planner, and a link tracker whose "live" status the crawler verifies | |
+| M6 — n8n hub, dashboard & growth ✅ | n8n connector behind the connector interface (signed webhook to an n8n workflow that posts; signed callback with the result), inbound webhooks for metrics, leads and comments, importable n8n workflow templates; dashboard & targets (followers, views, likes, watch time, posts against target, monetisation readiness) fed by n8n/Zapier or typed in; Growth Planner | Next |
+| M7 — Postroom toolkit | One tool registry (a spec per tool, like `platforms.js`); outputs go to the content queue or the leads/link records. Create & viral, Engage & leads (with a leads pipeline), Plan & grow, Search & PR (with a link tracker the crawler verifies) | |
+
+Condensed on 2026-10-05: the agent ends at M7; n8n joins Zapier as the publishing and data hub.
+
+## Phase M6: n8n (what exists)
+
+```
+ RankScope ──POST publish event──────────────▶ n8n workflow (your server, N8N_URL + the site's webhook path)
+   │   header X-RankScope-Secret                  Webhook (Header Auth) → ping? → Switch on platform
+   │                                              → Facebook / Instagram / LinkedIn / X / YouTube node
+   │◀── { ok, externalId, url } ─────────────────  → Respond to Webhook
+   │    or { accepted } … later POST /api/hooks/n8n/:siteId/result
+   │
+   │◀── POST /api/hooks/n8n/:siteId/metrics   (followers, views, likes, watch minutes; per post)
+   │◀── POST /api/hooks/n8n/:siteId/lead      (stored for the leads pipeline, M7)
+   │◀── POST /api/hooks/n8n/:siteId/comment
+```
+
+Approval, the content hash, scheduling (the app holds the time, as for Zapier), retries, history and the final
+check are the same as for every connector; n8n only replaces the last step. n8n's social nodes sign in with the
+business's own developer apps (Meta, LinkedIn, X, Google), which is the price of not paying per task.
+
+**Several accounts per platform.** A connection lists the accounts its workflow posts to (several Facebook Pages,
+LinkedIn profiles…, each with its platform ID). A piece is approved once and scheduled to any or all of them; each
+destination is a delivery with its own status, retry and link, and the piece's status is their summary. The workflow
+reads `account.targetId` from the event; for Facebook it fetches that Page's token with one "Meta access token"
+credential, so adding a Page is a line in RankScope. Other platforms are reached by repurposing the piece.
 
 **Revised 2026-10-03:** the senior's reference app is **Postroom** (a Claude artifact: 25 AI modules, an approval queue,
 publishing through the user's Zapier connector, leads, a link tracker and a dashboard). Its features are to be built

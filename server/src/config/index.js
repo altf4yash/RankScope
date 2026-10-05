@@ -59,6 +59,15 @@ export const config = {
     // `openssl rand -base64 32`. Changing it makes stored tokens unreadable, so accounts must reconnect.
     key: (process.env.VAULT_KEY || '').trim(),
   },
+  n8n: {
+    // The n8n instance every site's workflows live on, e.g. http://localhost:5678 when it runs on this
+    // server. Set by whoever runs the server, never typed into the app, so the screen cannot point the
+    // app at an arbitrary internal address. Each site stores only its webhook path and secret.
+    url: (process.env.N8N_URL || '').trim().replace(/\/+$/, ''),
+    // How n8n reaches this app to report results and send metrics or leads. On the same server, the
+    // API directly (no proxy login in the way); otherwise the app's public URL.
+    appUrl: (process.env.N8N_APP_URL || '').trim().replace(/\/+$/, ''),
+  },
   zohoSocial: {
     // One OAuth client per deployment, from https://api-console.zoho.com (type "Server-based
     // Applications"). Each site connects its own Zoho Social account through it; the tokens that

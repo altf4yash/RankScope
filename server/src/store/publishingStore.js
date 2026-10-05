@@ -78,6 +78,28 @@ const attempts = defineTable({
   },
 });
 
+/** One destination of one approved piece (migration 013): its own state, time, post id and link. */
+const deliveries = defineTable({
+  table: 'marketing_deliveries',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    contentId: { column: 'content_id' },
+    channelId: { column: 'channel_id' },
+    connector: { column: 'connector' },
+    status: { column: 'status' },
+    publishAt: { column: 'publish_at', type: 'datetime' },
+    idempotencyKey: { column: 'idempotency_key' },
+    externalId: { column: 'external_id' },
+    publishedUrl: { column: 'published_url' },
+    publishedAt: { column: 'published_at', type: 'datetime' },
+    error: { column: 'error' },
+    createdBy: { column: 'created_by' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
 /** Every connection field except the sealed credentials, which no list or response ever reads. */
 export const CONNECTION_PUBLIC_FIELDS = Object.keys(connections.spec.fields).filter((name) => name !== 'credentials');
 
@@ -86,6 +108,7 @@ let active = {
   connections: connections.memory(),
   channels: channels.memory(),
   attempts: attempts.memory(),
+  deliveries: deliveries.memory(),
 };
 
 export function useMySqlPublishing(pool) {
@@ -94,6 +117,7 @@ export function useMySqlPublishing(pool) {
     connections: connections.mysql(pool),
     channels: channels.mysql(pool),
     attempts: attempts.mysql(pool),
+    deliveries: deliveries.mysql(pool),
   };
 }
 
@@ -109,5 +133,8 @@ export const publishingStore = {
   },
   get attempts() {
     return active.attempts;
+  },
+  get deliveries() {
+    return active.deliveries;
   },
 };
