@@ -2,13 +2,23 @@ import { contentStore } from '../../../store/contentStore.js';
 import { metricsStore } from '../../../store/metricsStore.js';
 import { HttpError } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
-import { generateJson, isAiConfigured, isGrounded, isProviderConfigured } from '../../ai/aiClient.js';
+import { generateJson, isAiConfigured, nonSearchingProvider } from '../../ai/aiClient.js';
 import { describeProviderError } from '../../ai/providers.js';
 import { recordEvent } from '../../audit/index.js';
+import { createPersona } from '../brand/index.js';
 import { brandDigest, buildBrandContext } from '../brand/context.js';
 import { getDashboard, saveTargets } from '../dashboard/index.js';
+import { leadFromQualifier } from '../leads/index.js';
+import { addLinks } from '../links/index.js';
+import { commentDrafterTool, hookExtractorTool, storyBuilderTool, viralKitTool } from './create.js';
+import { engagementLoopTool, leadMagnetTool, leadQualifierTool, replyHandlerTool } from './engage.js';
 import { publicField, validateInput } from './fields.js';
+import { keywordMapperTool, profileOptimizerTool, socialProfileSeoTool } from './grow.js';
 import { growthTool } from './growth.js';
+import { gridPlannerTool, personaBuilderTool } from './plan.js';
+import { humaniserTool, viralityTool } from './rewrite.js';
+import { backlinkPlannerTool, directoryKitTool, pressReleaseTool } from './search.js';
+import { HUMAN_STYLE } from './style.js';
 
 /**
  * The marketing toolkit: Postroom's modules, each a spec rather than a screen.
@@ -16,12 +26,34 @@ import { growthTool } from './growth.js';
  * A spec declares its fields (validated by `fields.js`), the data it reads (`context`), the JSON shape it
  * returns (`schema`), the prompt, and a `finish` pass where code overrides anything the model must not
  * own (current numbers, compliance lists, sanity checks). One generic runner, one generic screen; a new
- * tool is one file and one line below. Phase 6 ships the Growth Planner; phase 7 adds the rest.
+ * tool is a spec and one line below. Phase 6 shipped the Growth Planner; phase 7 adds the rest, most of
+ * them answering in the shared sections shape (`sections.js`).
  *
  * Every run is stored with its cost, and counted in the site's monthly AI spend.
  */
 
-const TOOLS = [growthTool];
+/** In the order the screen lists them, grouped by `group`. */
+const TOOLS = [
+  viralKitTool,
+  hookExtractorTool,
+  storyBuilderTool,
+  humaniserTool,
+  commentDrafterTool,
+  replyHandlerTool,
+  engagementLoopTool,
+  leadQualifierTool,
+  leadMagnetTool,
+  growthTool,
+  viralityTool,
+  personaBuilderTool,
+  gridPlannerTool,
+  profileOptimizerTool,
+  keywordMapperTool,
+  pressReleaseTool,
+  directoryKitTool,
+  backlinkPlannerTool,
+  socialProfileSeoTool,
+];
 const DAY_MS = 86_400_000;
 
 const toolById = (id) => TOOLS.find((tool) => tool.id === id) ?? null;
@@ -36,7 +68,7 @@ export function listTools() {
     job: tool.job,
     note: tool.note ?? null,
     fields: tool.fields.map(publicField),
-    actions: tool.actions ?? [],
+    actions: (tool.actions ?? []).map(({ id, label }) => ({ id, label })),
   }));
 }
 
@@ -45,14 +77,25 @@ export function listTools() {
  * slipped outside names and figures into copy before; a plan built from the brand's own numbers does not
  * need the web, so a non-searching model is used when one is configured.
  */
-function providerForTools() {
-  if (!isGrounded()) return null;
-  return ['anthropic', 'openai', 'gemini'].find((name) => isProviderConfigured(name)) ?? null;
-}
+const providerForTools = () => nonSearchingProvider();
 
 /** The data a tool declared it reads, loaded once per run. */
 async function loadContext(site, needs = []) {
-  const context = { digest: brandDigest(await buildBrandContext(site)) };
+  const brandContext = await buildBrandContext(site);
+  const profile = brandContext.brand?.profile ?? {};
+  const context = {
+    digest: brandDigest(brandContext),
+    // What tools read beyond the digest: the name, verified facts, personas and platforms
+    brand: {
+      name: profile.brandName || site.name || site.domain,
+      domain: site.domain,
+      personas: brandContext.brand?.personas ?? [],
+      facts: (brandContext.brand?.facts ?? []).filter((fact) => fact.verifiedAt),
+      platforms: profile.contentPreferences?.platforms ?? [],
+    },
+  };
+  if (needs.includes('leads')) context.leads = await metricsStore.leads.find({ siteId: site.id });
+  if (needs.includes('links')) context.links = await metricsStore.links.find({ siteId: site.id });
   if (needs.includes('performance')) {
     context.performance = await getDashboard(site);
     const published = await contentStore.items.find({ siteId: site.id, status: 'published' }, { fields: ['id', 'publishedAt'] });
@@ -80,7 +123,8 @@ export async function runTool(site, toolId, body = {}, actor) {
       label: `marketing:tool:${tool.id}`,
       system: 'You are a senior marketing strategist for the business described below. Be specific to it and honest about what is realistic. Never invent statistics, studies or results.',
       schema: tool.schema,
-      prompt: tool.prompt(values, context),
+      // Every tool that writes copy carries the house style; planning tools do not need it
+      prompt: tool.writes ? `${tool.prompt(values, context)}\n\n${HUMAN_STYLE}` : tool.prompt(values, context),
       provider,
     });
     const output = tool.finish ? tool.finish(generated.data ?? {}, values, context) : generated.data;
@@ -128,19 +172,66 @@ export async function deleteRun(site, runId, actor) {
 }
 
 /**
- * A tool's follow-up action on one of its runs. Growth Planner: set the Performance follower target to
- * the plan's 90-day high (the stretch end of an honest range, not a promise).
+ * What each tool's actions do with a finished run. Kept here, not in the specs, because they write to
+ * other parts of the app (targets, leads, links, the brand); the specs stay pure.
  */
-export async function runAction(site, runId, actionId, actor) {
-  const run = await getRun(site, runId);
-  if (run.status !== 'done') throw new HttpError(409, 'Only a finished run has actions.');
-  if (run.toolId === 'growth' && actionId === 'setFollowerTarget') {
+const ACTIONS = {
+  // The plan's 90-day high: the stretch end of an honest range, not a promise
+  'growth:setFollowerTarget': async (site, run, actor) => {
     const target = run.output?.projection?.high;
     if (!target) throw new HttpError(409, 'This plan has no follower projection to use.');
     const targets = await saveTargets(site, { followers: target }, actor);
     return { targets, message: `Follower target set to ${target.toLocaleString('en-IN')}.` };
-  }
-  throw new HttpError(404, `No action "${actionId}" for this tool.`);
+  },
+  'qualify:saveLead': async (site, run, actor) => {
+    const lead = await leadFromQualifier(site, run, actor);
+    return { lead, message: `Saved "${lead.name}" to leads.` };
+  },
+  'directory:addLinks': async (site, run, actor) => {
+    const items = (run.output?.directories ?? []).map((row) => ({ siteName: row.name, siteUrl: row.url, type: 'Directory', notes: [`Priority: ${row.priority}`, row.cost, row.fill].filter(Boolean).join(' · ') }));
+    const result = await addLinks(site, items, actor, 'Directory Kit');
+    return { ...result, message: `Added ${result.added} to the link tracker${result.skipped ? `, ${result.skipped} already there` : ''}.` };
+  },
+  'backlinks:addLinks': async (site, run, actor) => {
+    const items = (run.output?.opportunities ?? []).map((row) => ({ siteName: row.site, siteUrl: row.domain, type: row.type, target: row.target, notes: [`Effort: ${row.effort}`, row.how].filter(Boolean).join(' · ') }));
+    const result = await addLinks(site, items, actor, 'Backlink Planner');
+    return { ...result, message: `Added ${result.added} to the link tracker${result.skipped ? `, ${result.skipped} already there` : ''}.` };
+  },
+  'pr:addOutlets': async (site, run, actor) => {
+    const table = (run.output?.sections ?? []).map((section) => section.table).find((entry) => entry && /outlet/i.test(entry.columns[0] ?? ''));
+    if (!table) throw new HttpError(409, 'This release has no list of outlets.');
+    const items = table.rows.map((cells) => ({ siteName: cells[0], type: 'News coverage', notes: cells.slice(1).filter(Boolean).join(' · ') }));
+    const result = await addLinks(site, items, actor, 'Press Release');
+    return { ...result, message: `Added ${result.added} outlet(s) to the link tracker to log coverage against.` };
+  },
+  'personas:savePersonas': async (site, run, actor) => {
+    const fresh = (run.output?.personas ?? []).filter((persona) => !persona.exists);
+    if (!fresh.length) throw new HttpError(409, 'Every persona here is already on the brand.');
+    for (const persona of fresh) {
+      await createPersona(
+        site,
+        {
+          name: persona.name,
+          description: [persona.who, persona.closing && `How to close: ${persona.closing}`].filter(Boolean).join('\n'),
+          goals: persona.goals,
+          pains: persona.worries,
+          objections: persona.objections.map((row) => row.objection),
+          channels: persona.channels,
+        },
+        actor,
+      );
+    }
+    return { saved: fresh.length, message: `Saved ${fresh.length} persona(s) to the brand. Every tool can now write for them.` };
+  },
+};
+
+/** A tool's follow-up action on one of its runs. */
+export async function runAction(site, runId, actionId, actor) {
+  const run = await getRun(site, runId);
+  if (run.status !== 'done') throw new HttpError(409, 'Only a finished run has actions.');
+  const action = ACTIONS[`${run.toolId}:${actionId}`];
+  if (!action) throw new HttpError(404, `No action "${actionId}" for this tool.`);
+  return action(site, run, actor);
 }
 
 export { toolById as _toolById };

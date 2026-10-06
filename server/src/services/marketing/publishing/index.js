@@ -29,7 +29,7 @@ import { isValidDate, isValidTime, zonedToUtc } from './time.js';
  *     or two ticks, cannot both send the same post.
  *   * Every call is an attempt row keyed by `sha256(piece | approved hash | channel)`, one key per
  *     delivery. A retry first adopts an earlier success under the same key instead of posting twice.
- *   * A connector that holds time (Zoho) gets the post with its time; for one that cannot (n8n), this
+ *   * A connector that holds time (posting by hand) gets the post with its time; for one that cannot (n8n), this
  *     app holds the delivery and the automation tick publishes it when due. An ambiguous failure
  *     (timeout, 500) is never retried automatically: the post may exist.
  */
@@ -66,7 +66,7 @@ async function find(site, id) {
   return row;
 }
 
-async function timezoneFor(site) {
+export async function timezoneFor(site) {
   const profile = (await marketingStore.getProfile(site.id)) ?? emptyProfile(site.id);
   return timezoneOf(profile, marketOf(profile, config.visibility.country));
 }

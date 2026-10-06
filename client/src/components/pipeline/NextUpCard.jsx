@@ -56,7 +56,7 @@ export function NextUpCard({ nextUp, busy, onWrite }) {
         title="What the agent would write next"
         description="Chosen from the gap queue by priority, not by guess"
         actions={
-          <Button size="sm" onClick={() => onWrite(null)} disabled={busy}>
+          <Button size="sm" needs="write" onClick={() => onWrite(null)} disabled={busy}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
             Write it
           </Button>
@@ -135,6 +135,7 @@ export function NextUpCard({ nextUp, busy, onWrite }) {
                   size="sm"
                   variant="outline"
                   className="h-7 max-w-full text-xs"
+                  needs="write"
                   disabled={busy}
                   onClick={() => onWrite(entry.queueIndex)}
                   title={(entry.reasons ?? []).join(' · ')}

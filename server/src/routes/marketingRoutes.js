@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { marketingController as controller } from '../controllers/marketingController.js';
 import { marketingContentController as content } from '../controllers/marketingContentController.js';
+import { marketingLeadsController as leads } from '../controllers/marketingLeadsController.js';
 import { marketingPublishingController as publishing } from '../controllers/marketingPublishingController.js';
 import { marketingToolsController as tools } from '../controllers/marketingToolsController.js';
 import { planningController as planning } from '../controllers/planningController.js';
@@ -65,6 +66,7 @@ export function createMarketingRouter() {
   router.post('/plans/:planId/write', content.writePlan);
   router.get('/content/formats', content.formats);
   router.post('/content/repurpose', content.repurpose);
+  router.post('/content/import', content.importPiece);
   router.get('/content', content.list);
   router.post('/content', content.create);
   router.get('/content/:contentId', content.get);
@@ -78,6 +80,7 @@ export function createMarketingRouter() {
   router.post('/content/:contentId/reject', publishing.reject);
   router.post('/content/:contentId/withdraw', publishing.withdraw);
   router.put('/content/:contentId/media/:index', publishing.attachMedia);
+  router.post('/content/:contentId/media/:index/upload', publishing.uploadMedia);
   router.post('/content/:contentId/optimize', publishing.optimize);
 
   // M4: publishing
@@ -102,14 +105,30 @@ export function createMarketingRouter() {
   router.post('/tools/runs/:runId/actions/:actionId', tools.action);
   router.post('/tools/:toolId/run', tools.run);
 
+  // M7: the leads pipeline and the link tracker
+  router.get('/leads', leads.leads);
+  router.post('/leads', leads.createLead);
+  router.get('/leads/:leadId', leads.getLead);
+  router.patch('/leads/:leadId', leads.updateLead);
+  router.delete('/leads/:leadId', leads.deleteLead);
+  router.post('/leads/:leadId/activity', leads.logActivity);
+  router.post('/leads/:leadId/plan', leads.plan);
+  router.post('/leads/:leadId/followups', leads.addFollowup);
+  router.post('/leads/:leadId/followups/:followupId', leads.setFollowup);
+  router.get('/links', leads.links);
+  router.get('/links.csv', leads.linksCsv);
+  router.post('/links', leads.createLink);
+  router.patch('/links/:linkId', leads.updateLink);
+  router.delete('/links/:linkId', leads.deleteLink);
+  router.post('/links/:linkId/check', leads.checkLink);
+
   // M4: connections and channels
   router.get('/connections', publishing.connections);
   // M6: before /connections/:connector/…, or "n8n" and "inbound" read as ids
   router.get('/connections/n8n/workflow', publishing.n8nWorkflow);
+  router.post('/connections/n8n/setup', publishing.n8nSetup);
   router.get('/connections/inbound', publishing.inbound);
-  router.post('/connections/:connector/start', publishing.startConnect);
   router.post('/connections/:connector/token', publishing.connectWithToken);
-  router.post('/connections/:connectionId/account', publishing.chooseAccount);
   router.post('/connections/:connectionId/sync', publishing.syncChannels);
   router.put('/connections/:connectionId/accounts', publishing.updateAccounts);
   router.delete('/connections/:connectionId', publishing.disconnect);

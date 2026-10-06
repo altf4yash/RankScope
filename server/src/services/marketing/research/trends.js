@@ -173,7 +173,7 @@ export async function researchTrends({ site, brand, market, from, days = 56, foc
   if (!isTrendResearchConfigured()) {
     return {
       available: false,
-      reason: 'Trend research needs a search-grounded engine (PERPLEXITY_API_KEY). Without one, trends are skipped rather than guessed.',
+      reason: 'Trend research needs a search-grounded engine (a Perplexity API key in App settings). Without one, trends are skipped rather than guessed.',
       items: [],
       events: [],
     };

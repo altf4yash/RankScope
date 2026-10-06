@@ -138,7 +138,18 @@ class MemorySiteStore {
   }
 
   async remove(id) {
+    this.#secrets.delete(id);
     return this.#sites.delete(id);
+  }
+
+  // The publish method's sealed secret (migration 017): never part of the site object
+  #secrets = new Map();
+  async getPublishSecret(id) {
+    return this.#secrets.get(id) ?? null;
+  }
+  async setPublishSecret(id, sealed) {
+    if (sealed == null) this.#secrets.delete(id);
+    else this.#secrets.set(id, sealed);
   }
 }
 
@@ -231,6 +242,15 @@ class MySqlSiteStore {
       updatedAt: toIso(row.updated_at),
     };
   }
+
+  async getPublishSecret(id) {
+    const [rows] = await this.#pool.execute('SELECT publish_secret FROM sites WHERE id = ?', [id]);
+    return rows[0]?.publish_secret ?? null;
+  }
+
+  async setPublishSecret(id, sealed) {
+    await this.#pool.execute('UPDATE sites SET publish_secret = ? WHERE id = ?', [sealed ?? null, id]);
+  }
 }
 
 let active = new MemorySiteStore();
@@ -241,6 +261,9 @@ export function useMySqlSites(pool) {
 }
 
 export const siteStore = {
+  // Sealed with the vault by services/publish/adapters; read nowhere else
+  getPublishSecret: (id) => active.getPublishSecret(id),
+  setPublishSecret: (id, sealed) => active.setPublishSecret(id, sealed),
   create: (input) => active.create(input),
   get: (id) => active.get(id),
   findByDomain: (domain) => active.findByDomain(domain),

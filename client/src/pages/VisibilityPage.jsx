@@ -12,6 +12,7 @@ import { DataTable, Delta, Metric, MetricRow, Panel, PanelHeader, PageTitle, Td,
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
+import { useBlockedReason } from '@/lib/auth';
 import { formatNumber, timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -60,7 +61,7 @@ export function VisibilityPage() {
           title="No sites yet"
           description="Add a site first, then track the questions its customers ask answer engines."
           action={
-            <Button asChild size="sm">
+            <Button asChild needs="admin" size="sm">
               <Link to="/sites">Add a site</Link>
             </Button>
           }
@@ -141,10 +142,10 @@ function SiteVisibility({ siteId, sites }) {
               </SelectContent>
             </Select>
           )}
-          <Button size="sm" variant="outline" className="h-8" onClick={() => setAdding((value) => !value)}>
+          <Button size="sm" variant="outline" className="h-8" needs="write" onClick={() => setAdding((value) => !value)}>
             <Plus className="size-3.5" /> Questions
           </Button>
-          <Button size="sm" className="h-8" onClick={sweep} disabled={!data?.configured || !questionCount || starting || Boolean(running)}>
+          <Button size="sm" className="h-8" needs="approve" onClick={sweep} disabled={!data?.configured || !questionCount || starting || Boolean(running)}>
             {running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
             {running ? `Asking ${running.done}/${running.total}…` : `Run sweep · ~${usd(data?.estimate.usd)}`}
           </Button>
@@ -181,7 +182,7 @@ function SiteVisibility({ siteId, sites }) {
         <Alert className="mb-5">
           <AlertTriangle />
           <AlertDescription>
-            Set <code className="font-mono text-xs">PERPLEXITY_API_KEY</code> in server/.env to measure AI visibility.
+            Add a Perplexity API key in <Link to="/app-settings" className="text-primary hover:underline">App settings</Link> to measure AI visibility.
           </AlertDescription>
         </Alert>
       )}
@@ -200,7 +201,7 @@ function SiteVisibility({ siteId, sites }) {
           title="No questions tracked yet"
           description="Track the questions customers ask ChatGPT and Perplexity. Each sweep asks all of them and records whether the answer cites this site, and who it cites instead."
           action={
-            <Button size="sm" onClick={() => setAdding(true)}>
+            <Button size="sm" needs="write" onClick={() => setAdding(true)}>
               <Plus className="size-3.5" /> Add questions
             </Button>
           }
@@ -383,6 +384,7 @@ function Questions({ data, siteId, onChange }) {
   const [category, setCategory] = useState('all');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null);
+  const removeBlocked = useBlockedReason('write');
 
   const categories = useMemo(() => [...new Set(data.queries.map((q) => q.category).filter(Boolean))], [data.queries]);
   const needle = search.trim().toLowerCase();
@@ -461,7 +463,9 @@ function Questions({ data, siteId, onChange }) {
                     <Td>
                       <button
                         type="button"
-                        className="rounded p-1 text-muted-foreground opacity-60 hover:bg-muted hover:text-red-600 group-hover:opacity-100"
+                        className="rounded p-1 text-muted-foreground opacity-60 hover:bg-muted hover:text-red-600 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        disabled={Boolean(removeBlocked)}
+                        title={removeBlocked ?? undefined}
                         onClick={(event) => {
                           event.stopPropagation();
                           remove(q);

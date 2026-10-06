@@ -65,7 +65,7 @@ export function NoSites() {
       title="No sites yet"
       description="Add a site first; each site is one business with its own brand and plan."
       action={
-        <Button asChild size="sm">
+        <Button asChild needs="admin" size="sm">
           <Link to="/sites">Add a site</Link>
         </Button>
       }

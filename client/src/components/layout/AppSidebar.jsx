@@ -12,14 +12,20 @@ import {
   Radar,
   ScanSearch,
   Send,
+  ClipboardList,
+  KeyRound,
   Settings2,
+  UsersRound,
   Swords,
   Wand2,
+  UserRoundPlus,
+  Link2,
   Workflow,
   Telescope,
   TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/lib/auth';
 
 /**
  * Product navigation.
@@ -33,6 +39,7 @@ const NAV = [
     label: 'Workspace',
     items: [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+      { to: '/report', label: 'Agent report', icon: ClipboardList },
       { to: '/sites', label: 'Sites', icon: Globe },
       { to: '/search', label: 'Search performance', icon: TrendingUp },
       { to: '/visibility', label: 'AI visibility', icon: Radar },
@@ -59,12 +66,14 @@ const NAV = [
     // `match` because all live under /marketing/:siteId/…, which NavLink's prefix rule cannot tell apart
     label: 'Marketing',
     items: [
-      { to: '/marketing/brand', label: 'Brand', icon: Megaphone, match: /^\/marketing(\/brand|\/(?!(plan|content|publishing|performance|tools)\/?$)[^/]+(\/brand)?)?\/?$/ },
+      { to: '/marketing/brand', label: 'Brand', icon: Megaphone, match: /^\/marketing(\/brand|\/(?!(plan|content|publishing|performance|tools|leads|links)\/?$)[^/]+(\/brand)?)?\/?$/ },
       { to: '/marketing/plan', label: 'Plan', icon: CalendarDays, match: /^\/marketing(\/[^/]+)?\/plan\/?$/ },
       { to: '/marketing/content', label: 'Content', icon: FileText, match: /^\/marketing(\/[^/]+)?\/content\/?$/ },
       { to: '/marketing/publishing', label: 'Publishing', icon: Send, match: /^\/marketing(\/[^/]+)?\/publishing\/?$/ },
       { to: '/marketing/performance', label: 'Performance', icon: Gauge, match: /^\/marketing(\/[^/]+)?\/performance\/?$/ },
       { to: '/marketing/tools', label: 'Tools', icon: Wand2, match: /^\/marketing(\/[^/]+)?\/tools\/?$/ },
+      { to: '/marketing/leads', label: 'Leads', icon: UserRoundPlus, match: /^\/marketing(\/[^/]+)?\/leads\/?$/ },
+      { to: '/marketing/links', label: 'Links', icon: Link2, match: /^\/marketing(\/[^/]+)?\/links\/?$/ },
     ],
   },
 ];
@@ -104,6 +113,7 @@ function NavItem({ to, label, icon: Icon, end, match, onNavigate }) {
 }
 
 export function AppSidebar({ onNavigate }) {
+  const { appMode, can } = useAuth();
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center gap-2.5 px-4">
@@ -130,7 +140,9 @@ export function AppSidebar({ onNavigate }) {
       </nav>
 
       {/* Pinned below the scrolling nav so it is always one click away; "New crawl" lives in the top bar */}
-      <div className="border-t p-2">
+      <div className="space-y-0.5 border-t p-2">
+        {appMode && can('admin') && <NavItem to="/users" label="Users" icon={UsersRound} onNavigate={onNavigate} />}
+        {appMode && can('admin') && <NavItem to="/app-settings" label="App settings" icon={KeyRound} onNavigate={onNavigate} />}
         <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} />
       </div>
     </div>

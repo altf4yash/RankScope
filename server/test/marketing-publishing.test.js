@@ -4,16 +4,6 @@ import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { ConnectorError, classifyStatus } from '../src/integrations/connector.js';
 import { _registerForTests } from '../src/integrations/index.js';
-import {
-  buildPostBody,
-  dataCentreFromCallback,
-  messageFor,
-  readError,
-  readPostResult,
-  readPublishStatus,
-  supports,
-  toChannels,
-} from '../src/integrations/zoho-social/shape.js';
 import { approve, reject, withdraw } from '../src/services/marketing/approval/index.js';
 import { approvalHolds, canonicalJson, check, contentHash } from '../src/services/marketing/approval/rules.js';
 import { attachMedia, editContent, keepAttachments, removeContent } from '../src/services/marketing/content/index.js';
@@ -176,83 +166,7 @@ describe('attached images', () => {
   });
 });
 
-describe('Zoho Social shapes', () => {
-  test('the callback data centre is believed only when it is a known Zoho accounts server', () => {
-    assert.equal(dataCentreFromCallback({ accountsServer: 'https://accounts.zoho.eu' }), 'eu');
-    assert.equal(dataCentreFromCallback({ location: 'au' }), 'com.au');
-    // Our client secret is sent to this host: an unknown one is ignored, never used
-    assert.equal(dataCentreFromCallback({ accountsServer: 'https://evil.example', fallback: 'in' }), 'in');
-  });
-
-  test('channels map to our platforms, and two on one network are flagged', () => {
-    const channels = toChannels([
-      { id: 1, network: 'linkedinpage', name: 'Acme', status: 'token_active' },
-      { id: 2, network: 'facebookpage', name: 'Page A', status: 'token_active' },
-      { id: 3, network: 'facebookpage', name: 'Page B', status: 'token_active' },
-      { id: 4, network: 'bluesky', name: 'acme.bsky', status: 'token_reconnect' },
-    ]);
-    assert.deepEqual(channels.map((channel) => channel.platform), ['linkedin', 'facebook', 'facebook', null]);
-    assert.equal(channels[1].details.sharedNetwork, true);
-    assert.equal(channels[0].details.sharedNetwork, false);
-    assert.equal(channels[3].active, false);
-  });
-
-  test('refuses what the API cannot post, with a reason', () => {
-    const channel = (network) => toChannels([{ id: 1, network, name: 'x', status: 'token_active' }])[0];
-    const image = { url: 'https://x/a.png', width: 1080, height: 1350 };
-    assert.equal(supports({ platform: 'linkedin', format: 'post', media: [] }, channel('linkedinpage')).ok, true);
-    assert.match(supports({ platform: 'instagram', format: 'post', media: [{ type: 'image' }] }, channel('instagram')).reason, /needs an image/);
-    assert.equal(supports({ platform: 'instagram', format: 'post', media: [image] }, channel('instagram')).ok, true);
-    assert.match(supports({ platform: 'instagram', format: 'reel', media: [image] }, channel('instagram')).reason, /video/);
-    assert.match(supports({ platform: 'x', format: 'post', body: { thread: ['two'] }, media: [] }, channel('twitter')).reason, /threads/);
-    assert.match(supports({ platform: 'linkedin', format: 'carousel', media: [image] }, channel('linkedinpage')).reason, /two attached images/);
-    assert.match(supports({ platform: 'youtube', format: 'video', media: [] }, channel('youtube')).reason, /videos/);
-  });
-
-  test('builds the documented request body: network + brand, epoch milliseconds, measured media', () => {
-    const body = buildPostBody(
-      { platform: 'linkedin', text: 'Hello', channel: { network: 'linkedinpage' } },
-      { brandId: 99, uploaded: [{ filePath: '/ViewProfilePicture.do?fileId=1', name: 'a.jpg', size: 10, format: 'jpg', width: 1080, height: 1350, altText: 'A dog' }], scheduleAt: '2026-10-06T04:30:00.000Z' },
-    );
-    assert.deepEqual(body, {
-      post: {
-        messages: [
-          {
-            channels: [{ network: 'linkedinpage', brand_id: '99' }],
-            message: 'Hello',
-            has_media: 'image',
-            medias: [{ file_path: '/ViewProfilePicture.do?fileId=1', name: 'a.jpg', size: 10, type: 'image', format: 'jpg', width: 1080, height: 1350, alt_text: 'A dog' }],
-          },
-        ],
-        schedule_time: 1791261000000,
-        type: 'schedule',
-      },
-    });
-  });
-
-  test('a Google Business button line is not posted literally', () => {
-    assert.equal(messageFor({ platform: 'google_business', text: 'Now open\n\nCall us\n\n[Learn more]' }), 'Now open\n\nCall us');
-    assert.equal(messageFor({ platform: 'linkedin', text: 'Keep [this] text' }), 'Keep [this] text');
-  });
-
-  test('HTTP 200 is not success: each answer is read for what it says', () => {
-    assert.deepEqual(readPostResult({ data: [{ success: true, post_id: '37715000010618020', brand_id: '5', is_approval_needed: false, message: 'All set!' }] }, '5'), {
-      ok: true,
-      postId: '37715000010618020',
-      approvalNeeded: false,
-      message: 'All set!',
-    });
-    assert.equal(readPostResult({ data: [{ success: false, message: 'Invalid' }] }, '5').ok, false);
-    assert.equal(readPublishStatus({ data: [{ network: 'facebookpage', status: 'published', post_id: '1_2' }] }, 'facebookpage').state, 'published');
-    assert.deepEqual(readPublishStatus({ data: [{ network: 'bluesky', status: 'unpublished', error: { code: 3, message: "Sorry, we couldn't publish this." } }] }, 'bluesky'), {
-      state: 'failed',
-      error: "Sorry, we couldn't publish this.",
-    });
-    assert.equal(readPublishStatus({ data: [{ network: 'instagram', status: 'scheduled' }] }, 'instagram').state, 'scheduled');
-    assert.deepEqual(readError({ error: { code: 401, message: 'INVALID_OAUTHTOKEN' } }, 401), { code: 'INVALID_OAUTHTOKEN', message: 'INVALID_OAUTHTOKEN', oauth: true });
-    assert.equal(readError({ code: 'API_NOT_ALLOWED', message: 'API Access is Restricted.' }, 403).code, 'API_NOT_ALLOWED');
-  });
-
+describe('connector errors', () => {
   test('only a refusal the service certainly did not act on is retryable', () => {
     assert.deepEqual(classifyStatus(503), { retryable: true, ambiguous: false });
     assert.deepEqual(classifyStatus(500), { retryable: false, ambiguous: true });
@@ -282,7 +196,7 @@ describe('approval and publishing, end to end (memory stores, fake connector)', 
   const fake = {
     id: 'fake-social',
     label: 'Fake Social',
-    capabilities: { oauth: false, channels: true, schedule: true, publishNow: true, cancel: true, status: true, media: ['image'], metrics: false },
+    capabilities: { channels: true, schedule: true, publishNow: true, cancel: true, status: true, media: ['image'], metrics: false },
     supports: () => ({ ok: true }),
     async schedule(context, post) {
       calls.push({ action: 'schedule', post, credentials: context.credentials });

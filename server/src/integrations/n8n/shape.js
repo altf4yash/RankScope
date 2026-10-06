@@ -102,6 +102,11 @@ const attached = (media, kind) => (media ?? []).filter((item) => item?.url && (k
  */
 export function supports(piece, channel) {
   const videoFormat = ['reel', 'short', 'video'].includes(piece.format);
+  const hasMedia = (piece.media ?? []).some((item) => item?.url);
+  // What the starter workflow cannot post is refused here, at scheduling, rather than at publishing time
+  if (piece.format === 'story') return { ok: false, reason: 'Stories are posted by hand.' };
+  if (channel?.platform === 'x' && (hasMedia || (piece.body?.thread ?? []).filter(Boolean).length)) return { ok: false, reason: 'the n8n workflow posts single text posts to X; threads and posts with images go by hand.' };
+  if (channel?.platform === 'linkedin' && attached(piece.media, 'video').length) return { ok: false, reason: 'the n8n workflow posts text and images to LinkedIn; video goes by hand for now.' };
   if (videoFormat && !attached(piece.media, 'video').length) return { ok: false, reason: 'attach the video (a public link) first.' };
   if (channel?.platform === 'youtube' && !videoFormat) return { ok: false, reason: 'YouTube takes videos only.' };
   if (channel?.platform === 'instagram' && !(piece.media ?? []).some((item) => item?.url)) return { ok: false, reason: 'Instagram needs an image or a video. Attach one first.' };

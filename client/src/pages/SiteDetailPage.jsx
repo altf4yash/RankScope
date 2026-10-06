@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SiteForm } from '@/components/sites/SiteForm';
+import { PublishingCard } from '@/components/sites/PublishingCard';
 import { ScoreTrend } from '@/components/sites/ScoreTrend';
 import {
   DataTable,
@@ -26,6 +27,7 @@ import {
 import { EmptyState } from '@/components/shared';
 import { useSite, useSites } from '@/hooks/useSites';
 import { useJobs } from '@/hooks/useJobs';
+import { useBlockedReason } from '@/lib/auth';
 import { formatNumber, timeAgo } from '@/lib/format';
 
 const STATUS_TONE = {
@@ -44,6 +46,7 @@ export function SiteDetailPage() {
   const { update, remove } = useSites();
   const { jobs } = useJobs();
   const [editing, setEditing] = useState(false);
+  const editBlocked = useBlockedReason('admin');
 
   useEffect(() => setEditing(false), [siteId]);
 
@@ -80,10 +83,10 @@ export function SiteDetailPage() {
                 <TrendingUp className="size-3.5" /> Search performance
               </Link>
             </Button>
-            <Button variant="outline" size="sm" className="h-8" onClick={() => setEditing((value) => !value)}>
+            <Button variant="outline" size="sm" className="h-8" needs="admin" onClick={() => setEditing((value) => !value)}>
               <Pencil className="size-3.5" /> {editing ? 'Cancel' : 'Edit'}
             </Button>
-            <Button size="sm" className="h-8" asChild>
+            <Button size="sm" className="h-8" asChild needs="write">
               <Link to={`/crawl/new?siteId=${site.id}`}>
                 <Play className="size-3.5" /> Crawl now
               </Link>
@@ -108,6 +111,7 @@ export function SiteDetailPage() {
               variant="ghost"
               size="sm"
               className="h-8 text-red-600 hover:bg-red-500/10 hover:text-red-600"
+              needs="admin"
               onClick={async () => {
                 // Crawls survive; the foreign key nulls their site_id rather than cascading
                 if (!window.confirm(`Remove ${site.name}? Its crawls are kept but will no longer be grouped here.`)) return;
@@ -165,7 +169,13 @@ export function SiteDetailPage() {
               {(!site.industry || !site.audience || !site.categories?.length) && (
                 <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
                   Filling these in makes the agent's research and writing specific to this site.{' '}
-                  <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setEditing(true)}>
+                  <button
+                    type="button"
+                    className="underline underline-offset-2 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={Boolean(editBlocked)}
+                    title={editBlocked ?? undefined}
+                    onClick={() => setEditing(true)}
+                  >
                     Complete it
                   </button>
                 </div>
@@ -175,6 +185,8 @@ export function SiteDetailPage() {
         </>
       )}
 
+      <PublishingCard site={site} />
+
       <Panel>
         <PanelHeader title="Crawls" description={`${siteJobs.length} for this site`} />
         {siteJobs.length === 0 ? (
@@ -183,7 +195,7 @@ export function SiteDetailPage() {
             title="No crawls yet"
             description="Run a crawl to record this site's first scores."
             action={
-              <Button asChild size="sm">
+              <Button asChild needs="write" size="sm">
                 <Link to={`/crawl/new?siteId=${site.id}`}>Crawl now</Link>
               </Button>
             }

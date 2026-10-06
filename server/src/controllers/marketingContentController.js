@@ -9,6 +9,7 @@ import {
   removeContent,
   repurpose,
   writeCampaign,
+  importPiece,
   writeOne,
   writePlan,
 } from '../services/marketing/content/index.js';
@@ -56,6 +57,12 @@ export const marketingContentController = {
   async create(req, res) {
     const site = await findSite(req.params.id);
     res.status(202).json({ content: await writeOne(site, req.body ?? {}, req.actor) });
+  },
+
+  /** POST /content/import `{ platform, text, title?, source? }` — a tool's ready-to-paste post, as a piece for approval */
+  async importPiece(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(201).json({ content: await importPiece(site, req.body ?? {}, req.actor) });
   },
 
   /** POST /content/repurpose `{ contentId | publicationId, targets: [{ platform, format }] }` */

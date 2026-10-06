@@ -1,4 +1,11 @@
 import 'dotenv/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/*
+ * Settings from server/.env. Most of them can also be saved on the App settings screen
+ * (services/settings), which writes over the values here at startup; see docs/CONFIG.md.
+ */
 
 const num = (value, fallback) => {
   const parsed = Number(value);
@@ -34,6 +41,8 @@ export const config = {
     // Service account JSON key, relative to server/. The account must be added as a user on each
     // Search Console property; there is no OAuth flow and no refresh token to store.
     keyFile: (process.env.GSC_KEY_FILE || '').trim(),
+    // The same key pasted on the App settings screen (services/settings); wins over keyFile when set
+    serviceAccountJson: '',
     pagespeedApiKey: (process.env.PAGESPEED_API_KEY || '').trim(),
   },
   revalidate: {
@@ -42,17 +51,31 @@ export const config = {
     url: (process.env.REVALIDATE_URL || '').trim(),
     token: (process.env.REVALIDATE_TOKEN || '').trim(),
   },
+  media: {
+    // Free stock photos and videos for the visuals the marketing agent makes (Media studio, M8)
+    pixabayApiKey: (process.env.PIXABAY_API_KEY || '').trim(),
+    // Uploaded images and videos (served at /api/public/media). Back it up with the database.
+    dir: process.env.MEDIA_DIR ? path.resolve(process.env.MEDIA_DIR) : fileURLToPath(new URL('../../uploads/media/', import.meta.url)),
+  },
   identity: {
     // Who is making a request. The app has no login of its own: the reverse proxy authenticates, and
     // the app records the username it was handed so approvals and the audit trail name a person.
     //   basic  - the username from the proxy's Basic auth header (Apache forwards it by default)
     //   header - a header the proxy sets, e.g. `RequestHeader set X-Remote-User %{REMOTE_USER}s`
     //   none   - everyone is anonymous
-    // Only trust either when the API port is reachable through the proxy alone.
+    //   app    - sign-in inside the app: passwords, sessions, invites and roles (services/auth). The
+    //            proxy's Basic auth can then be removed; the app still must not be reachable around it.
+    //            While nobody can sign in, a default admin "Admin" / "Admin@123" is created, and must
+    //            choose a new password at its first sign-in
+    // Only trust basic/header when the API port is reachable through the proxy alone.
     mode: (process.env.IDENTITY_MODE || 'basic').trim().toLowerCase(),
     header: (process.env.IDENTITY_HEADER || 'x-remote-user').trim().toLowerCase(),
-    // Local development has no proxy; this names the person instead of "anonymous"
+    // Local development has no proxy; this names the person instead of "anonymous". Ignored in app mode
     devUser: (process.env.IDENTITY_DEV_USER || '').trim(),
+    // App mode: how long a session lasts without use, in days
+    sessionDays: Math.max(1, Number(process.env.SESSION_DAYS) || 14),
+    // App mode: send the session cookie over HTTPS only. Defaults to on when PUBLIC_BASE_URL is https
+    secureCookies: process.env.SECURE_COOKIES ? process.env.SECURE_COOKIES === 'true' : /^https:/i.test(process.env.PUBLIC_BASE_URL || ''),
   },
   vault: {
     // Encrypts connector credentials at rest (AES-256-GCM). 32 bytes, base64 or hex:
@@ -67,22 +90,13 @@ export const config = {
     // How n8n reaches this app to report results and send metrics or leads. On the same server, the
     // API directly (no proxy login in the way); otherwise the app's public URL.
     appUrl: (process.env.N8N_APP_URL || '').trim().replace(/\/+$/, ''),
+    // Optional: n8n's own API key (n8n → Settings → n8n API). With it, RankScope builds each site's
+    // workflow and credentials in n8n itself; without it, the workflow is downloaded and imported by hand
+    apiKey: (process.env.N8N_API_KEY || '').trim(),
+    // Where a person opens n8n's editor (https://n8n.regtechapi.in on the server); defaults to N8N_URL
+    editorUrl: (process.env.N8N_EDITOR_URL || process.env.N8N_URL || '').trim().replace(/\/+$/, ''),
   },
-  zohoSocial: {
-    // One OAuth client per deployment, from https://api-console.zoho.com (type "Server-based
-    // Applications"). Each site connects its own Zoho Social account through it; the tokens that
-    // result are per site and live in the vault, never here.
-    clientId: (process.env.ZOHO_CLIENT_ID || '').trim(),
-    clientSecret: (process.env.ZOHO_CLIENT_SECRET || '').trim(),
-    // Must match the redirect URI registered on the client exactly. Defaults to this server's callback.
-    redirectUri: (process.env.ZOHO_REDIRECT_URI || '').trim(),
-  },
-  zapier: {
-    // Zapier MCP's one endpoint (Streamable HTTP). Each site connects with its own connection token,
-    // created at mcp.zapier.com and stored in the vault; the token is never configured here.
-    mcpUrl: (process.env.ZAPIER_MCP_URL || 'https://mcp.zapier.com/api/v1/connect').trim(),
-  },
-  // Where people reach this app (the proxy's URL), for OAuth redirects. Falls back to the request's host.
+  // Where people reach this app (the proxy's URL), for invite and reset links. Falls back to the request's host.
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
   publicApi: {
     // `/api/public/*` serves published articles to the website's build. It is public content by

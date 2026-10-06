@@ -53,7 +53,7 @@ function NewIdea({ siteId, platforms, onDone }) {
         <SelectField id="idea-priority" label="Priority" value={form.priority} onChange={(value) => set('priority')(value ?? 'medium')} options={['high', 'medium', 'low']} empty="Medium" />
       </div>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={saving || !form.title.trim()}>
+        <Button type="submit" size="sm" needs="write" disabled={saving || !form.title.trim()}>
           {saving && <Loader2 className="animate-spin" />} Add to backlog
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={() => onDone(false)}>
@@ -86,16 +86,16 @@ function IdeaRow({ idea, busy, onAction }) {
         </button>
         <div className="flex shrink-0 gap-1">
           {idea.status !== 'rejected' && idea.status !== 'done' && (
-            <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" disabled={busy} onClick={() => onAction(idea, 'reject')}>
+            <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" needs="write" disabled={busy} onClick={() => onAction(idea, 'reject')}>
               <X className="size-3.5" /> Reject
             </Button>
           )}
           {idea.status === 'rejected' && (
-            <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" disabled={busy} onClick={() => onAction(idea, 'backlog')}>
+            <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" needs="write" disabled={busy} onClick={() => onAction(idea, 'backlog')}>
               <Undo2 className="size-3.5" /> To backlog
             </Button>
           )}
-          <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" title="Delete" disabled={busy} onClick={() => onAction(idea, 'delete')}>
+          <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" needs="write" title="Delete" disabled={busy} onClick={() => onAction(idea, 'delete')}>
             <Trash2 className="size-3.5" />
           </Button>
           <ChevronDown className={cn('mt-1.5 size-4 text-muted-foreground transition-transform', open && 'rotate-180')} />
@@ -147,7 +147,7 @@ export function IdeasPanel({ siteId, ideas, platforms, onChanged }) {
         title="Ideas"
         description="Each one points at the research evidence behind it"
         actions={
-          <Button size="sm" variant="outline" className="h-7 text-[13px]" onClick={() => setAdding(true)}>
+          <Button size="sm" variant="outline" className="h-7 text-[13px]" needs="write" onClick={() => setAdding(true)}>
             <Plus className="size-3.5" /> Add idea
           </Button>
         }

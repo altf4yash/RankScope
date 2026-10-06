@@ -167,6 +167,7 @@ function SitePlan({ siteId, sites }) {
             size="sm"
             variant="outline"
             className="h-8"
+            needs="write"
             disabled={Boolean(busy)}
             onClick={research}
             title={trendsConfigured ? 'Includes live trends from a search-grounded engine (about $0.01)' : 'Uses the platform\'s own data; free'}
@@ -187,7 +188,7 @@ function SitePlan({ siteId, sites }) {
                 </option>
               ))}
             </select>
-            <Button size="sm" className="h-8 rounded-l-none" disabled={Boolean(busy)} onClick={() => plan()}>
+            <Button size="sm" className="h-8 rounded-l-none" needs="write" disabled={Boolean(busy)} onClick={() => plan()}>
               {busy === 'plan' ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
               Plan
             </Button>

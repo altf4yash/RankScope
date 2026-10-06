@@ -1,8 +1,9 @@
 /**
  * A tool's input fields, validated in one place. Pure.
  *
- * Kinds: text | textarea | select (one of `options`) | platforms (several of the brand's platforms) |
- * number. A tool spec lists its fields; the screen renders them and the server checks them here, so
+ * Kinds: text | textarea | select (one of `options`) | platform (one; `options` may narrow it) |
+ * platforms (several of the brand's platforms) | persona (an audience segment, offered from the
+ * brand's personas) | number. A tool spec lists its fields; the screen renders them and the server checks them here, so
  * the two can never disagree about what a tool accepts.
  */
 
@@ -37,6 +38,20 @@ export function validateInput(fields, body = {}) {
         if (!field.options.includes(raw)) return { error: `"${field.label}" must be one of: ${field.options.join(', ')}.` };
         values[field.key] = raw;
         break;
+      case 'platform': {
+        // One platform; a field may narrow the list (`options`) to the ones it can write for
+        const allowed = field.options ?? TOOL_PLATFORMS;
+        if (!allowed.includes(String(raw))) return { error: `"${field.label}" must be one of: ${allowed.join(', ')}.` };
+        values[field.key] = String(raw);
+        break;
+      }
+      case 'persona': {
+        // An audience segment: the screen offers the brand's personas, and a person may type another
+        const text = String(raw).trim();
+        if (text.length > 120) return { error: `"${field.label}" is too long.` };
+        values[field.key] = text;
+        break;
+      }
       case 'platforms': {
         const list = [...new Set((Array.isArray(raw) ? raw : [raw]).map(String))];
         const unknown = list.find((platform) => !TOOL_PLATFORMS.includes(platform));

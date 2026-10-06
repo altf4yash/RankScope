@@ -12,14 +12,17 @@ import { isGscConfigured, syncSite } from '../gsc/sync.js';
 import { enqueue as enqueuePageSpeed, isPageSpeedConfigured } from '../pagespeed/index.js';
 import { generateDraft } from '../pipeline/index.js';
 import { checkAllPublications } from '../publish/liveCheck.js';
-import { agentActor } from '../audit/index.js';
+import { agentActor, recordEvent } from '../audit/index.js';
 import { generatePlan, listPlans } from '../marketing/planning/index.js';
 import { runResearch } from '../marketing/research/index.js';
 import { runPublishing } from '../marketing/publishing/index.js';
+import { runLinkChecks } from '../marketing/links/index.js';
+import { metricsStore } from '../../store/metricsStore.js';
 import { isTrendResearchConfigured } from '../marketing/research/trends.js';
 import { publicationStore } from '../../store/publicationStore.js';
 import { isEngineConfigured } from '../visibility/engine.js';
 import { startSweep } from '../visibility/index.js';
+import { runAlerts } from '../alerts/index.js';
 import { estimateMonthly, monthStart, planFor, taskById } from './schedule.js';
 
 /**
@@ -165,6 +168,11 @@ const RUNNERS = {
     const problems = checks.filter((check) => ['mismatch', 'missing', 'still_live', 'error'].includes(check.status)).length;
     return `${live} on the website${problems ? `, ${problems} need attention` : ''}`;
   },
+  alerts: async (site) => {
+    const { raised, checked } = await runAlerts(site);
+    if (!checked.gsc && !checked.visibility) return skip('no Search Console week or second visibility sweep to compare yet');
+    return raised.length ? `raised ${raised.length} alert(s)` : 'nothing new';
+  },
   marketingplan: async (site) => {
     // Next week only, and never over a plan that already exists: a person may be editing it
     const nextMonday = nextMondayUtc();
@@ -180,6 +188,12 @@ const RUNNERS = {
   // Confirms scheduled posts went out, recovers interrupted ones, retries passing failures. Only ever
   // acts on pieces a person approved and scheduled
   publishing: (site) => runPublishing(site),
+  linkcheck: async (site) => {
+    const tracked = (await metricsStore.links.find({ siteId: site.id })).filter((link) => link.url && ['live', 'submitted'].includes(link.status));
+    if (!tracked.length) return skip('no live or submitted links with a URL yet');
+    const result = await runLinkChecks(site);
+    return `checked ${result.checked} link(s): ${result.found} linking${result.lost ? `, ${result.lost} lost their link` : ''}`;
+  },
   drafts: async (site) => {
     const draft = await generateDraft(site);
     return `drafted "${draft.title}" ($${(draft.costUsd ?? 0).toFixed(4)})`;
@@ -227,6 +241,26 @@ export async function buildPlan(site, { now = new Date() } = {}) {
 // ---------------------------------------------------------------------------------------------------
 // The runner
 
+/**
+ * Every run the scheduler makes goes in the audit trail as the "scheduler" agent, with the task's own
+ * reason for running at that frequency, so "what did it do on its own, and why" has an answer (the
+ * agent report reads it). The every-15-minutes publishing check is left out: each post it sends is
+ * already audited on its own, and a row per tick would bury everything else.
+ */
+function logRun(site, task, { result = null, error = null }) {
+  if (task.frequency === 'continuous') return;
+  recordEvent({
+    actor: agentActor('scheduler'),
+    siteId: site.id,
+    action: 'automation.run',
+    entityType: 'automation_task',
+    entityId: task.id,
+    summary: `${task.label}: ${error ? 'failed' : typeof result === 'string' ? result : 'done'}`,
+    details: { task: task.id, frequency: task.frequency, why: task.why },
+    ...(error ? { error } : {}),
+  });
+}
+
 /** Runs whatever is due for one site. Returns what it did, for the log and for tests. */
 export async function runDueTasks(site, io, { now = new Date() } = {}) {
   const plan = await buildPlan(site, { now });
@@ -244,9 +278,11 @@ export async function runDueTasks(site, io, { now = new Date() } = {}) {
       await automationStore.markRun(site.id, task.id, new Date().toISOString());
       ran.push({ task: task.id, detail: result });
       logger.info(`Automation: ${site.domain} ${task.id} — ${result}`);
+      logRun(site, task, { result });
     } catch (err) {
       logger.warn(`Automation: ${site.domain} ${task.id} failed: ${err.message}`);
       ran.push({ task: task.id, error: err.message });
+      logRun(site, task, { error: err });
     }
   }
   return ran;

@@ -326,7 +326,7 @@ export function ProfileForm({ profile, options, suggestion, onSave }) {
         </FormSection>
 
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" needs="write" disabled={saving}>
             {saving ? <Loader2 className="animate-spin" /> : <Save />}
             Save brand
           </Button>

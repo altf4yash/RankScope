@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
-import { ExternalLink, Globe, Loader2, RefreshCw } from 'lucide-react';
+import { Download, ExternalLink, Globe, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DataTable, Metric, MetricRow, Panel, PanelHeader, StateDot, Td, Th } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
+import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { LiveStatus } from './LiveStatus';
 
@@ -58,7 +59,7 @@ export function PublishedList({ data, siteId, busy, onCheckAll, onCheck }) {
           title="Published articles"
           description="Checked after every publish, once a day, and on demand"
           actions={
-            <Button size="sm" variant="outline" className="h-7 text-[13px]" disabled={busy === 'check:all'} onClick={onCheckAll}>
+            <Button size="sm" variant="outline" className="h-7 text-[13px]" needs="write" disabled={busy === 'check:all'} onClick={onCheckAll}>
               {busy === 'check:all' ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
               Check all
             </Button>
@@ -112,10 +113,19 @@ export function PublishedList({ data, siteId, busy, onCheckAll, onCheck }) {
                 </Td>
                 <Td className="align-top">
                   <div className="flex justify-end">
+                    {/* The article as a file: for a site published by hand, or anyone who wants a copy */}
+                    {['md', 'json'].map((format) => (
+                      <Button key={format} asChild size="sm" variant="ghost" className="h-7 px-1.5 text-xs text-muted-foreground" title={format === 'md' ? 'Download as Markdown with front matter' : 'Download as JSON (what the content API serves)'}>
+                        <a href={api.publicationDownloadUrl(siteId, row.id, format)} download>
+                          <Download className="size-3.5" />.{format}
+                        </a>
+                      </Button>
+                    ))}
                     <Button
                       size="sm"
                       variant="ghost"
                       className="h-7 text-xs text-muted-foreground"
+                      needs="write"
                       disabled={busy === `check:${row.id}` || busy === 'check:all'}
                       onClick={() => onCheck(row)}
                       title="Fetch the page now and see whether it shows this article"

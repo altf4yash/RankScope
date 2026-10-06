@@ -1,0 +1,144 @@
+/**
+ * Every setting the App settings screen manages. Pure.
+ *
+ * A setting's `key` is also where it lives in `config` (`ai.perplexity.apiKey` is
+ * `config.ai.perplexity.apiKey`), so the code that reads config does not change: a saved value is
+ * written over the one that came from server/.env. `env` names the variable it replaces, which still
+ * works as the fallback.
+ *
+ * Not here on purpose — they stay in server/.env:
+ *   DATABASE_URL     needed to reach the database these settings live in
+ *   VAULT_KEY        encrypts the secrets below; it cannot sit next to them
+ *   IDENTITY_MODE    a wrong value saved from a screen could lock everyone out
+ *   PUBLIC_BASE_URL  cookies and links depend on it; fixed when the server is set up
+ *   N8N_URL          only whoever runs the server may aim the app at an internal address
+ */
+
+export const GROUPS = [
+  { id: 'ai', label: 'AI', description: 'Which AI writes, and the keys it uses. Perplexity is also used for trends and AI visibility whatever the provider.' },
+  { id: 'google', label: 'Google', description: 'Search Console and PageSpeed.' },
+  { id: 'n8n', label: 'n8n', description: 'The n8n address itself is a server setting (N8N_URL); these are optional.' },
+  { id: 'media', label: 'Media', description: 'Stock photos and videos for the images, carousels and Reels the marketing agent makes.' },
+  { id: 'website', label: 'Website', description: 'The blog renderer is pinged when an article is published or withdrawn, so it shows at once.' },
+  { id: 'crawler', label: 'Crawler', description: 'Limits for every crawl, including scheduled and competitor crawls.' },
+  { id: 'visibility', label: 'AI visibility', description: 'Perplexity questions asked in each sweep.' },
+];
+
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
+
+export const SETTINGS = [
+  { key: 'ai.provider', group: 'ai', label: 'AI provider', type: 'select', options: ['perplexity', 'anthropic', 'gemini', 'openai'], env: 'AI_PROVIDER' },
+  { key: 'ai.perplexity.apiKey', group: 'ai', label: 'Perplexity API key', type: 'secret', env: 'PERPLEXITY_API_KEY' },
+  { key: 'ai.perplexity.model', group: 'ai', label: 'Perplexity model', type: 'model', env: 'PERPLEXITY_MODEL' },
+  { key: 'ai.anthropic.apiKey', group: 'ai', label: 'Anthropic API key', type: 'secret', env: 'ANTHROPIC_API_KEY' },
+  { key: 'ai.anthropic.model', group: 'ai', label: 'Anthropic model', type: 'model', env: 'ANTHROPIC_MODEL' },
+  { key: 'ai.gemini.apiKey', group: 'ai', label: 'Gemini API key', type: 'secret', env: 'GEMINI_API_KEY' },
+  { key: 'ai.gemini.model', group: 'ai', label: 'Gemini model', type: 'model', env: 'GEMINI_MODEL' },
+  { key: 'ai.openai.apiKey', group: 'ai', label: 'OpenAI API key', type: 'secret', env: 'OPENAI_API_KEY' },
+  { key: 'ai.openai.model', group: 'ai', label: 'OpenAI model', type: 'model', env: 'OPENAI_MODEL' },
+
+  {
+    key: 'google.serviceAccountJson',
+    group: 'google',
+    label: 'Search Console service account',
+    type: 'serviceAccount',
+    env: 'GSC_KEY_FILE',
+    hint: 'Paste the JSON key file of the Google Cloud service account. Then add its email as a user on each Search Console property.',
+  },
+  { key: 'google.pagespeedApiKey', group: 'google', label: 'PageSpeed API key', type: 'secret', env: 'PAGESPEED_API_KEY' },
+
+  { key: 'n8n.apiKey', group: 'n8n', label: 'n8n API key', type: 'secret', env: 'N8N_API_KEY', hint: 'n8n → Settings → n8n API. With it, "Set up n8n" builds each site\'s workflow in n8n.' },
+  { key: 'n8n.editorUrl', group: 'n8n', label: 'n8n editor address', type: 'url', env: 'N8N_EDITOR_URL', hint: 'Where people open n8n, e.g. https://n8n.regtechapi.in. Used for "Open in n8n" links.' },
+
+  { key: 'media.pixabayApiKey', group: 'media', label: 'Pixabay API key', type: 'secret', env: 'PIXABAY_API_KEY', hint: 'Free: sign in at pixabay.com, then open pixabay.com/api/docs; the key is under Parameters.' },
+
+  { key: 'revalidate.url', group: 'website', label: 'Blog renderer ping address', type: 'url', env: 'REVALIDATE_URL', hint: 'Empty: no ping; a new article shows within the renderer\'s own refresh (about a minute).' },
+  { key: 'revalidate.token', group: 'website', label: 'Blog renderer ping token', type: 'secret', env: 'REVALIDATE_TOKEN' },
+
+  { key: 'crawler.maxPagesLimit', group: 'crawler', label: 'Most pages per crawl', type: 'number', min: 1, max: 2000, env: 'CRAWLER_MAX_PAGES_LIMIT' },
+  { key: 'crawler.concurrency', group: 'crawler', label: 'Pages fetched at once', type: 'number', min: 1, max: 10, env: 'CRAWLER_CONCURRENCY' },
+  { key: 'crawler.delayMs', group: 'crawler', label: 'Pause between fetches (ms)', type: 'number', min: 0, max: 10000, env: 'CRAWLER_DELAY_MS' },
+
+  { key: 'visibility.model', group: 'visibility', label: 'Perplexity model for sweeps', type: 'model', env: 'VISIBILITY_MODEL' },
+  { key: 'visibility.country', group: 'visibility', label: 'Country', type: 'country', env: 'VISIBILITY_COUNTRY', hint: 'Two letters, e.g. IN. Answers differ by market; also the default market for marketing plans.' },
+  { key: 'visibility.maxQueries', group: 'visibility', label: 'Most questions per sweep', type: 'number', min: 1, max: 500, env: 'VISIBILITY_MAX_QUERIES', hint: 'Each question costs about $0.0055.' },
+];
+
+export const settingByKey = (key) => SETTINGS.find((setting) => setting.key === key) ?? null;
+
+/** Secrets are sealed in the database and never shown again. */
+export const isSecret = (setting) => setting.type === 'secret' || setting.type === 'serviceAccount';
+
+export const getPath = (object, key) => key.split('.').reduce((value, part) => (value == null ? undefined : value[part]), object);
+
+export function setPath(object, key, value) {
+  const parts = key.split('.');
+  const last = parts.pop();
+  const parent = parts.reduce((value, part) => (value[part] ??= {}), object);
+  parent[last] = value;
+}
+
+/** Reads and checks what was typed for a setting. Throws an Error with a message for the screen. Pure. */
+export function parseValue(setting, raw) {
+  const text = typeof raw === 'string' ? raw.trim() : raw;
+  switch (setting.type) {
+    case 'secret': {
+      const value = String(text ?? '');
+      if (value.length < 8 || value.length > 4000 || /\s/.test(value)) throw new Error(`${setting.label}: paste the whole key (8 or more characters, no spaces).`);
+      return value;
+    }
+    case 'serviceAccount': {
+      let key;
+      try {
+        key = typeof text === 'string' ? JSON.parse(text) : text;
+      } catch {
+        throw new Error(`${setting.label}: that is not valid JSON. Paste the whole key file.`);
+      }
+      if (key?.type !== 'service_account' || !key.client_email || !key.private_key) {
+        throw new Error(`${setting.label}: that JSON is not a service-account key (it needs "type": "service_account", "client_email" and "private_key").`);
+      }
+      return JSON.stringify(key);
+    }
+    case 'select':
+      if (!setting.options.includes(text)) throw new Error(`${setting.label} is one of ${setting.options.join(', ')}.`);
+      return text;
+    case 'model':
+      if (!MODEL.test(String(text ?? ''))) throw new Error(`${setting.label}: a model name is letters, numbers, dots, dashes, colons or slashes.`);
+      return text;
+    case 'country': {
+      const code = String(text ?? '').toUpperCase();
+      if (!/^[A-Z]{2}$/.test(code)) throw new Error(`${setting.label}: two letters, e.g. IN.`);
+      return code;
+    }
+    case 'url': {
+      let url;
+      try {
+        url = new URL(String(text ?? ''));
+      } catch {
+        throw new Error(`${setting.label}: that is not a web address.`);
+      }
+      if (!/^https?:$/.test(url.protocol)) throw new Error(`${setting.label}: the address starts with http:// or https://.`);
+      return url.toString().replace(/\/+$/, '');
+    }
+    case 'number': {
+      const value = Number(text);
+      if (!Number.isInteger(value) || value < setting.min || value > setting.max) throw new Error(`${setting.label}: a whole number from ${setting.min} to ${setting.max}.`);
+      return value;
+    }
+    default:
+      throw new Error(`${setting.label} cannot be set here.`);
+  }
+}
+
+/** What the screen may show of a secret: its last four characters, or a service account's email. Pure. */
+export function maskSecret(setting, value) {
+  if (!value) return null;
+  if (setting.type === 'serviceAccount') {
+    try {
+      return JSON.parse(value).client_email ?? 'set';
+    } catch {
+      return 'set';
+    }
+  }
+  return String(value).length > 12 ? `ends in ${String(value).slice(-4)}` : 'set';
+}

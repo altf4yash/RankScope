@@ -235,8 +235,13 @@ describe('content service guards (no model)', () => {
     assert.ok(!items.some((item) => item.ideaId === later.id), 'next week’s idea waits for next week');
     // Writing needs an accepted plan
     const plan = (await planningStore.plans.find({ siteId: site.id }))[0];
-    config.ai.provider = provider;
+    // A provider with a (fake) key, so the plan check is what refuses; it refuses before any call is made.
+    // Not the .env key: the keys now live in App settings, and a test must not depend on either.
+    const anthropicKey = config.ai.anthropic.apiKey;
+    Object.assign(config.ai, { provider: 'anthropic' });
+    config.ai.anthropic.apiKey = 'test-key-never-sent';
     await assert.rejects(writePlan(site, plan.id, actor), /Accept the plan first/);
+    config.ai.anthropic.apiKey = anthropicKey;
     config.ai.provider = 'none-in-tests';
   });
 });

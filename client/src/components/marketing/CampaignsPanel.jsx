@@ -59,7 +59,7 @@ function CampaignEditor({ siteId, campaign, onDone }) {
         <SelectField id="campaign-status" label="Status" value={form.status} onChange={(value) => set('status')(value ?? 'draft')} options={['draft', 'active', 'completed', 'archived']} empty="Draft" />
       </div>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={saving || !form.name.trim()}>
+        <Button type="submit" size="sm" needs="write" disabled={saving || !form.name.trim()}>
           {saving && <Loader2 className="animate-spin" />} Save
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={() => onDone(false)}>
@@ -158,10 +158,10 @@ export function CampaignsPanel({ siteId, campaigns, onChanged }) {
         description="Ideas grouped around one objective"
         actions={
           <>
-            <Button size="sm" variant="outline" className="h-7 text-[13px]" onClick={() => setEditing('new')}>
+            <Button size="sm" variant="outline" className="h-7 text-[13px]" needs="write" onClick={() => setEditing('new')}>
               <Plus className="size-3.5" /> Add
             </Button>
-            <Button size="sm" className="h-7 text-[13px]" onClick={() => setBuilding(true)}>
+            <Button size="sm" className="h-7 text-[13px]" needs="write" onClick={() => setBuilding(true)}>
               <Sparkles className="size-3.5" /> Build with AI
             </Button>
           </>
@@ -213,7 +213,7 @@ export function CampaignsPanel({ siteId, campaigns, onChanged }) {
                   {campaign.description && <p className="text-xs text-muted-foreground">{campaign.description}</p>}
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {campaign.ideaCount > 0 && (
-                      <Button size="sm" variant="outline" className="h-7 text-xs" disabled={writing === campaign.id} onClick={() => write(campaign)}>
+                      <Button size="sm" variant="outline" className="h-7 text-xs" needs="write" disabled={writing === campaign.id} onClick={() => write(campaign)}>
                         {writing === campaign.id ? <Loader2 className="size-3.5 animate-spin" /> : <PenLine className="size-3.5" />} Write content
                       </Button>
                     )}
@@ -229,10 +229,10 @@ export function CampaignsPanel({ siteId, campaigns, onChanged }) {
                   {expanded === campaign.id && <CampaignBrief campaign={campaign} />}
                 </div>
                 <div className="flex shrink-0 gap-1">
-                  <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" title="Edit" onClick={() => setEditing(campaign.id)}>
+                  <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" needs="write" title="Edit" onClick={() => setEditing(campaign.id)}>
                     <Pencil className="size-3.5" />
                   </Button>
-                  <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" title="Delete" onClick={() => remove(campaign)}>
+                  <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" needs="write" title="Delete" onClick={() => remove(campaign)}>
                     <Trash2 className="size-3.5" />
                   </Button>
                 </div>

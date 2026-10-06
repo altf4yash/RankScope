@@ -127,10 +127,10 @@ function Preview({ content, draft, siteId, onChanged }) {
         </div>
       )}
       <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-md border bg-card p-3 font-sans text-[13px] leading-relaxed">{content.text || '—'}</pre>
-      {content.media?.length > 0 && (
+      {(content.media?.length > 0 || (!draft && !LOCKED_STATUSES.has(content.status) && content.status !== 'generating')) && (
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{LOCKED_STATUSES.has(content.status) ? 'Media' : 'Media · attach the real image or video to publish it'}</div>
-          <MediaList siteId={siteId} content={content} onChanged={onChanged} />
+          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{LOCKED_STATUSES.has(content.status) ? 'Media' : 'Media · upload or link the real image or video to publish it'}</div>
+          <MediaList siteId={siteId} content={content} onChanged={onChanged} allowAdd={!draft} />
         </div>
       )}
       {content.brief && (
@@ -269,7 +269,7 @@ function Repurpose({ siteId, content, formats, onDone }) {
         ))}
       </div>
       {targets.length > 0 && <p className="text-xs text-muted-foreground">{targets.length} of 5 chosen</p>}
-      <Button size="sm" disabled={busy || !targets.length} onClick={run}>
+      <Button size="sm" needs="write" disabled={busy || !targets.length} onClick={run}>
         {busy ? <Loader2 className="animate-spin" /> : <Repeat2 />} Repurpose
       </Button>
     </div>
@@ -430,6 +430,7 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                     <Input id="regen-instruction" autoFocus value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Shorter, and lead with the waiting-period question" />
                     <Button
                       size="sm"
+                      needs="write"
                       disabled={Boolean(busy)}
                       onClick={() =>
                         act('regenerate', () => api.regenerateContentPiece(siteId, content.id, { instruction: instruction || null }), 'Rewriting; the previous version stays in History')
@@ -457,6 +458,7 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                     size="sm"
                     variant="ghost"
                     className="text-muted-foreground hover:text-destructive sm:mr-auto"
+                    needs="write"
                     disabled={Boolean(busy) || content.status === 'scheduled' || content.status === 'publishing'}
                     title={content.status === 'scheduled' ? 'Unschedule it first' : undefined}
                     onClick={() =>
@@ -478,17 +480,17 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                     <Copy /> Copy
                   </Button>
                   {spec?.route === 'social' && (
-                    <Button size="sm" variant="outline" onClick={() => setPanel(panel === 'repurpose' ? null : 'repurpose')}>
+                    <Button size="sm" variant="outline" needs="write" onClick={() => setPanel(panel === 'repurpose' ? null : 'repurpose')}>
                       <Repeat2 /> Repurpose
                     </Button>
                   )}
                   {!locked && (
-                    <Button size="sm" variant="outline" onClick={() => setPanel(panel === 'regenerate' ? null : 'regenerate')}>
+                    <Button size="sm" variant="outline" needs="write" onClick={() => setPanel(panel === 'regenerate' ? null : 'regenerate')}>
                       <RotateCcw /> Regenerate
                     </Button>
                   )}
                   {tab === 'edit' && editable && (
-                    <Button size="sm" disabled={Boolean(busy)} onClick={() => act('save', () => api.editContentPiece(siteId, content.id, { body: form }), 'Saved as a new version and re-reviewed')}>
+                    <Button size="sm" needs="write" disabled={Boolean(busy)} onClick={() => act('save', () => api.editContentPiece(siteId, content.id, { body: form }), 'Saved as a new version and re-reviewed')}>
                       {busy === 'save' ? <Loader2 className="animate-spin" /> : <Save />} Save
                     </Button>
                   )}

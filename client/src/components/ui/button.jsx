@@ -2,6 +2,7 @@ import * as React from "react"
 import { cva } from "class-variance-authority";
 import { cn } from "cn"
 import { Slot } from "radix-ui"
+import { useBlockedReason } from "@/lib/auth"
 
 const buttonVariants = cva(
   "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -40,22 +41,49 @@ const buttonVariants = cva(
   }
 )
 
+/**
+ * `needs` ("write" | "approve" | "admin"): what the button's action requires, matching the server's role
+ * policy (server/src/services/auth/policy.js). Without that ability the button is disabled and says why
+ * on hover, instead of letting the person click and read a refusal. The server still checks.
+ */
 function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
+  needs,
+  disabled,
+  title,
   ...props
 }) {
   const Comp = asChild ? Slot.Root : "button"
+  const blocked = useBlockedReason(needs)
 
   return (
     <Comp
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(
+        buttonVariants({ variant, size, className }),
+        // Disabled buttons ignore the pointer, which would hide the reason: let the hover through
+        blocked && "cursor-not-allowed disabled:pointer-events-auto!",
+        blocked && asChild && "opacity-50",
+      )}
+      disabled={asChild ? undefined : disabled || Boolean(blocked)}
+      aria-disabled={blocked ? true : undefined}
+      title={blocked ?? title}
       {...props}
+      // A link cannot be disabled: swallow the click instead, so the hover can still say why
+      {...(blocked && asChild
+        ? {
+            tabIndex: -1,
+            onClick: (event) => {
+              event.preventDefault()
+              event.stopPropagation()
+            },
+          }
+        : {})}
     />
   )
 }

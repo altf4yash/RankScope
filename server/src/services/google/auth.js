@@ -20,9 +20,17 @@ const tokens = new Map(); // scope -> { token, expiresAt }
 
 export class GoogleAuthError extends Error {}
 
-/** Reads the key file once. Returns null when none is configured, so callers can say "not set up". */
+/**
+ * The service account key: the one saved on the App settings screen, else GSC_KEY_FILE. Read once.
+ * Returns null when neither is configured, so callers can say "not set up".
+ */
 export function loadServiceAccount() {
   if (cachedKey) return cachedKey;
+  if (config.google.serviceAccountJson) {
+    // Checked when it was saved (services/settings/registry.js)
+    cachedKey = JSON.parse(config.google.serviceAccountJson);
+    return cachedKey;
+  }
   if (!config.google.keyFile) return null;
 
   const file = path.resolve(serverRoot, config.google.keyFile);
@@ -58,7 +66,7 @@ export async function getAccessToken(scope) {
   if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
 
   const key = loadServiceAccount();
-  if (!key) throw new GoogleAuthError('Google is not configured: set GSC_KEY_FILE in server/.env');
+  if (!key) throw new GoogleAuthError('Google is not configured: paste the service account key in App settings (or set GSC_KEY_FILE in server/.env)');
 
   const now = Math.floor(Date.now() / 1000);
   const unsigned = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64url(
@@ -85,8 +93,10 @@ export async function getAccessToken(scope) {
   return body.access_token;
 }
 
-/** Test hook: forget the cached key and tokens. */
-export function resetGoogleAuth() {
+/** Forgets the cached key and its tokens, after the key is changed in App settings (and in tests). */
+export function resetServiceAccount() {
   cachedKey = null;
   tokens.clear();
 }
+
+export const resetGoogleAuth = resetServiceAccount;

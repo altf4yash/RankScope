@@ -136,7 +136,23 @@ posted by hand.
 
 ## 6. Connect each site in RankScope
 
-For each site, in **Marketing → Publishing → Channels → n8n**:
+### The one-click way (recommended)
+
+1. In n8n: **Settings → n8n API → Create an API key**. In RankScope, **App settings → n8n** (admins): paste it as
+   the n8n API key, and set the editor address to `https://n8n.regtechapi.in` so RankScope can link to the editor.
+   It applies at once. (`N8N_API_KEY` / `N8N_EDITOR_URL` in `server/.env` still work as a fallback.)
+2. In RankScope, **Marketing → Publishing → Channels → n8n**: add the accounts (each Facebook Page, Instagram
+   account and LinkedIn page with its ID), paste the **Meta access token** (see below), and press **Set up n8n**.
+3. RankScope creates the two credentials in n8n (the shared secret, and the Meta token), creates the workflow
+   with them already on its nodes, publishes it, pings it and connects. The Meta token goes into n8n only.
+4. **LinkedIn, X and YouTube** sign in through their own screens, which only a person can do: press **Open in
+   n8n**, add their credential on each of those nodes (see step 7 below), then **Save and Publish**.
+
+To add X or YouTube accounts later, or to change the Meta token, use **Rebuild the workflow in n8n** on the same
+card: it updates the same workflow, keeps the secret and the address, and removes the old Meta credential.
+Facebook Pages, Instagram accounts and LinkedIn pages can be added under **Accounts** without a rebuild.
+
+### By hand (without an API key)
 
 1. Keep the webhook path, or give each site its own (e.g. `/webhook/rankscope-tommyandfurry`).
 2. **Generate** a secret and **Copy** it.
@@ -144,33 +160,46 @@ For each site, in **Marketing → Publishing → Channels → n8n**:
 4. **Download the starter workflow**; in n8n, **Workflows → Import from file**.
 5. In n8n, **Credentials → New → Header Auth**: name `X-RankScope-Secret`, value = the secret. Select it on
    the workflow's first node ("RankScope sends a post").
-6. **Facebook and Instagram are ready-built, for any number of Pages.** Create one **Query Auth** credential
-   called "Meta access token" (name `access_token`) and select it on **Get the Page token** and on each
-   Instagram HTTP node (Generic Auth Type → Query Auth). Its value is **not a Page token**: the workflow asks
-   Meta for each Page's own token on every post, so one credential covers every Page.
+6. **Meta** (Facebook and Instagram, any number of Pages): one **Query Auth** credential called "Meta access
+   token" (name `access_token`), selected on **Get the Page token** and on each Instagram node (Generic Auth Type
+   → Query Auth). Its value is **not a Page token**: the workflow asks Meta for each Page's own token per post.
    - **On the server:** a **system user token** (Meta Business settings → Users → System users → Add, assign
      it every Page and Instagram account with "Manage" / full control, then Generate token with
      `pages_manage_posts`, `pages_read_engagement`, `pages_show_list`, `instagram_basic`,
      `instagram_content_publish`). It does not expire.
    - **While testing:** your long-lived **user** token (Graph API Explorer → User Token → the same permissions →
      extend it in the Access Token Debugger). It lasts about 60 days.
-7. Other platforms: add that platform's node **before** its "Answer" node (one per account) and answer
-   `{ "ok": true, "externalId": <post id>, "url": <post link> }`. Each post carries `account.targetId`, the ID
-   registered in RankScope, so one branch can post to several LinkedIn profiles.
+7. **LinkedIn, X, YouTube** (ready-built too, each needs its sign-in):
+   - **LinkedIn:** a "LinkedIn OAuth2 API" credential from your LinkedIn app, with Organization Support on and the
+     scopes `w_member_social` and `w_organization_social`; select it on **Post to LinkedIn**. An account's ID in
+     RankScope is `urn:li:organization:<number>` for a company page or `urn:li:person:<id>` for a profile. Text
+     and links only: a post with an image goes by hand.
+   - **X:** an "X OAuth2 API" credential **per account** (scopes `tweet.write`, `users.read`, `offline.access`),
+     on that account's **Post to X** node. Single text posts; threads and images go by hand.
+   - **YouTube:** a "YouTube OAuth2 API" credential **per channel**, on its **Upload to YouTube** node (check the
+     region and category there). The video is downloaded from its link and uploaded.
+   - **Google Business Profile:** add its node before each of its Answer nodes.
 8. **Save, then Publish** (top right). n8n only listens on `/webhook/…` once the workflow is published, and it
    runs the **published** version: every later change (an ID, a credential, a node) needs Save **and** Publish.
 9. Back in RankScope, press **Connect**: it sends a ping; "n8n connected" means it works.
 10. Under **Accounts this workflow posts to**, add every Page, Instagram account and profile with its ID, then
     **Save accounts**. Facebook Page IDs: Graph API Explorer → `me/accounts`. An Instagram account's ID:
-    `{page-id}?fields=instagram_business_account`. Adding a Facebook or Instagram account needs no change in n8n.
+    `{page-id}?fields=instagram_business_account`.
+
+**What the workflow posts:** Facebook text, one photo, several photos (as one post) or a video; Instagram one
+image, a carousel of 2–10, or a Reel; LinkedIn text, one image or up to 20 (video by hand for now); X single text
+posts; YouTube videos. Stories go by hand. A post with several images goes out only if every image uploaded.
+Rebuilding the workflow (Set up n8n again) keeps the LinkedIn, X and YouTube sign-ins chosen on its nodes.
+YouTube uploads are plain requests ("Start the YouTube upload" → "Download the video" → "Upload to YouTube"); select the
+channel's "YouTube OAuth2 API" credential on the first and the last. Until Google audits the Cloud project, YouTube keeps
+every API upload Private. RankScope refuses at scheduling time anything a destination cannot take, with the reason.
 
 Test with one approved Facebook or LinkedIn text post and **Publish now**. When scheduling, tick the accounts
 the piece goes to (or "All"); each is tracked, retried and taken off on its own.
 
 **Upgrading from the first starter workflow** (one Page, a Page token in "Facebook Page token"): it ignores
 `account.targetId` and keeps posting to the one Page in "Your account IDs". To post to several Pages,
-re-download the workflow, import it, set up the "Meta access token" credential as in step 6, and publish it in
-place of the old one (same webhook path).
+re-download the workflow (or use the one-click setup), and publish it in place of the old one (same webhook path).
 
 ## 7. Send numbers and leads back (recommended)
 

@@ -7,7 +7,7 @@ import { publicationStore } from '../../../store/publicationStore.js';
 import { siteStore } from '../../../store/siteStore.js';
 import { HttpError } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
-import { generateJson, isAiConfigured, isGrounded, isProviderConfigured } from '../../ai/aiClient.js';
+import { generateJson, isAiConfigured, isGrounded, nonSearchingProvider } from '../../ai/aiClient.js';
 import { describeProviderError } from '../../ai/providers.js';
 import { recordEvent } from '../../audit/index.js';
 import { generateContent, toMarkdown } from '../../content/index.js';
@@ -25,6 +25,7 @@ import { revisionNotesFor, reviewContent } from '../quality/index.js';
 import { decideReach, newFigures, newNames, reachPrompt, reachSchema, reachScore, reachSystem } from '../quality/reach.js';
 import { ensureDisclaimers, finishPiece, titleOf, writePiece } from './engine.js';
 import { listSpecs, specFor } from './platforms.js';
+import { bodyFromText } from '../tools/rewrite.js';
 
 /**
  * The content engine as a service: what gets written, from what, and what happens to it after.
@@ -343,7 +344,7 @@ async function runJob({ siteId, contentId, actor, previousStatus = null }) {
 // Creating work
 
 function requireAi() {
-  if (!isAiConfigured()) throw new HttpError(503, 'Writing content needs an AI provider. Set an API key for AI_PROVIDER in server/.env.');
+  if (!isAiConfigured()) throw new HttpError(503, 'Writing content needs an AI provider. Add an API key for the AI provider in App settings.');
 }
 
 function requireSpec(platform, format) {
@@ -560,6 +561,59 @@ export async function writeOne(site, body = {}, actor) {
   return row;
 }
 
+/** Platforms whose plain post a tool's ready-to-paste copy can become. */
+export const IMPORTABLE_PLATFORMS = ['facebook', 'instagram', 'linkedin', 'x', 'google_business'];
+
+/**
+ * A tool's ready-to-paste post, as a content piece (the toolkit's "Send to Content"). No AI call: the
+ * text is read into the platform's shape (`bodyFromText`), finished like any written piece (verified
+ * facts, the brand's disclaimers appended in code, hashtags tidied), reviewed by the same compliance
+ * rules, and then waits for approval. Approval and publishing are exactly those of any other piece.
+ *
+ * @param {object} body `{ platform, text, title?, source? }`
+ */
+export async function importPiece(site, body = {}, actor) {
+  const platform = str(body.platform, 'platform', 30, { required: true });
+  if (!IMPORTABLE_PLATFORMS.includes(platform)) throw new HttpError(400, `Only a post for ${IMPORTABLE_PLATFORMS.join(', ')} can be sent to Content.`);
+  const text = str(body.text, 'text', 8000, { required: true });
+  const spec = specFor(platform, 'post');
+  const brand = await brandFor(site);
+  const parsed = bodyFromText(platform, text);
+  const finished = ensureDisclaimers(finishPiece(coerceBody(spec.schema, { ...parsed, media: [], placeholders: [] }), spec, brand.finishing), spec, brand.finishing.disclaimers);
+  const quality = reviewContent({ spec, body: finished, profile: brand.profile, grounded: false });
+  const title = str(body.title, 'title', MAX_AD_HOC_TITLE) ?? titleOf(finished, { title: text.split('\n')[0].slice(0, 80) });
+  const source = str(body.source, 'source', 60) ?? 'a tool';
+
+  const row = await contentStore.items.insert({
+    siteId: site.id,
+    platform,
+    format: 'post',
+    title,
+    topic: title,
+    brief: { title, source },
+    body: finished,
+    text: spec.textOf(finished),
+    media: finished.media ?? [],
+    hashtags: finished.hashtags ?? [],
+    quality,
+    status: quality.passed ? 'pending_approval' : 'draft',
+    approvalStatus: quality.passed ? 'pending' : 'not_requested',
+    version: 1,
+    createdBy: actorName(actor),
+  });
+  await contentStore.versions.insert({ siteId: site.id, contentId: row.id, version: 1, body: finished, text: row.text, quality, reason: 'imported', createdBy: actorName(actor) });
+  recordEvent({
+    actor,
+    siteId: site.id,
+    action: 'marketing.content.import',
+    entityType: 'marketing_content',
+    entityId: row.id,
+    platform,
+    summary: `Sent "${title}" to Content from ${source} — ${quality.passed ? 'passes' : 'does not pass'} the AI review`,
+  });
+  return row;
+}
+
 /**
  * Turns one piece (or a published article) into pieces for other platforms. The source's facts and
  * claims carry over verbatim; the engine is told to add none of its own.
@@ -726,7 +780,7 @@ export async function optimizeForReach(site, id, actor) {
   // insurer names and "according to" sources the post never had. The final check adds nothing, so a
   // model that does not search is used when one is configured; the name and figure guards apply either way.
   const groundedDefault = isGrounded();
-  const provider = groundedDefault ? (['anthropic', 'openai', 'gemini'].find((name) => isProviderConfigured(name)) ?? null) : null;
+  const provider = nonSearchingProvider();
   const grounded = provider ? false : groundedDefault;
   let generated;
   try {
@@ -808,23 +862,33 @@ export function keepAttachments(next = [], previous = []) {
   });
 }
 
+/** LinkedIn takes 20 images in a post; nothing posts more. */
+const MAX_MEDIA_ITEMS = 20;
+
 /**
- * Attaches a real image to one of the media items the piece describes (or detaches it, `url: null`).
- * The image is fetched and measured first. It changes what would be published, so a piece that was
- * approved goes back for approval — the approver approves the post with its picture.
+ * Attaches a real image or video to one of the media items the piece describes (or detaches it,
+ * `url: null`). A link is fetched and measured first; an upload (`upload`, called once the piece and
+ * position are known to be attachable) is stored on this server. It changes what would be published, so
+ * a piece that was approved goes back for approval — the approver approves the post with its picture.
  */
-export async function attachMedia(site, id, index, body = {}, actor) {
+export async function attachMedia(site, id, index, body = {}, actor, upload = null) {
   const row = await findContent(site, id);
   enforce('edit', row);
   const spec = specFor(row.platform, row.format);
   if (spec.route === 'draft') throw new HttpError(409, 'Articles get their images in the content pipeline.');
   const position = Number(index);
-  if (!Number.isInteger(position) || position < 0 || position >= (row.media ?? []).length) throw new HttpError(404, 'No such media item on this piece.');
+  const count = (row.media ?? []).length;
+  // One past the end adds media the piece did not describe (a post sent from Tools describes none)
+  const adding = position === count && Boolean(upload || body.url);
+  if (!Number.isInteger(position) || position < 0 || (position >= count && !adding)) throw new HttpError(404, 'No such media item on this piece.');
+  if (adding && count >= MAX_MEDIA_ITEMS) throw new HttpError(409, `A piece can carry at most ${MAX_MEDIA_ITEMS} images or videos.`);
 
   // An image is measured; a video is identified from its first bytes (Reels and YouTube need one)
-  const image = body.url ? await inspectMedia(body.url) : null;
+  const image = upload ? await upload() : body.url ? await inspectMedia(body.url) : null;
   const strip = (item) => Object.fromEntries(Object.entries(item).filter(([key]) => !ATTACHMENT_KEYS.includes(key)));
-  const media = row.media.map((item, i) => (i === position ? (image ? { ...strip(item), ...image } : strip(item)) : item));
+  const media = adding
+    ? [...(row.media ?? []), { type: image.kind, ...image }]
+    : row.media.map((item, i) => (i === position ? (image ? { ...strip(item), ...image } : strip(item)) : item));
   const wasApproved = row.status === 'approved' || row.status === 'publish_failed';
   if (row.status === 'publish_failed') await cancelOpenDeliveries(site, id);
 
@@ -841,7 +905,7 @@ export async function attachMedia(site, id, index, body = {}, actor) {
     entityType: 'marketing_content',
     entityId: id,
     platform: row.platform,
-    summary: `${image ? `Attached ${image.kind === 'video' ? `a ${image.format} video` : `a ${image.width}×${image.height} ${image.format}`} to` : 'Removed an attachment from'} "${row.title}"${wasApproved ? '; it needs approving again' : ''}`,
+    summary: `${image ? `${upload ? 'Uploaded' : 'Attached'} ${image.kind === 'video' ? `a ${image.format} video` : `a ${image.width}×${image.height} ${image.format}`} to` : 'Removed an attachment from'} "${row.title}"${wasApproved ? '; it needs approving again' : ''}`,
     details: image ? { index: position, url: image.url, kind: image.kind, width: image.width ?? null, height: image.height ?? null } : { index: position },
   });
   return updated;

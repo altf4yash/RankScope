@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Loader2, Sparkles, Target, Trash2 } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link2, Loader2, Sparkles, Target, Trash2, UserRoundPlus, UsersRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToolResult } from '@/components/marketing/ToolResults';
+import { ToolRunContext } from '@/components/marketing/ToolkitResults';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
 import { PageTitle, Panel, PanelHeader } from '@/components/shell';
 import { api } from '@/lib/api';
@@ -17,7 +18,9 @@ import { cn } from '@/lib/utils';
  */
 
 const PLATFORM_LABELS = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', x: 'X', youtube: 'YouTube', google_business: 'Google Business' };
-const ACTION_ICONS = { setFollowerTarget: Target };
+const ACTION_ICONS = { setFollowerTarget: Target, saveLead: UserRoundPlus, addLinks: Link2, addOutlets: Link2, savePersonas: UsersRound };
+/** Where an action's result can be seen, offered in its toast. */
+const ACTION_DESTINATION = { saveLead: ['leads', 'Open leads'], addLinks: ['links', 'Open links'], addOutlets: ['links', 'Open links'], savePersonas: ['brand', 'Open brand'] };
 
 export function MarketingToolsPage() {
   const { siteId, sites, empty } = useMarketingSite('tools');
@@ -33,10 +36,33 @@ export function MarketingToolsPage() {
   return <SiteTools key={siteId} siteId={siteId} sites={sites} />;
 }
 
-function Field({ field, value, onChange }) {
+function Field({ field, value, onChange, personas = [] }) {
   const id = `tool-${field.key}`;
   let control;
-  if (field.kind === 'platforms') {
+  if (field.kind === 'platform') {
+    const options = field.options ?? Object.keys(PLATFORM_LABELS);
+    control = (
+      <select id={id} value={value ?? ''} onChange={(event) => onChange(event.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2 text-[13px]">
+        {options.map((platform) => (
+          <option key={platform} value={platform}>
+            {PLATFORM_LABELS[platform] ?? platform}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (field.kind === 'persona') {
+    // The brand's personas are offered; any other audience can be typed
+    control = (
+      <>
+        <input id={id} list={`${id}-list`} value={value ?? ''} placeholder={personas.length ? 'Pick a persona or type one' : field.placeholder ?? ''} onChange={(event) => onChange(event.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-[13px]" />
+        <datalist id={`${id}-list`}>
+          {personas.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      </>
+    );
+  } else if (field.kind === 'platforms') {
     const list = value ?? [];
     control = (
       <div className="flex flex-wrap gap-1.5">
@@ -80,7 +106,9 @@ function Field({ field, value, onChange }) {
 function SiteTools({ siteId, sites }) {
   const site = sites.find((entry) => entry.id === siteId);
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const [tools, setTools] = useState(null);
+  const [personas, setPersonas] = useState([]);
   const [runs, setRuns] = useState([]);
   const [run, setRun] = useState(null);
   const [form, setForm] = useState({});
@@ -99,7 +127,13 @@ function SiteTools({ siteId, sites }) {
   };
 
   useEffect(() => {
-    api.marketingTools(siteId).then(setTools).catch((err) => toast.error(err.message));
+    api
+      .marketingTools(siteId)
+      .then((data) => {
+        setTools(data.tools);
+        setPersonas(data.personas ?? []);
+      })
+      .catch((err) => toast.error(err.message));
   }, [siteId]);
 
   // A fresh form, with the spec's defaults, whenever the tool changes
@@ -151,7 +185,9 @@ function SiteTools({ siteId, sites }) {
     setBusy(actionId);
     try {
       const result = await api.toolAction(siteId, run.id, actionId);
-      toast.success(result.message ?? 'Done');
+      const [section, label] = ACTION_DESTINATION[actionId] ?? [];
+      toast.success(result.message ?? 'Done', section ? { action: { label, onClick: () => navigate(`/marketing/${siteId}/${section}`) } } : undefined);
+      if (actionId === 'savePersonas') api.marketingTools(siteId).then((data) => setPersonas(data.personas ?? [])).catch(() => {});
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -172,10 +208,26 @@ function SiteTools({ siteId, sites }) {
   if (!tools) return <Skeleton className="h-96 rounded-lg" />;
   return (
     <div className="space-y-4">
-      <PageTitle title="Tools" description={`${site?.name ?? ''} · planning and growth tools, written for this brand`} actions={<SiteSelect siteId={siteId} sites={sites} section="tools" />} />
+      <PageTitle title="Tools" description={`${site?.name ?? ''} · Postroom's toolkit, written for this brand`} actions={<SiteSelect siteId={siteId} sites={sites} section="tools" />} />
 
       <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="Tools" className="flex gap-3 overflow-x-auto lg:flex-col lg:overflow-visible">
+        <select
+          aria-label="Tool"
+          value={tool?.id ?? ''}
+          onChange={(event) => setParam({ tool: event.target.value, run: null })}
+          className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm lg:hidden"
+        >
+          {groups.map(([group, list]) => (
+            <optgroup key={group} label={group}>
+              {list.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <nav aria-label="Tools" className="hidden lg:flex lg:flex-col lg:gap-3">
           {groups.map(([group, list]) => (
             <div key={group} className="shrink-0 space-y-1">
               <div className="px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{group}</div>
@@ -199,10 +251,10 @@ function SiteTools({ siteId, sites }) {
               <PanelHeader title={tool.name} description={tool.job} />
               <form className="space-y-3 p-4" onSubmit={submit}>
                 {tool.fields.map((field) => (
-                  <Field key={field.key} field={field} value={form[field.key]} onChange={(value) => setForm((current) => ({ ...current, [field.key]: value }))} />
+                  <Field key={field.key} field={field} personas={personas} value={form[field.key]} onChange={(value) => setForm((current) => ({ ...current, [field.key]: value }))} />
                 ))}
                 {tool.note && <p className="text-xs text-muted-foreground">{tool.note}</p>}
-                <Button type="submit" size="sm" disabled={Boolean(busy)}>
+                <Button type="submit" size="sm" needs="write" disabled={Boolean(busy)}>
                   {busy === 'run' ? <Loader2 className="animate-spin" /> : <Sparkles />} {busy === 'run' ? 'Working… (10–30 seconds)' : `Run ${tool.name}`}
                 </Button>
               </form>
@@ -224,14 +276,16 @@ function SiteTools({ siteId, sites }) {
                   (tool?.actions ?? []).map((entry) => {
                     const Icon = ACTION_ICONS[entry.id] ?? Sparkles;
                     return (
-                      <Button key={entry.id} size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => action(entry.id)}>
+                      <Button key={entry.id} size="sm" variant="outline" needs="write" disabled={Boolean(busy)} onClick={() => action(entry.id)}>
                         {busy === entry.id ? <Loader2 className="animate-spin" /> : <Icon />} {entry.label}
                         {entry.id === 'setFollowerTarget' && run.output?.projection ? ` (${run.output.projection.high.toLocaleString('en-IN')})` : ''}
                       </Button>
                     );
                   })}
               </div>
-              <ToolResult run={run} />
+              <ToolRunContext.Provider value={{ siteId, toolName: tool?.name ?? run.toolId }}>
+                <ToolResult key={run.id} run={run} />
+              </ToolRunContext.Provider>
             </div>
           )}
 
@@ -249,7 +303,7 @@ function SiteTools({ siteId, sites }) {
                         {entry.costUsd != null ? ` · $${entry.costUsd.toFixed(3)}` : ''}
                       </div>
                     </button>
-                    <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" aria-label="Delete run" onClick={() => remove(entry.id)}>
+                    <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" aria-label="Delete run" needs="write" onClick={() => remove(entry.id)}>
                       <Trash2 className="size-3.5" />
                     </Button>
                   </li>

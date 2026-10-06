@@ -34,7 +34,7 @@ export const runningSweep = (siteId) => (running.has(siteId) ? { ...running.get(
  * Costs money (~$0.0055 per question), so the question count is capped by VISIBILITY_MAX_QUERIES.
  */
 export async function startSweep(site) {
-  if (!isEngineConfigured()) throw new HttpError(503, 'Set PERPLEXITY_API_KEY in server/.env to measure AI visibility');
+  if (!isEngineConfigured()) throw new HttpError(503, 'Add a Perplexity API key in App settings to measure AI visibility');
   if (running.has(site.id)) throw new HttpError(409, 'A sweep is already running for this site');
 
   const queries = (await visibilityStore.listQueries(site.id)).slice(0, config.visibility.maxQueries);

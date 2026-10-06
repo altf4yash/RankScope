@@ -58,6 +58,37 @@ export const isGrounded = () => Boolean(activeProvider()?.provider.grounded);
 /** Whether a specific provider has a key, for a caller that needs that one and no other. */
 export const isProviderConfigured = (name) => activeProvider(name) != null;
 
+/**
+ * For a job that must not research while it writes (the toolkit, the final check): when the default
+ * provider searches the web (Perplexity), the first of these that has a key, else null (use the default,
+ * with the code's name and figure guards). Null too when the default does not search.
+ */
+export const NON_SEARCHING = ['anthropic', 'openai', 'gemini'];
+export function nonSearchingProvider() {
+  if (!isGrounded()) return null;
+  return NON_SEARCHING.find((name) => isProviderConfigured(name)) ?? null;
+}
+
+/**
+ * Which provider and model each kind of job uses right now, for the App settings screen. Worked out with
+ * the same functions the jobs call, so the screen cannot describe a choice the code does not make.
+ */
+export function aiRouting() {
+  const describe = (name) => {
+    const active = activeProvider(name);
+    return { provider: name, model: active?.model ?? config.ai[name]?.model ?? null, ready: Boolean(active) };
+  };
+  const main = describe(config.ai.provider);
+  const careful = nonSearchingProvider();
+  return {
+    main,
+    // Trends and AI visibility: always Perplexity (live search is the point)
+    search: { ...describe('perplexity'), visibilityModel: config.visibility.model },
+    // Tools and the final check: away from a searching model when another key exists
+    careful: careful ? describe(careful) : { ...main, fallback: isGrounded() },
+  };
+}
+
 /** Whether an AI call can be attempted at all. False means every caller should fall back. */
 export const isAiConfigured = () => activeProvider() != null;
 

@@ -70,7 +70,7 @@ export function CompetitorsPage() {
           title="No sites yet"
           description="Add a site first. Competitors are discovered from the answer engines that cite them instead of you."
           action={
-            <Button asChild size="sm">
+            <Button asChild needs="admin" size="sm">
               <Link to="/sites">Add a site</Link>
             </Button>
           }
@@ -169,7 +169,7 @@ function SiteCompetitors({ siteId, sites }) {
               </SelectContent>
             </Select>
           )}
-          <Button size="sm" variant="outline" onClick={discover} disabled={busy === 'discover'}>
+          <Button size="sm" variant="outline" needs="write" onClick={discover} disabled={busy === 'discover'}>
             {busy === 'discover' ? <Loader2 className="size-3.5 animate-spin" /> : <Search className="size-3.5" />}
             Discover
           </Button>
@@ -368,7 +368,7 @@ function CompetitorTable({ data, siteId, busy, domain, setDomain, onAdd, onCrawl
               placeholder="add a domain…"
               className="h-8 w-44 text-[13px]"
             />
-            <Button type="submit" size="sm" variant="outline" disabled={busy === 'add' || !domain.trim()}>
+            <Button type="submit" size="sm" variant="outline" needs="write" disabled={busy === 'add' || !domain.trim()}>
               {busy === 'add' ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
               Add
             </Button>
@@ -460,6 +460,7 @@ function CompetitorTable({ data, siteId, busy, domain, setDomain, onAdd, onCrawl
                         variant="ghost"
                         className="size-7"
                         title={row.profile ? 'Re-crawl' : 'Crawl'}
+                        needs="write"
                         disabled={Boolean(row.running) || busy === `crawl:${row.id}`}
                         onClick={() => onCrawl(row)}
                       >
@@ -474,6 +475,7 @@ function CompetitorTable({ data, siteId, busy, domain, setDomain, onAdd, onCrawl
                         variant="ghost"
                         className="size-7"
                         title={ignored ? 'Track again' : 'Ignore'}
+                        needs="write"
                         onClick={() => onUpdate(row, { status: ignored ? 'tracked' : 'ignored' })}
                       >
                         <EyeOff className="size-3.5" />
@@ -483,6 +485,7 @@ function CompetitorTable({ data, siteId, busy, domain, setDomain, onAdd, onCrawl
                         variant="ghost"
                         className="size-7 text-muted-foreground hover:text-destructive"
                         title="Remove"
+                        needs="write"
                         onClick={() => onRemove(row)}
                       >
                         <Trash2 className="size-3.5" />

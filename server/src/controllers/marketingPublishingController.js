@@ -1,17 +1,14 @@
 import { approve, reject, withdraw } from '../services/marketing/approval/index.js';
 import { check } from '../services/marketing/approval/rules.js';
 import { attachMedia, optimizeForReach } from '../services/marketing/content/index.js';
+import { storeUpload } from '../services/marketing/publishing/uploads.js';
 import { getConnector } from '../integrations/index.js';
 import { manualConnector } from '../integrations/manual/index.js';
 import {
   channelsFor,
-  chooseAccount,
-  completeConnect,
   connectWithToken,
   disconnect,
   listConnections,
-  requestBase,
-  startConnect,
   syncChannels,
   updateAccounts,
   updateChannel,
@@ -21,17 +18,14 @@ import { contentStore } from '../store/contentStore.js';
 import { callbackBase } from '../integrations/n8n/index.js';
 import { starterWorkflow } from '../integrations/n8n/workflow.js';
 import { accountsOf } from '../integrations/n8n/shape.js';
+import { setupN8n } from '../integrations/n8n/setup.js';
 import { recentInbound } from '../services/marketing/inbound/index.js';
 import { getDashboard, saveNumbers, saveTargets } from '../services/marketing/dashboard/index.js';
 import { publishingStore } from '../store/publishingStore.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
-import { logger } from '../utils/logger.js';
 
-/**
- * `/api/sites/:id/marketing` approval and publishing (phase 4), and the OAuth callback under
- * `/api/integrations/:connector/callback`.
- */
+/** `/api/sites/:id/marketing` approval and publishing (phase 4). */
 
 async function findSite(id) {
   const site = await siteStore.get(id);
@@ -66,6 +60,16 @@ export const marketingPublishingController = {
     res.json({ content: await attachMedia(site, req.params.contentId, req.params.index, req.body ?? {}, req.actor) });
   },
 
+  /**
+   * POST /content/:contentId/media/:index/upload — the file itself as the body (its Content-Type, and the
+   * name in X-File-Name), streamed to disk; then attached like a link.
+   */
+  async uploadMedia(req, res) {
+    const site = await findSite(req.params.id);
+    const upload = () => storeUpload(req, { declaredType: req.get('content-type') ?? '', name: req.get('x-file-name') });
+    res.json({ content: await attachMedia(site, req.params.contentId, req.params.index, {}, req.actor, upload) });
+  },
+
   /** POST /content/:contentId/optimize — the final check: keywords, hashtags, hook; kept only if reach improves */
   async optimize(req, res) {
     const site = await findSite(req.params.id);
@@ -95,7 +99,7 @@ export const marketingPublishingController = {
             network: channel.details?.label ?? channel.network,
             connector: connector?.label ?? channel.connector,
             publishNow: Boolean(connector?.capabilities.publishNow),
-            // Zapier cannot hold a post for later: this app publishes it when due (checked every 15 minutes)
+            // n8n cannot hold a post for later: this app publishes it when due (checked every 15 minutes)
             holdsTime: !connector?.capabilities.schedule,
             ok: verdict.ok,
             reason: verdict.ok ? null : verdict.reason,
@@ -145,13 +149,13 @@ export const marketingPublishingController = {
 
   async connections(req, res) {
     const site = await findSite(req.params.id);
-    res.json(await listConnections(site, requestBase(req)));
+    res.json(await listConnections(site));
   },
 
-  /** POST /connections/:connector/start `{ dataCentre? }` → `{ url }` to send the browser to */
-  async startConnect(req, res) {
+  /** POST /connections/n8n/setup `{ accounts, metaToken? }` — RankScope builds the workflow in n8n itself. */
+  async n8nSetup(req, res) {
     const site = await findSite(req.params.id);
-    res.json(await startConnect(site, req.params.connector, req.body ?? {}, req.actor, requestBase(req)));
+    res.json(await setupN8n(site, req.body ?? {}, req.actor));
   },
 
   /**
@@ -201,16 +205,10 @@ export const marketingPublishingController = {
     res.json({ inbound: await recentInbound(site) });
   },
 
-  /** POST /connections/:connector/token `{ token }` — connect a token-authorised service (Zapier MCP) */
+  /** POST /connections/:connector/token `{ webhookPath, secret, accounts | platforms }` — connect n8n by hand */
   async connectWithToken(req, res) {
     const site = await findSite(req.params.id);
     res.json({ connection: await connectWithToken(site, req.params.connector, req.body ?? {}, req.actor) });
-  },
-
-  /** POST /connections/:connectionId/account `{ optionId }` — which brand to post as */
-  async chooseAccount(req, res) {
-    const site = await findSite(req.params.id);
-    res.json({ connection: await chooseAccount(site, req.params.connectionId, req.body ?? {}, req.actor) });
   },
 
   /** PUT /connections/:connectionId/accounts `{ accounts: [{ platform, name, targetId }] }` (n8n) */
@@ -236,19 +234,4 @@ export const marketingPublishingController = {
     res.json({ channel: await updateChannel(site, req.params.channelId, req.body ?? {}, req.actor) });
   },
 
-  /**
-   * GET /api/integrations/:connector/callback — where the service sends the browser back. Always
-   * answers with a redirect to Marketing → Publishing → Channels (with `?error=` on failure), never with JSON: a
-   * person is looking at this response in their browser.
-   */
-  async callback(req, res) {
-    const base = requestBase(req);
-    try {
-      const { siteId } = await completeConnect(req.params.connector, req.query ?? {}, base);
-      res.redirect(`/marketing/${siteId}/publishing?tab=channels&connected=${encodeURIComponent(req.params.connector)}`);
-    } catch (err) {
-      logger.warn(`Connections: ${req.params.connector} callback failed: ${err.message}`);
-      res.redirect(`/marketing/publishing?tab=channels&error=${encodeURIComponent(err.message.slice(0, 300))}`);
-    }
-  },
 };
