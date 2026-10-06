@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarClock, Check, ExternalLink, Film, ImagePlus, Loader2, RotateCcw, Send, Sparkles, Undo2, X } from 'lucide-react';
+import { CalendarClock, Check, ExternalLink, Film, ImagePlus, Loader2, RotateCcw, Send, Sparkles, Undo2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StateDot, scoreTone } from '@/components/shell';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
+import { useAuth, useBlockedReason } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { humanize } from './fields';
 
@@ -145,13 +146,14 @@ function ScheduleForm({ siteId, content, onDone }) {
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
+          needs="approve"
           disabled={Boolean(busy) || !date || !time || !chosen.length}
           onClick={() => run('schedule', () => api.scheduleContent(siteId, content.id, { channelIds, date, time }), `Scheduled to ${count}`)}
         >
           {busy === 'schedule' ? <Loader2 className="animate-spin" /> : <CalendarClock />} Schedule{chosen.length > 1 ? ` to ${chosen.length}` : ''}
         </Button>
         {canPublishNow && (
-          <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => run('now', () => api.publishContentNow(siteId, content.id, { channelIds }), `Sent to ${count}`)}>
+          <Button size="sm" variant="outline" needs="approve" disabled={Boolean(busy)} onClick={() => run('now', () => api.publishContentNow(siteId, content.id, { channelIds }), `Sent to ${count}`)}>
             {busy === 'now' ? <Loader2 className="animate-spin" /> : <Send />} Publish now{chosen.length > 1 ? ` to ${chosen.length}` : ''}
           </Button>
         )}
@@ -220,12 +222,12 @@ function DeliveryList({ siteId, content, deliveries, onChanged }) {
                   </a>
                 )}
                 {delivery.status === 'publish_failed' && delivery.channelId && (
-                  <Button size="sm" variant="outline" className="h-7" disabled={Boolean(busy)} onClick={() => act(`retry:${delivery.id}`, () => api.retryContent(siteId, content.id, delivery.id), `Trying ${name} again`)}>
+                  <Button size="sm" variant="outline" className="h-7" needs="approve" disabled={Boolean(busy)} onClick={() => act(`retry:${delivery.id}`, () => api.retryContent(siteId, content.id, delivery.id), `Trying ${name} again`)}>
                     {busy === `retry:${delivery.id}` ? <Loader2 className="animate-spin" /> : <RotateCcw className="size-3.5" />} Retry
                   </Button>
                 )}
                 {canPost && (
-                  <Button size="sm" variant="ghost" className="h-7" onClick={() => setPosting(posting === delivery.id ? null : delivery.id)}>
+                  <Button size="sm" variant="ghost" className="h-7" needs="approve" onClick={() => setPosting(posting === delivery.id ? null : delivery.id)}>
                     <Check className="size-3.5" /> Posted…
                   </Button>
                 )}
@@ -234,6 +236,7 @@ function DeliveryList({ siteId, content, deliveries, onChanged }) {
                     size="sm"
                     variant="ghost"
                     className="h-7 text-muted-foreground"
+                    needs="approve"
                     disabled={Boolean(busy)}
                     title="Take this destination off; the others are not touched"
                     onClick={() => act(`off:${delivery.id}`, () => api.unscheduleContent(siteId, content.id, delivery.id), `${name} taken off`)}
@@ -280,7 +283,7 @@ function PostedForm({ siteId, content, deliveryId = null, onDone }) {
   return (
     <div className="flex flex-col gap-2 sm:flex-row">
       <Input aria-label="Link to the post" placeholder="Link to the post (optional)" value={url} onChange={(event) => setUrl(event.target.value)} className="h-8 text-[13px]" />
-      <Button size="sm" variant="outline" disabled={busy} onClick={submit}>
+      <Button size="sm" variant="outline" needs="approve" disabled={busy} onClick={submit}>
         {busy ? <Loader2 className="animate-spin" /> : <Check />} Mark as posted
       </Button>
     </div>
@@ -294,6 +297,8 @@ function PostedForm({ siteId, content, deliveryId = null, onDone }) {
  */
 export function WorkflowPanel({ siteId, view, onChanged }) {
   const { content, channel } = view;
+  const { can, actor } = useAuth();
+  const mayApprove = can('approve');
   const [note, setNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(null);
@@ -350,10 +355,12 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
       return (
         <Box tone="info">
           <p>Passed the AI review and waits for a person. Approving it approves exactly this version{content.media?.some((item) => !item.url) ? ', with the images attached so far' : ''}.</p>
-          {rejecting ? (
+          {!mayApprove ? (
+            <p className="text-xs text-muted-foreground">Approving and publishing is for approvers and admins; you are signed in as {actor?.role ?? 'a viewer'}.</p>
+          ) : rejecting ? (
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input autoFocus aria-label="Why it is rejected" placeholder="Why, so whoever picks it up knows what to change" value={note} onChange={(event) => setNote(event.target.value)} className="h-8 text-[13px]" />
-              <Button size="sm" variant="destructive" disabled={Boolean(busy) || !note.trim()} onClick={() => run('reject', () => api.rejectContent(siteId, content.id, { note }), 'Rejected')}>
+              <Button size="sm" variant="destructive" needs="approve" disabled={Boolean(busy) || !note.trim()} onClick={() => run('reject', () => api.rejectContent(siteId, content.id, { note }), 'Rejected')}>
                 {busy === 'reject' ? <Loader2 className="animate-spin" /> : <X />} Reject
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>
@@ -362,10 +369,10 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" disabled={Boolean(busy)} onClick={() => run('approve', () => api.approveContent(siteId, content.id, { expectedHash: view.hash }), 'Approved')}>
+              <Button size="sm" needs="approve" disabled={Boolean(busy)} onClick={() => run('approve', () => api.approveContent(siteId, content.id, { expectedHash: view.hash }), 'Approved')}>
                 {busy === 'approve' ? <Loader2 className="animate-spin" /> : <Check />} Approve
               </Button>
-              <Button size="sm" variant="outline" onClick={() => setRejecting(true)}>
+              <Button size="sm" variant="outline" needs="approve" onClick={() => setRejecting(true)}>
                 <X /> Reject…
               </Button>
               <FinalCheckButton siteId={siteId} content={content} busy={busy} run={run} />
@@ -398,7 +405,7 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
               Approved{approver ? ` by ${approver}` : ''}
               {content.reviewNote ? ` — “${content.reviewNote}”` : ''}. Schedule it:
             </span>
-            <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" disabled={Boolean(busy)} onClick={() => run('withdraw', () => api.withdrawApproval(siteId, content.id), 'Approval withdrawn')}>
+            <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" needs="approve" disabled={Boolean(busy)} onClick={() => run('withdraw', () => api.withdrawApproval(siteId, content.id), 'Approval withdrawn')}>
               <Undo2 className="size-3.5" /> Withdraw approval
             </Button>
           </div>
@@ -415,7 +422,7 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
               {due ? 'Due to post now' : 'Scheduled'} for {localWhen(content)} · {where}
               {approver ? ` · approved by ${approver}` : ''}
             </span>
-            <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" disabled={Boolean(busy)} onClick={() => run('unschedule', () => api.unscheduleContent(siteId, content.id), 'Unscheduled; it stays approved')}>
+            <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" needs="approve" disabled={Boolean(busy)} onClick={() => run('unschedule', () => api.unscheduleContent(siteId, content.id), 'Unscheduled; it stays approved')}>
               {busy === 'unschedule' ? <Loader2 className="animate-spin" /> : <Undo2 className="size-3.5" />} Unschedule{several ? ' all' : ''}
             </Button>
           </div>
@@ -441,7 +448,7 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
           <p className="text-red-700 dark:text-red-400">{deliveries.length > 1 ? 'No destination took it. Each one’s reason is below.' : content.error ?? 'Publishing failed.'}</p>
           <DeliveryList siteId={siteId} content={content} deliveries={deliveries} onChanged={onChanged} />
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => run('unschedule', () => api.unscheduleContent(siteId, content.id), 'Back to approved')}>
+            <Button size="sm" variant="outline" needs="approve" disabled={Boolean(busy)} onClick={() => run('unschedule', () => api.unscheduleContent(siteId, content.id), 'Back to approved')}>
               <Undo2 /> Back to approved
             </Button>
           </div>
@@ -485,6 +492,7 @@ function FinalCheckButton({ siteId, content, busy, run }) {
     <Button
       size="sm"
       variant="outline"
+      needs="write"
       disabled={Boolean(busy)}
       title="Keywords, hashtags and hook, kept only if the reach score improves"
       onClick={() =>
@@ -552,11 +560,34 @@ export function ReachSection({ reach, last }) {
   );
 }
 
-/** The media a piece needs, with the real image attached (or a field to attach one). */
-export function MediaList({ siteId, content, onChanged }) {
+/**
+ * The media a piece needs, with the real image or video attached, or controls to attach one: upload
+ * from the computer, or a public link. `allowAdd` adds a slot for media the piece did not describe
+ * (a post sent from Tools has none).
+ */
+export function MediaList({ siteId, content, onChanged, allowAdd = true }) {
   const editable = !LOCKED_STATUSES.has(content.status) && content.status !== 'generating';
+  const media = content.media ?? [];
   const [urls, setUrls] = useState({});
   const [busy, setBusy] = useState(null);
+  const [progress, setProgress] = useState(null);
+
+  const upload = async (index, file) => {
+    if (!file) return;
+    if (!/^(image|video)\//.test(file.type)) return toast.error('Choose an image (JPEG, PNG, WebP) or a video (MP4, MOV).');
+    setBusy(index);
+    setProgress(0);
+    try {
+      await api.uploadContentMedia(siteId, content.id, index, file, setProgress);
+      toast.success('Uploaded');
+      onChanged();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+      setProgress(null);
+    }
+  };
 
   const attach = async (index, url) => {
     setBusy(index);
@@ -572,15 +603,30 @@ export function MediaList({ siteId, content, onChanged }) {
     }
   };
 
+  const controls = (index, label) => (
+    <AttachControls
+      label={label}
+      busy={busy === index}
+      progress={busy === index ? progress : null}
+      url={urls[index] ?? ''}
+      onUrl={(value) => setUrls((current) => ({ ...current, [index]: value }))}
+      onAttach={() => attach(index, urls[index].trim())}
+      onUpload={(file) => upload(index, file)}
+    />
+  );
+
   return (
     <ul className="space-y-1.5">
-      {content.media.map((item, index) => (
+      {media.map((item, index) => (
         <li key={index} className="space-y-1.5 rounded-md bg-muted/40 p-2 text-[13px]">
-          <div>
-            <span className="font-medium">{humanize(item.type)}</span> <span className="text-muted-foreground">· {item.aspectRatio}</span>
-            <p>{item.description}</p>
-            {item.altText && <p className="text-xs text-muted-foreground">Alt text: {item.altText}</p>}
-          </div>
+          {(item.description || item.aspectRatio) && (
+            <div>
+              <span className="font-medium">{humanize(item.type)}</span>
+              {item.aspectRatio && <span className="text-muted-foreground"> · {item.aspectRatio}</span>}
+              {item.description && <p>{item.description}</p>}
+              {item.altText && <p className="text-xs text-muted-foreground">Alt text: {item.altText}</p>}
+            </div>
+          )}
           {item.url ? (
             <div className="flex items-center gap-2">
               {item.kind === 'video' ? (
@@ -601,30 +647,68 @@ export function MediaList({ siteId, content, onChanged }) {
                 </div>
               </div>
               {editable && (
-                <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" disabled={busy === index} onClick={() => attach(index, null)}>
+                <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" needs="write" disabled={busy === index} onClick={() => attach(index, null)}>
                   Remove
                 </Button>
               )}
             </div>
           ) : (
-            editable && (
-              <div className="flex gap-2">
-                <Input
-                  aria-label={`Image URL for ${humanize(item.type)} ${index + 1}`}
-                  placeholder="Public link to the image or video (JPEG, PNG, MP4…)"
-                  value={urls[index] ?? ''}
-                  onChange={(event) => setUrls((current) => ({ ...current, [index]: event.target.value }))}
-                  className="h-8 min-w-0 text-[13px]"
-                />
-                <Button size="sm" variant="outline" disabled={busy === index || !urls[index]?.trim()} onClick={() => attach(index, urls[index].trim())}>
-                  {busy === index ? <Loader2 className="animate-spin" /> : <ImagePlus />} Attach
-                </Button>
-              </div>
-            )
+            editable && controls(index, `${humanize(item.type)} ${index + 1}`)
           )}
         </li>
       ))}
+      {editable && allowAdd && media.length < 20 && (
+        <li className="space-y-1.5 rounded-md border border-dashed p-2 text-[13px]">
+          <div className="font-medium">{media.length ? 'Add another image or video' : 'Add an image or video'}</div>
+          {controls(media.length, 'new media')}
+        </li>
+      )}
     </ul>
+  );
+}
+
+/** Upload from the computer (with progress) or attach a public link. */
+function AttachControls({ label, busy, progress, url, onUrl, onAttach, onUpload }) {
+  const blocked = useBlockedReason('write');
+  const uploading = busy && progress !== null;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <label
+          title={blocked ?? undefined}
+          className={cn(
+            'inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-[13px] font-medium',
+            blocked || busy ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted',
+          )}
+        >
+          {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
+          {uploading ? `Uploading ${Math.round(progress * 100)}%` : 'Upload from computer'}
+          <input
+            type="file"
+            aria-label={`Upload ${label}`}
+            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm"
+            className="sr-only"
+            disabled={Boolean(blocked) || busy}
+            onChange={(event) => {
+              onUpload(event.target.files?.[0]);
+              event.target.value = '';
+            }}
+          />
+        </label>
+        <span className="text-xs text-muted-foreground">or paste a public link</span>
+      </div>
+      {uploading && (
+        <div className="h-1 overflow-hidden rounded bg-muted">
+          <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+        </div>
+      )}
+      <div className="flex gap-2">
+        <Input aria-label={`Link for ${label}`} placeholder="https://… (JPEG, PNG, MP4…)" value={url} onChange={(event) => onUrl(event.target.value)} className="h-8 min-w-0 text-[13px]" />
+        <Button size="sm" variant="outline" needs="write" disabled={busy || !url.trim()} onClick={onAttach}>
+          {busy && !uploading ? <Loader2 className="animate-spin" /> : <ImagePlus />} Attach
+        </Button>
+      </div>
+    </div>
   );
 }
 

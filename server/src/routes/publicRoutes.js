@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { config } from '../config/index.js';
 import { publicContentController } from '../controllers/publicContentController.js';
+import { mediaFile } from '../services/marketing/publishing/uploads.js';
 import { HttpError } from '../utils/errors.js';
 
 /**
@@ -29,6 +30,16 @@ function requireToken(req, _res, next) {
  */
 export function createPublicRouter() {
   const router = Router();
+
+  // Uploaded media, before the token: Instagram, Facebook and n8n fetch it with nothing but the link.
+  // The name is 128 random bits, so the link is the permission; nothing lists the folder.
+  router.get('/media/:file', async (req, res, next) => {
+    const file = await mediaFile(req.params.file);
+    if (!file) return next(new HttpError(404, 'No such file'));
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.sendFile(file);
+  });
 
   router.use(requireToken);
   router.get('/sites/:site/articles', publicContentController.articles);

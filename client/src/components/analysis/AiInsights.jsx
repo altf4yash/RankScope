@@ -144,7 +144,7 @@ export function AiInsights({ insights, loading, error, onGenerate }) {
         <AlertTitle>Could not generate insights</AlertTitle>
         <AlertDescription>
           {error}
-          <Button size="sm" variant="outline" className="mt-2" onClick={() => onGenerate({ refresh: true })}>
+          <Button size="sm" variant="outline" className="mt-2" needs="write" onClick={() => onGenerate({ refresh: true })}>
             Try again
           </Button>
         </AlertDescription>
@@ -159,7 +159,7 @@ export function AiInsights({ insights, loading, error, onGenerate }) {
         title="No AI insights yet"
         description="Run the AI agents over this audit to get an executive summary, prioritized recommendations, and a split between quick wins and strategic work."
         action={
-          <Button onClick={() => onGenerate({ refresh: false })} disabled={loading}>
+          <Button needs="write" onClick={() => onGenerate({ refresh: false })} disabled={loading}>
             <Sparkles /> Generate insights
           </Button>
         }
@@ -183,7 +183,7 @@ export function AiInsights({ insights, loading, error, onGenerate }) {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <SourceBadge insights={insights} />
-              <Button size="sm" variant="outline" onClick={() => onGenerate({ refresh: true })} disabled={loading}>
+              <Button size="sm" variant="outline" needs="write" onClick={() => onGenerate({ refresh: true })} disabled={loading}>
                 {loading ? 'Regenerating…' : 'Regenerate'}
               </Button>
             </div>
@@ -208,7 +208,7 @@ export function AiInsights({ insights, loading, error, onGenerate }) {
           <AlertDescription>
             {insights.reason
               ? `These recommendations come straight from the rule engine because the AI call did not succeed: ${insights.reason}`
-              : 'These recommendations come straight from the rule engine. Add an API key to server/.env for the AI-written version.'}
+              : 'These recommendations come straight from the rule engine. Add an AI API key in App settings for the AI-written version.'}
           </AlertDescription>
         </Alert>
       )}

@@ -67,7 +67,7 @@ export function SearchPage() {
           title="No sites yet"
           description="Add a site first; its Search Console data is pulled automatically once it is connected."
           action={
-            <Button asChild size="sm">
+            <Button asChild needs="admin" size="sm">
               <Link to="/sites">Add a site</Link>
             </Button>
           }
@@ -152,7 +152,7 @@ function SiteSearch({ siteId, sites }) {
               ))}
             </SelectContent>
           </Select>
-          <Button size="sm" className="h-8" onClick={sync} disabled={syncing || data?.configured === false}>
+          <Button size="sm" className="h-8" needs="write" onClick={sync} disabled={syncing || data?.configured === false}>
             <RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} /> {syncing ? 'Syncing…' : 'Sync now'}
           </Button>
         </>
@@ -202,8 +202,8 @@ function ConnectionNotice({ data, site, onSync, syncing }) {
         <Info />
         <AlertTitle>Search Console is not connected</AlertTitle>
         <AlertDescription>
-          Set <code className="font-mono text-xs">GSC_KEY_FILE</code> in <code className="font-mono text-xs">server/.env</code> to a
-          Google service-account key, then restart the server.
+          Paste the Google service-account key in <Link to="/app-settings" className="text-primary hover:underline">App settings</Link> (Google), then add its email as a
+          user on this site's Search Console property.
         </AlertDescription>
       </Alert>
     );
@@ -242,7 +242,7 @@ function ConnectionNotice({ data, site, onSync, syncing }) {
             : 'Search Console returned no rows. A newly verified property takes two to three days to show its first data.'
         }
         action={
-          <Button size="sm" onClick={onSync} disabled={syncing}>
+          <Button size="sm" needs="write" onClick={onSync} disabled={syncing}>
             <RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} /> Sync now
           </Button>
         }

@@ -120,6 +120,7 @@ export function JobsTable({ jobs, compact = false, onDelete }) {
                   size="icon"
                   className="relative z-10 size-6"
                   aria-label="Delete crawl"
+                  needs="write"
                   onClick={(event) => {
                     event.stopPropagation();
                     event.preventDefault();

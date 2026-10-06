@@ -88,7 +88,7 @@ function FactEditor({ initial, onSave, onCancel }) {
         I have checked this value is correct
       </label>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={saving || !form.label.trim() || !form.value.trim() || !validKey}>
+        <Button type="submit" size="sm" needs="write" disabled={saving || !form.label.trim() || !form.value.trim() || !validKey}>
           {saving && <Loader2 className="animate-spin" />} Save
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>
@@ -117,7 +117,7 @@ export function FactsPanel({ facts, onSave, onRemove }) {
         title="Verified facts"
         description="Facts the AI must never invent. Only verified ones are given to the agents."
         actions={
-          <Button size="sm" variant="outline" className="h-7 text-[13px]" onClick={() => setEditing('new')}>
+          <Button size="sm" variant="outline" className="h-7 text-[13px]" needs="write" onClick={() => setEditing('new')}>
             <Plus className="size-3.5" /> Add
           </Button>
         }
@@ -170,13 +170,14 @@ export function FactsPanel({ facts, onSave, onRemove }) {
                 </Td>
                 <Td className="align-top">
                   <div className="flex justify-end gap-1">
-                    <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" title="Edit" onClick={() => setEditing(fact.key)}>
+                    <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" needs="write" title="Edit" onClick={() => setEditing(fact.key)}>
                       <Pencil className="size-3.5" />
                     </Button>
                     <Button
                       size="icon"
                       variant="ghost"
                       className="size-7 text-muted-foreground hover:text-destructive"
+                      needs="write"
                       title="Remove"
                       onClick={() => remove(fact)}
                     >

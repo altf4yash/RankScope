@@ -23,7 +23,7 @@ describe('tool inputs', () => {
   });
 
   test('the screen gets fields and actions, never prompts or schemas', () => {
-    const [tool] = listTools();
+    const tool = listTools().find((entry) => entry.id === 'growth');
     assert.equal(tool.id, 'growth');
     assert.equal('prompt' in tool || 'schema' in tool, false);
     assert.equal(tool.fields[0].kind, 'platforms');

@@ -9,7 +9,7 @@
 export const manualConnector = {
   id: 'manual',
   label: 'Post by hand',
-  capabilities: { oauth: false, channels: false, schedule: true, publishNow: false, cancel: true, status: false, media: ['image', 'video', 'document'], metrics: false },
+  capabilities: { channels: false, schedule: true, publishNow: false, cancel: true, status: false, media: ['image', 'video', 'document'], metrics: false },
 
   supports() {
     return { ok: true };

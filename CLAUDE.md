@@ -96,6 +96,10 @@ server/src/
   store/userStore.js, middleware/actor.js   req.actor from the proxy's Basic auth username; GET /api/me
   store/auditStore.js, services/audit/      append-only audit trail (recordEvent never throws, redacts secrets)
   services/publish/liveCheck.js  is a published article really on the website (also the `livecheck` task)
+  services/publish/adapters.js  Phase 11b: per-site publish method (content-api | webhook | github | manual), secret sealed
+                           in sites.publish_secret; services/alerts/ (detect.js pure, index.js, daily `alerts` task);
+                           services/report/ (the agent report); controllers/siteOpsController.js (/publishing, /alerts, /report)
+  server/scripts/reset-admin.js  `npm run reset-admin`: Admin back to Admin@123 (must change), from the server's shell
   services/marketing/brand/      AI marketing agent M1: profile.js (pure validation + completeness),
                            index.js (CRUD + audit), context.js (brand + existing data → digest), suggest.js
   store/marketingStore.js  marketing_profiles / offerings / personas / brand_facts
@@ -118,17 +122,32 @@ client/src/pages/MarketingContentPage.jsx /marketing/:siteId/content (list + Con
   services/marketing/publishing/ M4: index.js (schedule/publish/unschedule/retry/markPublished, runPublishing task),
                            connections.js (OAuth start/callback, brand choice, channel sync), time.js (tz ↔ UTC), media.js
   services/vault/          AES-256-GCM seal/open for connector credentials (VAULT_KEY)
-  integrations/            connector.js (interface + ConnectorError), manual/, zoho-social/ (parked), zapier/ (shape.js
-                           pure, index.js via Zapier MCP), mcp/client.js (Streamable HTTP MCP client, no SDK),
+  integrations/            connector.js (interface + ConnectorError), manual/ (post by hand),
                            n8n/ (shape.js pure contract, index.js connector, workflow.js starter workflow)
   services/marketing/inbound/    M6: n8n → app hooks (authenticate, receive: result/metrics/lead/comment)
   routes/hookRoutes.js     /api/hooks/n8n/:siteId/:kind (secret header, not the proxy login)
   store/metricsStore.js    marketing_inbound, marketing_metrics, marketing_post_metrics (010), marketing_targets (011)
   services/marketing/dashboard/  M6: metrics.js (pure: targets, latest per platform, monetisation, posts vs target)
   services/marketing/tools/      M6/M7 toolkit: fields.js (input validation), index.js (registry + runner + actions),
-                           growth.js (Growth Planner spec); runs in marketing_tool_runs (012)
+                           growth.js (Growth Planner spec); runs in marketing_tool_runs (012). M7: style.js (house style +
+                           humanTells), sections.js (shared answer shape), create/engage/plan/grow/search/rewrite.js (18 specs)
+  services/marketing/leads/      M7: rules.js (pure: stages, activity, follow-up timing), index.js (CRUD, AI plan, n8n leads)
+  services/marketing/links/      M7: shape.js (pure: records, findLinks), index.js (CRUD, crawler check, linkcheck task)
+  controllers/marketingLeadsController.js   /api/sites/:id/marketing/{leads,links}*
+  integrations/n8n/setup.js  one-click n8n through n8n's public API (N8N_API_KEY): credentials, workflow, publish, connect
+  services/auth/           IDENTITY_MODE=app: passwords.js (scrypt, tokens), policy.js (pure: role per request), index.js
+                           (login, sessions, default admin, invites, resets, users); store/accountStore.js (015, 016)
+  services/settings/       App settings over .env: registry.js (pure: the 22 settings, checks, masking), index.js
+                           (loadSettings at boot, list, save); store/settingsStore.js, routes/settingsRoutes.js (/api/admin/settings)
+  middleware/auth.js       sessionActor, authorize (401/403 + Origin check), loginLimiter; controllers/authController.js,
+                           routes/authRoutes.js (/api/auth public, /api/users admins)
+client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/AuthScreens.jsx (gate, sign-in, choose
+                           your password, /join, /reset-password, change password); pages/UsersPage.jsx (/users),
+                           pages/AppSettingsPage.jsx (/app-settings, admins in app mode)
 client/src/pages/MarketingToolsPage.jsx /marketing/:siteId/tools; components/marketing/ToolResults.jsx (renderers)
 client/src/pages/MarketingPerformancePage.jsx /marketing/:siteId/performance (the marketing dashboard)
+client/src/pages/MarketingLeadsPage.jsx, MarketingLinksPage.jsx   /marketing/:siteId/{leads,links};
+                           components/marketing/ToolkitResults.jsx (M7 result views, CopyBlock)
   store/publishingStore.js approvals, connections, channels, publish attempts (migration 009)
   controllers/marketingPublishingController.js, routes/integrationRoutes.js (/api/integrations/:connector/callback)
 client/src/pages/MarketingPublishingPage.jsx /marketing/:siteId/publishing (queue + channels);
@@ -271,9 +290,9 @@ client/src/
   `ALTER TABLE` (atomic). MySQL 8.0 has no `ADD COLUMN IF NOT EXISTS`. The old "add tables, never columns" rule is retired.
 - **The AI Marketing Agent is per site and industry-agnostic** ([docs/MARKETING_AGENT.md](docs/MARKETING_AGENT.md)).
   Agents read `buildBrandContext()` / `brandDigest()`, never the stores directly, and the digest carries verified
-  facts only. Nothing publishes without an approval; Zoho-specific code stays inside `integrations/zoho-social/`.
-- **Identity comes from the proxy.** `IDENTITY_MODE=basic` reads the username from Apache's forwarded Basic auth
-  header and discards the password. It is only trustworthy while :5000 is not reachable around the proxy.
+  facts only. Nothing publishes without an approval; anything specific to a service stays inside its `integrations/` folder.
+- **Identity comes from the proxy** unless `IDENTITY_MODE=app` (sign-in inside the app, recommended).
+  `IDENTITY_MODE=basic` reads the username from Apache's forwarded Basic auth header and discards the password. It is only trustworthy while :5000 is not reachable around the proxy.
   Pass `req.actor` to `recordEvent()` for anything a person does.
 - **Brand keys use the registrable domain label** (`registrableLabel`): reading the first label made
   `new.tommyandfurry.com` the brand "new". The brand profile's `brandTerms` also count (`withBrandTerms(site)`).
@@ -308,12 +327,8 @@ client/src/
   (compare-and-set), never get-then-update: two ticks or a tick and a person would both post.
 - **Never auto-retry an ambiguous publishing failure** (timeout, 500, connection reset): the post may exist. Only a
   `ConnectorError` with `retryable: true` is retried. A new connector must classify its errors the same way.
-- **Zoho Social posts by network + brand, not by channel id**; `schedule_time` is epoch ms; HTTP 200 can still be a
-  failure (`data[].success`); the API host is `social.zoho.<dc>`, not the token's `api_domain`; the auth header is
-  `Zoho-oauthtoken`. Never send the client secret to an `accounts-server` that is not in `DATA_CENTRES`.
-- **Zapier from the server goes through Zapier MCP with a connection token**, never the claude.ai connector (that only
-  works in a browser inside claude.ai). Action names and params come from `inspect_zapier_actions`; never guess them.
-  Zapier cannot hold a post for later, so the engine holds it (`hold()` / `dispatchHeld()` in `publishing/index.js`).
+- **A connector that cannot hold a time (n8n) gets the post when it is due**: the engine holds it (`dispatchHeld()` in
+  `publishing/index.js`). Only "post by hand" declares `schedule`.
 - **The final check runs before approval and adds nothing.** A search-grounded model (Perplexity) researches while
   it rewrites and slipped insurer names and "according to" sources into a post. `decideReach` rejects new figures
   and new names (`newNames`, the brand digest allowed); keep both guards on any AI step that edits approved-bound copy.
@@ -323,8 +338,10 @@ client/src/
   in the profile (compliance review notes). Keep organisation detection shape-based, never a list of insurers.
 - **Publish the caption, not `text`.** A Reel's `text` is its shooting script and a carousel's includes the slides;
   `postFrom()` passes `caption` = the spec's `checkText`, which every connector must post.
-- **n8n is the one publishing route** (decided 2026-10-05). Zapier and Zoho are `parked: true`: built and tested, hidden
-  on the Channels screen unless a site is already connected. The production server is Linux + pm2 (no Docker).
+- **n8n is the one publishing route** (decided 2026-10-05). The Zoho Social and Zapier connectors (M4/M5), their OAuth
+  flow (`/api/integrations/:connector/callback`, brand choice, data centres) and the MCP client were **removed on
+  2026-10-06**; they are in git history (last present in commit `cf1de84`) if ever needed again. The production server is Linux + pm2
+  (no Docker).
 - **n8n: the server owns the address, the site owns the path.** `N8N_URL` (env) is the one n8n instance; a site stores
   only its webhook path and secret, so nothing typed in the app can aim a request at an internal host. The secret
   travels in `X-RankScope-Secret` both ways (n8n's Header Auth checks it with no code). Inbound hooks compare it in
@@ -336,6 +353,53 @@ client/src/
   `finish` pass where code overrides what the model must not own (current numbers, compliance lists, sanity flags).
   Register it in `TOOLS`; the Tools screen renders it from its fields. Match rule lists with explicit patterns, not
   substrings ("followers" matched "follow/unfollow" and dropped a rule).
+- **A toolkit tool never asks the model for a score or a count.** Lengths, limits, AI-sounding phrases, reach and
+  "natural" scores, contrast, NAP and JSON-LD are code's (`tools/style.js`, `sections.js`, each spec's `finish`). A
+  rewrite is always run through `rewriteGuards` (added/dropped figures, names, links). A new tool that writes copy
+  answers in the sections shape unless it needs its own.
+- **Leads: the model suggests, `leads/rules.js` decides when.** Follow-ups go 10:00–21:00 brand time, one a day, four in
+  30 days; STOP skips everything and opts out. Nothing in the app sends a message. A field with no column (like
+  `replanNeeded`) is silently dropped by MySQL: keep such flags inside a JSON column (`plan`).
+- **What a role may do is one table: `services/auth/policy.js`.** A new route is an editor's ("write") unless listed
+  there; add approve/admin routes to it, not checks in controllers. Public routes (`/api/auth`, `/api/hooks`,
+  `/api/public`, health) are listed there too. App mode only; the proxy modes behave as before.
+  Tokens (sessions, invite/reset links) are stored as SHA-256, never in clear; a link is shown once. A password
+  needs 10+ characters and not an obvious one (`passwordProblem`); it may contain the username (asked for).
+- **A push publish method must succeed before anything is recorded** (`assertReady` then `deliverPublish` in
+  `publish/index.js`): an article we call live that the website never received is the failure to avoid. Content API
+  is the exception (the site pulls, so the record comes first). A refused withdraw leaves it live here, which is true.
+- **The scheduler logs every run** (`logRun` in `automation/index.js`, as the "scheduler" agent, with the task's
+  `why`), except the every-15-minutes publishing check. The agent report reads those rows; keep a new task's `why` honest.
+- **Every control that changes something declares its level on screen too**: `<Button needs="write" | "approve" |
+  "admin">` (disabled with the reason on hover when the role lacks it; links via `asChild` swallow the click), and
+  `useBlockedReason(level)` from `lib/auth.jsx` for a switch/select/checkbox that saves on change. The level is the
+  server's (`services/auth/policy.js`) for the API call the control makes; a button that only opens a form for a
+  change takes that change's level. Navigation, filters, copy, export and GET refreshes take none. No effect in the
+  proxy modes.
+- **Keys and limits live in App settings, not .env** ([docs/CONFIG.md](docs/CONFIG.md)). A setting is an entry in
+  `services/settings/registry.js` whose key is its `config` path, so code keeps reading `config` and must read it at
+  call time (never copy a key into a module-level constant). Secrets are vault-sealed and never in the list; Edit fetches one (`GET /api/admin/settings/:key/value`, audited). Only
+  DATABASE_URL, VAULT_KEY, PUBLIC_BASE_URL, IDENTITY_MODE and N8N_URL belong in `.env`; don't add new keys there.
+  App settings are app mode + admin only. **Default admin** "Admin"/"Admin@123" is created while nobody can sign in,
+  with `mustChangePassword`: `authorize` refuses everything but `/api/auth` until it is changed.
+- **One-click n8n never keeps the Meta token**: it goes into an n8n credential through the API. The workflow sent to
+  n8n's API may carry only `name`, `nodes`, `connections`, `settings` (`workflowBody`). After a Split Out/Aggregate,
+  reference other nodes with `.first()`, not `.item`.
+- **A rebuild must keep the sign-ins chosen in n8n** (`keepSignIns` in `integrations/n8n/setup.js`): LinkedIn/X/YouTube
+  OAuth credentials exist only in n8n, so "Set up n8n" reads the old workflow and carries them over. Page posting needs a LinkedIn
+  app with only Community Management API, signed in as `linkedInCommunityManagementOAuth2Api` (the usual LinkedIn type asks for
+  `openid`, which that app cannot have); the LinkedIn nodes keep whichever type was chosen (LinkedIn's onto new
+  nodes too). LinkedIn images: register (`/rest/images?action=initializeUpload`) → download → PUT → one post (`media`
+  or `multiImage`). Multi-image branches post only when every image uploaded (`everyImage`).
+- **n8n 2.x refuses to publish a workflow whose built-in service node lacks its credential** ("Missing required credential:
+  youTubeOAuth2Api"); an HTTP Request node with a predefined credential type does not block it. Build sign-in steps as HTTP
+  requests (YouTube: resumable upload, start → download → PUT) so a workflow can go live before a person signs in.
+  Activation also returns before the webhook listens: `untilListening()` waits; a failed setup removes what it made (`undo`).
+- **Uploads** (`publishing/uploads.js`): a file from the computer is streamed to `MEDIA_DIR` (byte cap, identified from its bytes,
+  never the browser's type) and served at `/api/public/media/<32 hex>.<ext>` before the public token check, because
+  Meta and n8n fetch it by link. The link uses PUBLIC_BASE_URL, so Facebook/Instagram can only fetch uploads on the
+  server; locally only n8n (YouTube, LinkedIn) can. `attachMedia` takes one past the end to add undescribed media.
+- **An `HttpError` message is shown to the person even for 5xx** (`errorHandler`); anything else is a bug and shows a plain 500.
 - **Credentials never leave `connectionContext()`**: lists read `CONNECTION_PUBLIC_FIELDS`, never `credentials`.
 - **A piece's publishing state lives in its deliveries** (`marketing_deliveries`, one per destination). Never set a
   piece's `status` to scheduled/published directly: change deliveries, then `refresh()` writes `summarize(deliveries)`.

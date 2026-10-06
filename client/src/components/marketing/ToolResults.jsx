@@ -4,6 +4,7 @@ import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { humanize } from './fields';
 import { PlatformBadge } from './PlanCalendar';
+import { SectionsResult, TOOLKIT_RENDERERS } from './ToolkitResults';
 
 /**
  * How each tool's output is shown. A tool with its own renderer gets it; any other falls back to a
@@ -218,7 +219,7 @@ function GenericValue({ value }) {
   );
 }
 
-const RENDERERS = { growth: GrowthResult };
+const RENDERERS = { growth: GrowthResult, ...TOOLKIT_RENDERERS };
 
 export function ToolResult({ run }) {
   if (run.status === 'failed') {
@@ -229,7 +230,8 @@ export function ToolResult({ run }) {
       </p>
     );
   }
-  const Renderer = RENDERERS[run.toolId];
+  // Tools answering in the shared sections shape share one view
+  const Renderer = RENDERERS[run.toolId] ?? (Array.isArray(run.output?.sections) ? SectionsResult : null);
   return Renderer ? (
     <Renderer output={run.output} />
   ) : (

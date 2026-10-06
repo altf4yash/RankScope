@@ -23,14 +23,14 @@
 | 8 — AI visibility tracker | — | Which queries cite us vs competitors, share of voice, trends | ✅ **Done** (+ PageSpeed Insights) |
 | 9 — Competitor & gap intelligence | — | Discover + crawl competitors, content/page/keyword gaps | ✅ **Done** |
 | 10 — Autonomous content pipeline | — | Agent picks its own topic, draft → review → publish | ✅ **Done** |
-| 11 — Publishing & scheduling | — | Per-site publish adapters, daily/weekly/monthly playbooks | 🟡 11a done (content API + live check) |
+| 11 — Publishing & scheduling | — | Per-site publish adapters, daily/weekly/monthly playbooks | ✅ **Done** (11a content API; 11b adapters, alerts, agent report) |
 | M1 — Marketing: foundation & brand | — | Migrations, identity, audit trail, brand profile, context digest | ✅ **Done** |
 | M2 — Marketing: research & planning | — | Ranked opportunities, grounded trends, ideas, campaigns, editable calendar | ✅ **Done** |
 | M3 — Marketing: campaign & content engine | — | Campaign builder, one engine across 21 formats, quality + compliance | ✅ **Done** |
-| M4 — Marketing: approval & social publishing | — | Hash-bound approvals, vault, Zoho Social connector, scheduling, post by hand | ✅ **Done** (Zoho untested live: no credentials yet) |
-| M5 — Marketing: live publishing via Zapier | — | Server-side Zapier connector (FB, IG, YouTube), final check | ✅ **Done** (a live post waits on Zapier accounts being connected) |
+| M4 — Marketing: approval & social publishing | — | Hash-bound approvals, vault, Zoho Social connector, scheduling, post by hand | ✅ **Done** (Zoho Social removed 2026-10-06) |
+| M5 — Marketing: live publishing via Zapier | — | Server-side Zapier connector (FB, IG, YouTube), final check | ✅ **Done** (Zapier removed 2026-10-06; the final check stays) |
 | M6 — Marketing: n8n hub, dashboard & growth | — | n8n connector + inbound webhooks, workflow templates, dashboard & targets, Growth Planner | ✅ **Done** (n8n not yet run against a real instance) |
-| M7 — Marketing: Postroom toolkit | — | The rest of Postroom's tools on the M6 tool framework, leads pipeline, link tracker | ⏭️ **Next** (last phase) |
+| M7 — Marketing: Postroom toolkit | — | 18 more Postroom tools (19 in all), leads pipeline with rule-bound follow-ups, crawler-checked link tracker | ✅ **Done** (no live AI run of the new tools yet) |
 
 Detailed specs for each phase: [ROADMAP.md](ROADMAP.md).
 
@@ -432,12 +432,7 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 **Plan changed on 2026-10-03** (meeting with the senior): build to parity with **Postroom**, the senior's reference
 Claude artifact, for a demo; WhatsApp/SMS/RCS messaging is out of scope. See [ROADMAP.md](ROADMAP.md) for M5–M10.
 
-**M5, part 1 done (2026-10-03): the Zapier connector.** The server calls Zapier MCP itself (connection token,
-Streamable HTTP, `integrations/mcp/client.js`) with the same actions Postroom uses. **To post live (you, not code):**
-connect a Facebook Page, an Instagram Business account and a YouTube channel at zapier.com/app/connections (the
-Zapier account has the actions enabled but **0 accounts connected**), create an MCP server for an "other" client at
-mcp.zapier.com, and paste its token in Marketing → Publishing → Channels. `VAULT_KEY` was added to the local
-`server/.env`. Then approve a Facebook text post and press "Publish now".
+**M5 done (2026-10-03): the Zapier connector** (removed on 2026-10-06, see below).
 
 **M5, part 2 done: the final check** (before approval, since approval binds the exact words).
 
@@ -463,22 +458,28 @@ their summary. **To use it (you, not code):** re-download the starter workflow, 
 server; your long-lived user token while testing), Save + Publish, then add each Page with its ID under Publishing →
 Channels → n8n → Accounts. Steps: [N8N_SETUP.md](N8N_SETUP.md) §6.
 
-**In code next: M7 — the Postroom toolkit, the last phase.** Each remaining Postroom module is one spec in
-`services/marketing/tools/` (fields, context, schema, prompt, a code `finish` pass) plus, where useful, a renderer in
-`components/marketing/ToolResults.jsx`; tools whose output is a post send it to the content queue (approval and the
-final check apply). Two records come with it: a **leads pipeline** (fed by n8n's lead hook, already stored in
-`marketing_inbound`, and by the Lead Qualifier) and a **link tracker** whose "live" status the crawler verifies.
+**M7 done (2026-10-06): the Postroom toolkit, the leads pipeline and the link tracker** (branch
+`feature/marketing-m7`, cut from `feature/marketing-m6-n8n` because M6 is not merged yet; not committed). **The
+marketing agent's planned phases are complete.** Marketing → Tools has 19 tools in four groups; Marketing → Leads and
+Marketing → Links are new screens. **To try it (you, not code):** run a couple of tools on real material (each run is
+one AI call, about a cent; the provider is chosen non-grounded when one is configured), save a Lead Qualifier result
+to Leads, add a Directory Kit's list to Links and paste a live listing URL to see the crawler check it.
 
-**Zoho Social (M4) is parked, not removed.** To switch it on later (you, not code):
-1. `VAULT_KEY` in `server/.env` (`openssl rand -base64 32`). Never commit it; changing it later means reconnecting.
-2. A **Server-based** client at https://api-console.zoho.in → `ZOHO_CLIENT_ID` / `ZOHO_CLIENT_SECRET` in `server/.env`.
-3. Register the redirect URI shown under Marketing → Publishing → Channels (on the deployed copy set
-   `PUBLIC_BASE_URL=https://seo-ai.regtechapi.in`, giving `…/api/integrations/zoho-social/callback`).
-4. Connect, choose the brand, check the channels, then schedule **one** approved text-only LinkedIn post a few minutes
-   ahead and watch it go out. The connector was built from Zoho's docs and unit-tested against their samples; it has
-   never talked to the real API. Expect to fix something on the first live run. If Zoho answers `API_NOT_ALLOWED`,
-   API access must be enabled by support@zohosocial.com.
-Until then, "Post by hand" works for every platform: approve → schedule without a channel → copy → mark posted.
+**Still to do outside code:** merge M6 (PR open), then M7; deploy both on the server (migrations 010–014 run on start;
+the steps are on the shared setup page and in [N8N_SETUP.md](N8N_SETUP.md)); Instagram live test.
+
+**Built on top of M7 (2026-10-06, same branch, not committed): user management, one-click n8n, more workflow
+branches, Send to Content.** M6 is merged (PR #5) and `main` was pulled. **To switch sign-in into the app (you, not
+code):** in `server/.env` set `IDENTITY_MODE=app` and an https `PUBLIC_BASE_URL`; restart; **sign in at once as
+Admin / Admin@123** and choose a new password (the app allows nothing else until you do); add the team under
+**Users**; then take Basic auth out of Apache's config for the app (keep HTTPS, keep :5000 bound to localhost).
+**Keys** go in **App settings** (admins): AI, Google, the n8n API key, the blog ping, limits. See [CONFIG.md](CONFIG.md).
+
+**Zoho Social and Zapier were removed on 2026-10-06** (asked for: n8n is the one route). Their connectors, the OAuth
+callback, brand choice, data centres, the MCP client, their settings in `.env.example` and their tests are gone; the
+code is in git history (last present in commit `cf1de84`) if either is ever wanted again. The database never held a Zoho or Zapier
+connection, so nothing needed migrating. `ZOHO_*` and `ZAPIER_MCP_URL` can be deleted from any `server/.env`.
+"Post by hand" still works for every platform: approve → schedule without a channel → copy → mark posted.
 
 **Found on 2026-10-02 (you, not code):**
 
@@ -938,3 +939,100 @@ proposed and not built.
   attention; an accounts editor on the n8n connection. 424 tests pass (n8n accounts, workflow routing, update/remove).
   Checked live on :5055 (MySQL): the backfill gave both real Facebook posts a delivery; screenshots at 1440/390 with
   mocked multi-Page answers. Not yet live: posting to two real Pages (needs the new workflow + a user/system token).
+
+- **2026-10-06 (session 11, M7):** Built to Postroom's own source (its 25 modules read from the artifact; Post Writer,
+  Reel Scripter, Content Planner, Trend Watcher and Search Page Writer already exist as Content, Plan and the pipeline;
+  WhatsApp & RCS out of scope). **18 new tools** on the M6 framework, 19 in all, grouped Create / Engage & leads / Plan &
+  grow / Search & PR. Most answer in one shared shape (`tools/sections.js`: summary + sections of text, bullets, a table
+  and ready-to-paste `copy`); code measures every copy block (length against the platform's limit from the content
+  registry, `humanTells()` for AI-sounding phrases) and each tool's `finish` owns what the model must not: Humaniser and
+  Virality Engine are **scored by code** (`naturalScore`, the final check's `reachScore` on a pasted post read by
+  `bodyFromText`), and every rewrite is checked for added/dropped figures, names and links (`rewriteGuards`); hooks and
+  press releases flag figures nobody gave, comments lose links, stories keep only stickers the platform has, the grid
+  replaces unreadable colour pairs (WCAG contrast) and flags side-by-side Reels, personas drop sensitive traits, the
+  qualifier always flags commission/guarantee/discount/ID topics, the Directory Kit takes name/address/phone from
+  verified facts and keeps one row per real domain, Social Profile SEO builds the Organization JSON-LD itself.
+  Actions: save a lead, add directories/backlinks/PR outlets to Links, save personas to the brand. **Leads**
+  (`leads/rules.js` pure + `leads/index.js`): stages, activity both ways, STOP opts out and skips every follow-up, a
+  reply skips "no reply" ones; an AI plan (stored as a tool run so its cost counts) proposes follow-ups and code places
+  them 10:00–21:00 brand time, one a day, four in 30 days; n8n's lead hook now creates leads (same phone/email/handle =
+  same lead). **Links** (`links/shape.js` pure + `links/index.js`): statuses, types, CSV, and a crawler check
+  (`httpGet` + cheerio: followed / nofollow incl. ugc and sponsored, subdomains, the right page, unlinked mentions); a
+  weekly `linkcheck` task re-checks at most 20 per run. Migration 014 (`marketing_leads`, `marketing_links`). 457 tests
+  pass (toolkit, leads-links, updated n8n and tools). Live on :5055 (MySQL): migration ran; a link and a lead made the
+  round trip and were deleted. Screenshots at 1440/390 with sample outputs run through the real `finish` code caught a
+  day name flagged as an added name, a stock opener counted twice, a Highlight name cut mid-word and a tool list cut
+  off on phones (now a dropdown); all fixed. No live AI run of the new tools yet.
+
+- **2026-10-06 (session 11, after M7):** M6 merged (PR #5), `main` pulled into the M7 branch. Four more, asked for before
+  committing: **Send to Content** (`importPiece`: a tool's ready-to-paste post becomes a piece with no AI call, read
+  into the platform's shape by `bodyFromText`, finished with verified facts and the brand's disclaimers in code,
+  reviewed, waiting for approval; only blocks in "post" sections, marked by each tool's `postsIn`). **Workflow
+  branches**: Facebook several photos (uploaded unpublished, then one /feed post), Instagram carousels (items →
+  CAROUSEL container), LinkedIn (Posts API as `urn:li:organization` or `urn:li:person`, "little text" escaping), X
+  (text, one credential per account) and YouTube (download → upload, per channel); `.first()` instead of `.item` after
+  split/aggregate; `supports()` refuses at scheduling what the workflow cannot post (Stories, X threads/images,
+  LinkedIn images). **One-click n8n** (`integrations/n8n/setup.js`, `N8N_API_KEY`): credentials and workflow created
+  through n8n's API with the credentials on their nodes, published, pinged, connected; a rebuild updates the same
+  workflow, keeps the secret and swaps a new Meta token in (the token is never stored by RankScope); tested against a
+  stand-in n8n whose webhook checks the credential's secret. **User management** (`IDENTITY_MODE=app`, migration 015):
+  scrypt passwords, sessions as SHA-256'd random tokens in an HttpOnly SameSite cookie, 5 wrong passwords lock for 15
+  minutes plus 20 attempts per address, first admin by `SETUP_TOKEN`, invite and reset links (one use, shown once),
+  roles enforced by one policy table (`services/auth/policy.js`: viewer reads, editor writes, approver approves and
+  publishes, admin manages people, connections and settings), Origin check on changes, socket sign-in, Users page,
+  user menu, approve buttons explained to non-approvers. Proxy modes unchanged and still the default. 477 tests pass;
+  migration 015 ran on MySQL; screenshots of setup, sign-in, join, Users, the menu and one-click n8n at 1440/390 on
+  an in-memory server (no account written to the real database).
+
+- **2026-10-06 (session 11, cleanup):** Zoho Social and Zapier removed, as asked (n8n is the one route). Deleted
+  `integrations/zoho-social/`, `integrations/zapier/`, `integrations/mcp/`, `routes/integrationRoutes.js` and
+  `test/zapier.test.js`; the OAuth start/callback, brand choice, pasted-token path and data centres left
+  `publishing/connections.js`; `config.zohoSocial` / `config.zapier` and their `.env.example` lines went; the Channels
+  screen lost the Zapier and Zoho forms and the channel switches only they used. The engine is unchanged (the
+  `schedule` capability is still how "post by hand" holds a time). Checked the real MySQL first: only an n8n
+  connection exists. 459 tests pass (the 18 removed were Zoho/Zapier's); the client builds.
+
+- **2026-10-06 (session 11, settings):** `.env.example` cut to five lines; everything else moved to **App settings**
+  (migration 016 `app_settings`; `services/settings/registry.js` lists 23 settings whose key is their `config` path,
+  so no reader changed; `loadSettings()` writes saved values over config at startup, a save applies at once; secrets
+  sealed with the vault, shown as "ends in 4f2a" or a service account's email; a saved value wins, `.env` is the
+  fallback, "Use the .env value" removes it). The Search Console key can be pasted instead of a file path. App
+  settings exist only in app mode and for admins (the proxy modes have no roles). **Default admin** replaces
+  `SETUP_TOKEN`: while nobody can sign in, startup creates "Admin" / "Admin@123" with `must_change_password`; the
+  server refuses every request but `/api/auth` until it is changed (`password_change_required`), and the client shows
+  only "Choose your password". Admins can now **add a user with a password** and **set anyone's password** (it works
+  at once and their sessions end; only the default admin is forced to change its password). New [CONFIG.md](CONFIG.md). 470 tests pass; migration 016
+  ran on MySQL; screenshots at 1440/390 on an in-memory server (default admin → forced change → App settings → Users
+  → an editor sees neither page). Caught there: saving one settings group wiped another group's unsaved edits (fixed).
+
+- **2026-10-06 (session 11, roles on screen):** buttons a role cannot use are disabled with the reason on hover,
+  instead of failing with "Your role (viewer) cannot make changes". `<Button needs="write|approve|admin">` and
+  `useBlockedReason()` (lib/auth.jsx); levels copied from the server policy per API call, about 120 controls across 50
+  files. Only the default admin is forced to change its password; users an admin adds or sets a password for are
+  not. "Change password" left the user menu (admins change theirs on their own Users row). Checked by signing in as
+  viewer, editor and approver on an in-memory server (AI keys blanked) and clicking every enabled control on 22
+  screens: no request was refused.
+
+- **2026-10-06 (session 11, Phase 11b and reset-admin):** **`npm run reset-admin`** on the server puts Admin back on
+  Admin@123 (must be changed at sign-in), lifts a lockout and ends its sessions (`--user=`, `--password=`); it refuses
+  without a database. **Per-site publishing** (`services/publish/adapters.js`, Site → Publishing, admins): content API
+  (as before, with an optional per-site ping), a signed webhook (HMAC-SHA256 of "timestamp.body"), a GitHub commit
+  (JSON or Markdown with front matter) and by hand (download .md/.json from the pipeline). A push method must succeed
+  before anything is recorded as published; a withdraw it refuses leaves the article live here. The secret is sealed
+  in `sites.publish_secret` (migration 017), never in the site object, and dropped when the method changes.
+  **Alerts** (`services/alerts`, daily task `alerts`, free): ranking drops (3+ places on queries with 30+ impressions,
+  brand left out), clicks down 30%+, lost AI citations, new competitors cited 2+ times; each raised once (fingerprint),
+  dismissing is final. **Agent report** (/report): what it did on its own (audit rows of the scheduler, which now logs
+  every run with the task's reason), what was published, what moved (clicks, position, citation share, site score),
+  what waits for a person, open alerts; week or month. 486 tests pass (13 new); browser check of Site → Publishing
+  (webhook test reached a stand-in endpoint with a valid signature) and the report at 1440/390; the report and a
+  dry run of the alerts on the real database (nothing to raise yet: one Search Console week, one sweep).
+
+- **2026-10-06 (session 11, publishing to LinkedIn and YouTube):** LinkedIn images in the n8n workflow (register → download
+  → upload → one post, `media` or `multiImage` up to 20); every multi-image branch posts only if every image uploaded.
+  Rebuilds keep the LinkedIn/X/YouTube sign-ins chosen in n8n (`keepSignIns`, including the Community Management type a
+  Page app needs). One-click setup waits for n8n to listen and removes what a failed attempt made. YouTube uploads are
+  plain requests (n8n 2.x will not publish its YouTube node without a sign-in). HttpError messages now show for 5xx.
+  **Uploads from the computer** (Content → a piece → Media: Upload from computer, with progress; or add media a piece did
+  not describe), kept in MEDIA_DIR and served at /api/public/media. Pixabay key in App settings → Media. Live: LinkedIn
+  personal posting works; Page posting waits for LinkedIn's Community Management approval; YouTube audit to apply for.

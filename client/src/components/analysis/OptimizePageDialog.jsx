@@ -218,7 +218,7 @@ export function OptimizePageDialog({ jobId, pageId, url, open, onClose }) {
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" form="optimize-form" size="sm" disabled={busy}>
+              <Button type="submit" form="optimize-form" size="sm" needs="write" disabled={busy}>
                 {busy ? <Loader2 className="animate-spin" /> : <Wand2 />}
                 {busy ? 'Rewriting… (up to a minute)' : 'Optimize'}
               </Button>

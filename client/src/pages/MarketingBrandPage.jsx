@@ -127,6 +127,7 @@ function SiteBrand({ siteId, sites }) {
             size="sm"
             variant="outline"
             className="h-8"
+            needs="write"
             disabled={suggesting}
             onClick={suggest}
             title="Read the home and about pages and suggest a profile. Nothing is saved until you save."

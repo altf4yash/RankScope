@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { ChevronRight, Menu, Plus, UserRound, X } from 'lucide-react';
+import { ChevronRight, LogOut, Menu, Plus, UserRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useAuth } from '@/lib/auth';
 import { PageLabelProvider } from '@/components/shell';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -30,6 +32,11 @@ const CRUMBS = [
   { match: /^\/ai$/, trail: ['Analysis', 'AI Insights'] },
   { match: /^\/marketing(\/[^/]+)?\/plan$/, trail: ['Marketing', 'Plan'] },
   { match: /^\/marketing(\/[^/]+)?\/content$/, trail: ['Marketing', 'Content'] },
+  { match: /^\/marketing(\/[^/]+)?\/publishing$/, trail: ['Marketing', 'Publishing'] },
+  { match: /^\/marketing(\/[^/]+)?\/performance$/, trail: ['Marketing', 'Performance'] },
+  { match: /^\/marketing(\/[^/]+)?\/tools$/, trail: ['Marketing', 'Tools'] },
+  { match: /^\/marketing(\/[^/]+)?\/leads$/, trail: ['Marketing', 'Leads'] },
+  { match: /^\/marketing(\/[^/]+)?\/links$/, trail: ['Marketing', 'Links'] },
   { match: /^\/marketing(\/[^/]+(\/brand)?)?$/, trail: ['Marketing', 'Brand'] },
 ];
 
@@ -69,28 +76,44 @@ const CRUMB_LINKS = {
 
 /**
  * Who the app thinks you are. Approvals and the audit trail are recorded against this name, so it is
- * shown rather than assumed — "anonymous" here means the proxy is not passing a username through.
+ * shown rather than assumed. With sign-in inside the app it is also where you sign out (passwords are
+ * managed on the Users page); in the proxy modes "anonymous" means the proxy is not passing a username through.
  */
 function CurrentUser() {
-  const [actor, setActor] = useState(null);
-
-  useEffect(() => {
-    api
-      .me()
-      .then((data) => setActor(data.actor))
-      .catch(() => setActor(null));
-  }, []);
+  const { actor, appMode, signOut } = useAuth();
 
   if (!actor) return null;
   const named = actor.type === 'user';
+  if (!appMode) {
+    return (
+      <span
+        className="hidden max-w-40 items-center gap-1.5 text-xs text-muted-foreground sm:flex"
+        title={named ? 'Approvals and changes are recorded under this name' : 'No username from the proxy: changes are recorded as anonymous'}
+      >
+        <UserRound className="size-3.5 shrink-0" />
+        <span className="truncate">{named ? actor.name : 'anonymous'}</span>
+      </span>
+    );
+  }
   return (
-    <span
-      className="hidden max-w-40 items-center gap-1.5 text-xs text-muted-foreground sm:flex"
-      title={named ? 'Approvals and changes are recorded under this name' : 'No username from the proxy: changes are recorded as anonymous'}
-    >
-      <UserRound className="size-3.5 shrink-0" />
-      <span className="truncate">{named ? actor.name : 'anonymous'}</span>
-    </span>
+    <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" className="h-8 max-w-44 gap-1.5 px-2 text-xs text-muted-foreground">
+            <UserRound className="size-3.5 shrink-0" />
+            <span className="truncate">{actor.name}</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuLabel className="space-y-0.5">
+            <div className="truncate text-sm">{actor.name}</div>
+            <div className="text-xs font-normal capitalize text-muted-foreground">{actor.role}</div>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => signOut()}>
+            <LogOut className="size-3.5" /> Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -174,7 +197,7 @@ export function AppLayout() {
           <div className="ml-auto flex items-center gap-2">
             <CurrentUser />
             <ApiStatus />
-            <Button asChild size="sm" className="h-7 text-[13px]">
+            <Button asChild needs="write" size="sm" className="h-7 text-[13px]">
               <Link to="/crawl/new">
                 <Plus className="size-3.5" /> New crawl
               </Link>

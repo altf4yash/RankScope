@@ -448,7 +448,7 @@ export function PageDetailPage() {
           <>
             {/* Optimising needs the page's own copy and findings, so a page that failed to load has nothing to rewrite */}
             {!page.error && page.meta && (
-              <Button size="sm" onClick={() => setOptimizing(true)}>
+              <Button size="sm" needs="write" onClick={() => setOptimizing(true)}>
                 <Wand2 /> Optimize this page
               </Button>
             )}

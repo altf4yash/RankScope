@@ -14,13 +14,61 @@ async function request(path, options = {}) {
       : data.error || `Request failed (${res.status})`;
     const err = new Error(message);
     err.status = res.status;
+    err.code = data.code ?? null;
+    // The session ended (or was ended by an admin): the app goes back to its sign-in screen
+    // Signed out, or told to choose a new password first: the gate re-reads the state and shows the right screen
+    if ((res.status === 401 && data.code === 'auth_required') || data.code === 'password_change_required') window.dispatchEvent(new Event('rankscope:signed-out'));
     throw err;
   }
   return data;
 }
 
+/**
+ * Sends a file from the person's computer as the request body (streamed, not JSON), reporting progress
+ * (0–1) as it goes: a video can take minutes, and fetch cannot tell how far an upload has got.
+ */
+function uploadFile(path, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api${path}`);
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+    xhr.upload.onprogress = (event) => event.lengthComputable && onProgress?.(event.loaded / event.total);
+    xhr.onload = () => {
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        data = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
+      if (xhr.status === 401 && data.code === 'auth_required') window.dispatchEvent(new Event('rankscope:signed-out'));
+      reject(new Error(data.error || (xhr.status === 413 ? 'The file is too large.' : `Upload failed (${xhr.status})`)));
+    };
+    xhr.onerror = () => reject(new Error('The upload was interrupted. Check the connection and try again.'));
+    xhr.send(file);
+  });
+}
+
 export const api = {
   health: () => request('/health'),
+  authState: () => request('/auth/state'),
+  login: (body) => request('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
+  describeLink: (token) => request(`/auth/link?token=${encodeURIComponent(token)}`),
+  useLink: (body) => request('/auth/link', { method: 'POST', body: JSON.stringify(body) }),
+  changePassword: (body) => request('/auth/password', { method: 'POST', body: JSON.stringify(body) }),
+  users: () => request('/users'),
+  inviteUser: (body) => request('/users/invites', { method: 'POST', body: JSON.stringify(body) }),
+  revokeInvite: (inviteId) => request(`/users/invites/${inviteId}`, { method: 'DELETE' }),
+  updateUser: (userId, body) => request(`/users/${userId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.user),
+  resetUser: (userId) => request(`/users/${userId}/reset`, { method: 'POST' }),
+  signOutUser: (userId) => request(`/users/${userId}/sessions`, { method: 'DELETE' }),
+  addUser: (body) => request('/users', { method: 'POST', body: JSON.stringify(body) }).then((data) => data.user),
+  setUserPassword: (userId, body) => request(`/users/${userId}/password`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.user),
+  appSettings: () => request('/admin/settings'),
+  revealAppSetting: (key) => request(`/admin/settings/${encodeURIComponent(key)}/value`),
+  saveAppSettings: (changes) => request('/admin/settings', { method: 'PUT', body: JSON.stringify({ changes }) }),
   startCrawl: (body) => request('/crawl', { method: 'POST', body: JSON.stringify(body) }),
   listJobs: () => request('/crawl/jobs').then((data) => data.jobs),
   getJob: (jobId) => request(`/crawl/jobs/${jobId}`).then((data) => data.job),
@@ -55,6 +103,15 @@ export const api = {
   runVisibilitySweep: (id) => request(`/sites/${id}/visibility/sweep`, { method: 'POST' }).then((data) => data.sweep),
   visibilityCheck: (id, checkId) => request(`/sites/${id}/visibility/checks/${checkId}`).then((data) => data.check),
   automation: (id) => request(`/sites/${id}/automation`),
+  // Phase 11b: how a site receives what it publishes, alerts, and the agent report
+  publishSettings: (id) => request(`/sites/${id}/publishing`),
+  savePublishSettings: (id, body) => request(`/sites/${id}/publishing`, { method: 'PUT', body: JSON.stringify(body) }),
+  testPublishSettings: (id) => request(`/sites/${id}/publishing/test`, { method: 'POST' }),
+  publicationDownloadUrl: (id, publicationId, format = 'json') => `/api/sites/${id}/pipeline/published/${publicationId}/download?format=${format}`,
+  siteAlerts: (id, status = 'open') => request(`/sites/${id}/alerts?status=${status}`).then((data) => data.alerts),
+  runAlerts: (id) => request(`/sites/${id}/alerts/run`, { method: 'POST' }),
+  dismissAlert: (id, alertId) => request(`/sites/${id}/alerts/${alertId}/dismiss`, { method: 'POST' }).then((data) => data.alert),
+  agentReport: (id, days = 7) => request(`/sites/${id}/report?days=${days}`),
   updateAutomation: (id, body) => request(`/sites/${id}/automation`, { method: 'PUT', body: JSON.stringify(body) }),
   runAutomation: (id) => request(`/sites/${id}/automation/run`, { method: 'POST' }),
   siteFocus: (id) => request(`/sites/${id}/focus`),
@@ -181,6 +238,9 @@ export const api = {
   optimizeContent: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/optimize`, { method: 'POST' }),
   attachContentImage: (id, contentId, index, url) =>
     request(`/sites/${id}/marketing/content/${contentId}/media/${index}`, { method: 'PUT', body: JSON.stringify({ url }) }).then((data) => data.content),
+  uploadContentMedia: (id, contentId, index, file, onProgress) =>
+    uploadFile(`/sites/${id}/marketing/content/${contentId}/media/${index}/upload`, file, onProgress).then((data) => data.content),
+  importContent: (id, body) => request(`/sites/${id}/marketing/content/import`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content),
   contentDestinations: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/destinations`),
   scheduleContent: (id, contentId, body) => contentAction(id, contentId, 'schedule', body),
   publishContentNow: (id, contentId, body) => contentAction(id, contentId, 'publish', body),
@@ -188,12 +248,28 @@ export const api = {
   unscheduleContent: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'unschedule', deliveryId ? { deliveryId } : {}),
   retryContent: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'retry', deliveryId ? { deliveryId } : {}),
   markContentPosted: (id, contentId, body) => contentAction(id, contentId, 'posted', body),
-  marketingTools: (id) => request(`/sites/${id}/marketing/tools`).then((data) => data.tools),
+  // `{ tools, personas }`: the personas fill every "Audience" field
+  marketingTools: (id) => request(`/sites/${id}/marketing/tools`),
   runTool: (id, toolId, body) => request(`/sites/${id}/marketing/tools/${toolId}/run`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.run),
   toolRuns: (id, toolId) => request(`/sites/${id}/marketing/tools/runs${toolId ? `?toolId=${toolId}` : ''}`).then((data) => data.runs),
   toolRun: (id, runId) => request(`/sites/${id}/marketing/tools/runs/${runId}`).then((data) => data.run),
   deleteToolRun: (id, runId) => request(`/sites/${id}/marketing/tools/runs/${runId}`, { method: 'DELETE' }),
   toolAction: (id, runId, actionId) => request(`/sites/${id}/marketing/tools/runs/${runId}/actions/${actionId}`, { method: 'POST' }),
+  leads: (id, stage = null) => request(`/sites/${id}/marketing/leads${stage ? `?stage=${stage}` : ''}`),
+  createLead: (id, body) => request(`/sites/${id}/marketing/leads`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.lead),
+  updateLead: (id, leadId, body) => request(`/sites/${id}/marketing/leads/${leadId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.lead),
+  deleteLead: (id, leadId) => request(`/sites/${id}/marketing/leads/${leadId}`, { method: 'DELETE' }),
+  logLeadActivity: (id, leadId, body) => request(`/sites/${id}/marketing/leads/${leadId}/activity`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.lead),
+  planLead: (id, leadId) => request(`/sites/${id}/marketing/leads/${leadId}/plan`, { method: 'POST' }).then((data) => data.lead),
+  addLeadFollowup: (id, leadId, body) => request(`/sites/${id}/marketing/leads/${leadId}/followups`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.lead),
+  setLeadFollowup: (id, leadId, followupId, change) =>
+    request(`/sites/${id}/marketing/leads/${leadId}/followups/${followupId}`, { method: 'POST', body: JSON.stringify({ change }) }).then((data) => data.lead),
+  links: (id, status = null) => request(`/sites/${id}/marketing/links${status ? `?status=${status}` : ''}`),
+  linksCsvUrl: (id) => `/api/sites/${id}/marketing/links.csv`,
+  createLink: (id, body) => request(`/sites/${id}/marketing/links`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.link),
+  updateLink: (id, linkId, body) => request(`/sites/${id}/marketing/links/${linkId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.link),
+  deleteLink: (id, linkId) => request(`/sites/${id}/marketing/links/${linkId}`, { method: 'DELETE' }),
+  checkLink: (id, linkId) => request(`/sites/${id}/marketing/links/${linkId}/check`, { method: 'POST' }).then((data) => data.link),
   marketingDashboard: (id) => request(`/sites/${id}/marketing/dashboard`),
   saveMarketingTargets: (id, body) => request(`/sites/${id}/marketing/dashboard/targets`, { method: 'PUT', body: JSON.stringify(body) }).then((data) => data.targets),
   saveMarketingNumbers: (id, body) => request(`/sites/${id}/marketing/dashboard/numbers`, { method: 'POST', body: JSON.stringify(body) }),
@@ -203,19 +279,12 @@ export const api = {
     request(`/sites/${id}/marketing/connections/${connector}/token`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.connection),
   n8nWorkflowUrl: (id, { path, platforms } = {}) =>
     `/api/sites/${id}/marketing/connections/n8n/workflow?${new URLSearchParams({ ...(path ? { path } : {}), ...(platforms?.length ? { platforms: platforms.join(',') } : {}) })}`,
+  setupN8n: (id, body) => request(`/sites/${id}/marketing/connections/n8n/setup`, { method: 'POST', body: JSON.stringify(body) }),
   inboundCalls: (id) => request(`/sites/${id}/marketing/connections/inbound`).then((data) => data.inbound),
-  connectWithToken: (id, connector, token) =>
-    request(`/sites/${id}/marketing/connections/${connector}/token`, { method: 'POST', body: JSON.stringify({ token }) }).then((data) => data.connection),
-  startConnection: (id, connector, body) =>
-    request(`/sites/${id}/marketing/connections/${connector}/start`, { method: 'POST', body: JSON.stringify(body) }),
-  chooseConnectionAccount: (id, connectionId, optionId) =>
-    request(`/sites/${id}/marketing/connections/${connectionId}/account`, { method: 'POST', body: JSON.stringify({ optionId }) }),
   updateConnectionAccounts: (id, connectionId, accounts) =>
     request(`/sites/${id}/marketing/connections/${connectionId}/accounts`, { method: 'PUT', body: JSON.stringify({ accounts }) }).then((data) => data.connection),
   syncConnection: (id, connectionId) => request(`/sites/${id}/marketing/connections/${connectionId}/sync`, { method: 'POST' }),
   disconnectConnection: (id, connectionId) => request(`/sites/${id}/marketing/connections/${connectionId}`, { method: 'DELETE' }),
-  updateChannel: (id, channelId, body) =>
-    request(`/sites/${id}/marketing/channels/${channelId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.channel),
 };
 
 /** One of a content piece's state-changing actions (approve, schedule, …), answering with the piece. */

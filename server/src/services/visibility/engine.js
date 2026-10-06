@@ -43,7 +43,7 @@ async function once(query) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = body.error?.message ?? `HTTP ${res.status}`;
-    if (res.status === 401) throw new EngineError('Perplexity rejected the API key (PERPLEXITY_API_KEY)', { status: 401 });
+    if (res.status === 401) throw new EngineError('Perplexity rejected the API key (App settings → AI)', { status: 401 });
     const retryAfter = Number(res.headers.get('retry-after'));
     throw new EngineError(`Perplexity ${res.status}: ${detail}`, {
       status: res.status,

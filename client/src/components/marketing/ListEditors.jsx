@@ -36,7 +36,7 @@ function SuggestionBox({ items, label, onAdd, busy }) {
       </p>
       <div className="flex flex-wrap gap-2">
         {items.map((item) => (
-          <Button key={item.name} size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => onAdd(item)}>
+          <Button key={item.name} size="sm" variant="outline" className="h-7 text-xs" needs="write" disabled={busy} onClick={() => onAdd(item)}>
             <Plus className="size-3" /> {label(item)}
           </Button>
         ))}
@@ -107,7 +107,7 @@ function OfferingEditor({ initial, categories, onSave, onCancel }) {
         <Switch checked={form.active} onCheckedChange={set('active')} /> Promote this offering
       </label>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={saving || !form.name.trim()}>
+        <Button type="submit" size="sm" needs="write" disabled={saving || !form.name.trim()}>
           {saving && <Loader2 className="animate-spin" />} Save
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>
@@ -135,7 +135,7 @@ export function OfferingsPanel({ offerings, categories, suggestions = [], onCrea
         title="Products and services"
         description="What the agents promote. Inactive ones are kept but never promoted."
         actions={
-          <Button size="sm" variant="outline" className="h-7 text-[13px]" onClick={() => setEditing('new')}>
+          <Button size="sm" variant="outline" className="h-7 text-[13px]" needs="write" onClick={() => setEditing('new')}>
             <Plus className="size-3.5" /> Add
           </Button>
         }
@@ -244,7 +244,7 @@ function PersonaEditor({ initial, platforms, onSave, onCancel }) {
       </div>
       <ChipGroup label="Where to reach them" options={platforms} value={form.channels} onChange={set('channels')} />
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={saving || !form.name.trim()}>
+        <Button type="submit" size="sm" needs="write" disabled={saving || !form.name.trim()}>
           {saving && <Loader2 className="animate-spin" />} Save
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>
@@ -272,7 +272,7 @@ export function PersonasPanel({ personas, platforms, suggestions = [], onCreate,
         title="Audience personas"
         description="Who the content is for, in more detail than the site's one-line audience."
         actions={
-          <Button size="sm" variant="outline" className="h-7 text-[13px]" onClick={() => setEditing('new')}>
+          <Button size="sm" variant="outline" className="h-7 text-[13px]" needs="write" onClick={() => setEditing('new')}>
             <Plus className="size-3.5" /> Add
           </Button>
         }
@@ -337,10 +337,10 @@ function TagList({ title, items }) {
 function RowActions({ onEdit, onRemove }) {
   return (
     <div className="flex shrink-0 gap-1">
-      <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" title="Edit" onClick={onEdit}>
+      <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" needs="write" title="Edit" onClick={onEdit}>
         <Pencil className="size-3.5" />
       </Button>
-      <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" title="Remove" onClick={onRemove}>
+      <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" needs="write" title="Remove" onClick={onRemove}>
         <Trash2 className="size-3.5" />
       </Button>
     </div>

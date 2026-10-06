@@ -76,7 +76,7 @@ export function AiInsightsPage() {
           title="No analyzed crawls yet"
           description="The AI agent works from a finished audit. Start a crawl and its insights will be available here."
           action={
-            <Button asChild>
+            <Button asChild needs="write">
               <Link to="/crawl/new">
                 <Plus /> New crawl
               </Link>

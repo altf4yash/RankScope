@@ -141,6 +141,7 @@ export function SiteForm({ site, onSubmit, onCancel }) {
                   type="button"
                   variant="outline"
                   className="shrink-0"
+                  needs="admin"
                   disabled={reading || saving || !form.domain.trim()}
                   onClick={readSite}
                   title="Read this site's home page and fill in what is still blank"
@@ -223,7 +224,7 @@ export function SiteForm({ site, onSubmit, onCancel }) {
           )}
 
           <div className="flex gap-2">
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" needs="admin" disabled={saving}>
               {saving ? <Loader2 className="animate-spin" /> : <Save />}
               {editing ? 'Save changes' : 'Add site'}
             </Button>

@@ -189,13 +189,13 @@ export function DraftDetailPage() {
               .md
             </Button>
             {draft.status !== 'rejected' && (
-              <Button size="sm" variant="outline" onClick={() => review('rejected')} disabled={busy}>
+              <Button size="sm" variant="outline" needs="write" onClick={() => review('rejected')} disabled={busy}>
                 <X className="size-3.5" />
                 Reject
               </Button>
             )}
             {draft.status !== 'approved' && draft.status !== 'published' && (
-              <Button size="sm" onClick={() => review('approved')} disabled={busy}>
+              <Button size="sm" needs="write" onClick={() => review('approved')} disabled={busy}>
                 {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
                 Approve
               </Button>
@@ -203,6 +203,7 @@ export function DraftDetailPage() {
             {(draft.status === 'approved' || draft.status === 'published') && (
               <Button
                 size="sm"
+                needs="approve"
                 onClick={publish}
                 disabled={busy || blocking.length > 0}
                 // Blocked rather than hidden: the reviewer should see why, not wonder where it went

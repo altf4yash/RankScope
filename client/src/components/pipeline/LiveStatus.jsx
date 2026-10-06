@@ -61,7 +61,7 @@ export function LiveBanner({ publication, busy, onCheck }) {
           <ExternalLink className="size-3 shrink-0" />
         </a>
       </div>
-      <Button size="sm" variant="outline" className="shrink-0" disabled={busy} onClick={onCheck}>
+      <Button size="sm" variant="outline" className="shrink-0" needs="write" disabled={busy} onClick={onCheck}>
         {busy ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
         Check now
       </Button>

@@ -134,7 +134,7 @@ export function BuildCampaignDialog({ siteId, open, onClose, onBuilt }) {
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="build-campaign-form" size="sm" disabled={busy || !form.objective.trim() || !form.channels.length}>
+          <Button type="submit" form="build-campaign-form" size="sm" needs="write" disabled={busy || !form.objective.trim() || !form.channels.length}>
             {busy ? <Loader2 className="animate-spin" /> : <Sparkles />}
             {busy ? 'Building…' : 'Build campaign'}
           </Button>

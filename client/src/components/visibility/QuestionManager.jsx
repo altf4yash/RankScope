@@ -90,7 +90,7 @@ export function QuestionManager({ siteId, categories = [], onAdded, onClose }) {
                 ))}
               </select>
             )}
-            <Button size="sm" className="h-8" disabled={!typed.length || loading === 'add'} onClick={() => add(typed)}>
+            <Button size="sm" className="h-8" needs="write" disabled={!typed.length || loading === 'add'} onClick={() => add(typed)}>
               <Plus className="size-3.5" /> Add {typed.length || ''}
             </Button>
           </div>
@@ -98,10 +98,10 @@ export function QuestionManager({ siteId, categories = [], onAdded, onClose }) {
 
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" className="h-8" disabled={loading != null} onClick={() => suggest('ai')}>
+            <Button size="sm" variant="outline" className="h-8" needs="write" disabled={loading != null} onClick={() => suggest('ai')}>
               {loading === 'ai' ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Suggest from site profile
             </Button>
-            <Button size="sm" variant="outline" className="h-8" disabled={loading != null} onClick={() => suggest('gsc')}>
+            <Button size="sm" variant="outline" className="h-8" needs="write" disabled={loading != null} onClick={() => suggest('gsc')}>
               {loading === 'gsc' ? <Loader2 className="size-3.5 animate-spin" /> : <TrendingUp className="size-3.5" />} From Search Console
             </Button>
           </div>
@@ -138,6 +138,7 @@ export function QuestionManager({ siteId, categories = [], onAdded, onClose }) {
               <Button
                 size="sm"
                 className="h-8"
+                needs="write"
                 disabled={!selected.size || loading === 'add'}
                 onClick={() => add(suggestions.filter((item) => selected.has(item.query)))}
               >

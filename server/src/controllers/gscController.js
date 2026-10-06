@@ -54,7 +54,7 @@ export const gscController = {
    */
   async sync(req, res) {
     const site = await findSite(req.params.id);
-    if (!isGscConfigured()) throw new HttpError(503, 'Search Console is not configured: set GSC_KEY_FILE in server/.env');
+    if (!isGscConfigured()) throw new HttpError(503, 'Search Console is not configured: paste the service account key in App settings');
     res.json({ state: await syncSite(site, { full: req.body?.full === true }) });
   },
 

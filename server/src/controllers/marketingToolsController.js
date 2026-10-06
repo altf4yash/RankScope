@@ -1,4 +1,5 @@
 import { deleteRun, getRun, listRuns, listTools, runAction, runTool } from '../services/marketing/tools/index.js';
+import { marketingStore } from '../store/marketingStore.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -12,8 +13,11 @@ async function findSite(id) {
 
 export const marketingToolsController = {
   /** GET /tools — every tool with its fields, for the screen to render. */
-  tools(_req, res) {
-    res.json({ tools: listTools() });
+  async tools(req, res) {
+    const site = await findSite(req.params.id);
+    // The brand's personas, offered by every "Audience" field
+    const personas = (await marketingStore.listPersonas(site.id)).map((persona) => persona.name);
+    res.json({ tools: listTools(), personas });
   },
 
   /** POST /tools/:toolId/run `{ ...the tool's fields }` — one AI call; answers with the stored run. */

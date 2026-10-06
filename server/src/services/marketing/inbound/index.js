@@ -6,6 +6,7 @@ import { HttpError } from '../../../utils/errors.js';
 import { parseMetrics, parseResult } from '../../../integrations/n8n/shape.js';
 import { agentActor, recordEvent, redact } from '../../audit/index.js';
 import { open } from '../../vault/index.js';
+import { leadFromInbound } from '../leads/index.js';
 import { applyPublishResult } from '../publishing/index.js';
 
 /**
@@ -113,7 +114,15 @@ export async function receive(site, connection, kind, payload = {}) {
     return { ok: true, ...recorded, problems: parsed.problems };
   }
 
-  // Leads, comments and anything else: kept as received for the leads pipeline (phase 7)
+  // A lead goes into the pipeline (the same person writing again is one lead with two messages)
+  if (kind === 'lead') {
+    const lead = await leadFromInbound(site, payload, HOOK_ACTOR);
+    await log('processed');
+    recordEvent({ actor: HOOK_ACTOR, siteId: site.id, action: 'marketing.inbound.lead', entityType: 'marketing_lead', entityId: lead.id, summary: `n8n sent a lead: "${lead.name}"` });
+    return { ok: true, leadId: lead.id };
+  }
+
+  // Comments and anything else: kept as received
   await log('stored');
   recordEvent({ actor: HOOK_ACTOR, siteId: site.id, action: `marketing.inbound.${kind}`, entityType: 'site', entityId: site.id, summary: `n8n sent a ${kind}` });
   return { ok: true, stored: true };

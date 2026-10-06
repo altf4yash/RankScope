@@ -5,6 +5,7 @@ import { gscController } from '../controllers/gscController.js';
 import { pipelineController } from '../controllers/pipelineController.js';
 import { pagespeedController } from '../controllers/pagespeedController.js';
 import { siteController as controller } from '../controllers/siteController.js';
+import { siteOpsController as ops } from '../controllers/siteOpsController.js';
 import { visibilityController } from '../controllers/visibilityController.js';
 import { createMarketingRouter } from './marketingRoutes.js';
 
@@ -57,6 +58,16 @@ export function createSiteRouter() {
   router.patch('/:id/pipeline/drafts/:draftId', pipelineController.review);
   router.delete('/:id/pipeline/drafts/:draftId', pipelineController.remove);
   router.get('/:id/pipeline/published', pipelineController.published);
+  router.get('/:id/pipeline/published/:publicationId/download', ops.download);
+
+  // Phase 11b: how the site receives what it publishes, alerts, and the agent report
+  router.get('/:id/publishing', ops.publishing);
+  router.put('/:id/publishing', ops.savePublishing);
+  router.post('/:id/publishing/test', ops.testPublishing);
+  router.get('/:id/alerts', ops.alerts);
+  router.post('/:id/alerts/run', ops.runAlerts);
+  router.post('/:id/alerts/:alertId/dismiss', ops.dismissAlert);
+  router.get('/:id/report', ops.report);
   router.get('/:id/pipeline/drafts/:draftId/preview', pipelineController.preview);
   router.patch('/:id/pipeline/drafts/:draftId/placeholders', pipelineController.fill);
   router.post('/:id/pipeline/drafts/:draftId/publish', pipelineController.publish);

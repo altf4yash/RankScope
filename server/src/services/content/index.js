@@ -37,7 +37,7 @@ export async function generateContent(options, context = {}) {
   const generator = GENERATORS[options.format];
   if (!generator) throw new HttpError(404, `Unknown content format "${options.format}"`);
   if (!isAiConfigured()) {
-    throw new HttpError(503, 'Content generation needs an AI provider. Set an API key for AI_PROVIDER in server/.env.');
+    throw new HttpError(503, 'Content generation needs an AI provider. Add an API key for the AI provider in App settings.');
   }
 
   const startedAt = Date.now();

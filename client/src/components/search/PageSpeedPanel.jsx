@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Gauge, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -74,7 +75,7 @@ export function PageSpeedPanel({ siteId }) {
         title="Page speed"
         description="Lighthouse on a simulated mid-range phone. One run can swing ±5 points; trust the trend"
         actions={
-          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => run()} disabled={!data.configured || starting || pending.length > 0}>
+          <Button size="sm" variant="outline" className="h-7 text-xs" needs="write" onClick={() => run()} disabled={!data.configured || starting || pending.length > 0}>
             {pending.length ? <Loader2 className="size-3 animate-spin" /> : <Gauge className="size-3" />}
             {pending.length ? `Testing ${pending.length}…` : 'Test top pages'}
           </Button>
@@ -82,7 +83,7 @@ export function PageSpeedPanel({ siteId }) {
       />
       {!data.configured ? (
         <div className="px-4 py-6 text-center text-[13px] text-muted-foreground">
-          Set <code className="font-mono text-xs">PAGESPEED_API_KEY</code> in server/.env to enable page speed tests.
+          Add the PageSpeed API key in <Link to="/app-settings" className="text-primary hover:underline">App settings</Link> to enable page speed tests.
         </div>
       ) : data.pages.length === 0 ? (
         <div className="px-4 py-6 text-center text-[13px] text-muted-foreground">
@@ -189,7 +190,7 @@ function RunDetail({ page, run, onRetest, busy }) {
         <span className="sm:hidden">
           CLS <Vital name="cls" value={run.lab?.cls} /> · {formatNumber(page.impressions)} impr.
         </span>
-        <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-xs" onClick={onRetest} disabled={busy}>
+        <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-xs" needs="write" onClick={onRetest} disabled={busy}>
           {busy ? 'Testing…' : 'Retest'}
         </Button>
       </div>

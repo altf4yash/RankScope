@@ -387,13 +387,16 @@ Phase 9 gaps instead of asking for one. Manual fields stay for when a human want
 None of the three sites is WordPress, so there is no ready-made CMS API. Publishing is per-site integration —
 likely a Git commit for the React sites, or a small endpoint each site exposes.
 
-**Checkpoint**
-- [ ] Per-site publish adapter behind one interface, so each site plugs in without touching the pipeline
-- [ ] Scheduled playbooks: daily (GSC pull, rank alerts), weekly (AI visibility sweep, competitor recrawl,
-      content drafts), monthly (full audit, strategy review)
-- [ ] Alerts on ranking drops, lost citations and new competitors
-- [ ] Every autonomous action logged with its reasoning, and reversible
-- [ ] LinkedIn posts and YouTube scripts generated from the same calendar, on the same cadence
+**Checkpoint** (11a 2026-10-02, 11b 2026-10-06)
+- [x] Per-site publish adapter behind one interface, so each site plugs in without touching the pipeline
+      (`services/publish/adapters.js`: content API, signed webhook, GitHub commit, by hand; Site → Publishing)
+- [x] Scheduled playbooks: daily (GSC pull, rank alerts), weekly (AI visibility sweep, competitor recrawl,
+      content drafts), monthly (full audit, strategy review). The per-site scheduler (`services/automation`) runs
+      them at each task's frequency; the monthly strategy review is the agent report's month view
+- [x] Alerts on ranking drops, lost citations and new competitors (the daily `alerts` task, free; plus clicks falling 30%+)
+- [x] Every autonomous action logged with its reasoning, and reversible (each scheduled run is an audit row with
+      the task's "why"; drafts, plans and posts wait for a person; publications can be withdrawn)
+- [x] LinkedIn posts and YouTube scripts generated from the same calendar, on the same cadence (the marketing agent)
 
 **Demo:** *"It ran all week on its own. Here is what it published, what moved, and what it wants approved next."*
 
@@ -409,12 +412,12 @@ through Zoho Social behind a connector interface. Design, decisions and per-phas
 - [x] **M1 — Foundation & brand intelligence** (migrations, identity, audit trail, brand profile, context digest)
 - [x] **M2 — Research & planning** (ranked opportunities, grounded trends, ideas, campaigns, editable calendar)
 - [x] **M3 — Campaign & content engine** (campaign builder, one engine over a platform registry, quality + compliance, repurposing, versions)
-- [x] **M4 — Approval & social publishing** (hash-bound approvals, credential vault, Zoho Social, post by hand, scheduling, retries; roles recorded, not enforced)
-- [x] **M5 — Live publishing through Zapier** (server-side Zapier connector: Facebook, Instagram, YouTube; pre-publish "final check")
+- [x] **M4 — Approval & social publishing** (hash-bound approvals, credential vault, Zoho Social, post by hand, scheduling, retries; roles recorded, not enforced). Zoho Social removed 2026-10-06.
+- [x] **M5 — Live publishing through Zapier** (server-side Zapier connector: Facebook, Instagram, YouTube; pre-publish "final check"). Zapier removed 2026-10-06; the final check stays.
 - [x] **M6 — n8n hub, dashboard & growth** (n8n connector: signed webhook out to an n8n workflow that posts, signed
       callback in with the result; inbound webhooks for metrics, leads and comments; importable n8n workflow templates;
       dashboard & targets fed by n8n/Zapier or typed in; Growth Planner)
-- [ ] **M7 — Postroom toolkit** (one tool registry, then: Create & viral — Viral Kit, Virality Engine, Hook Extractor,
+- [x] **M7 — Postroom toolkit** (one tool registry, then: Create & viral — Viral Kit, Virality Engine, Hook Extractor,
       Humaniser, Comment Drafter, Story/Reel; Engage & leads — Reply Handler, Engagement Loop, Lead Qualifier, Lead
       Magnet, leads pipeline, Persona Builder; Plan & grow — Grid Planner, Profile Optimizer, Keyword Mapper, Social
       Profile SEO; Search & PR — Press Release, Directory Kit, Backlink Planner, crawler-verified link tracker)

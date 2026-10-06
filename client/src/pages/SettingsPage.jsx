@@ -11,6 +11,7 @@ import { Metric, MetricRow, Panel, PanelHeader, PageTitle } from '@/components/s
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
+import { useBlockedReason } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 
 /**
@@ -51,7 +52,7 @@ export function SettingsPage() {
           title="No sites yet"
           description="Automation is configured per site, so add one first."
           action={
-            <Button asChild size="sm">
+            <Button asChild needs="admin" size="sm">
               <Link to="/sites">Add a site</Link>
             </Button>
           }
@@ -199,12 +200,13 @@ function SiteSettings({ siteId, sites }) {
                 size="sm"
                 variant="outline"
                 className="h-7 text-xs"
+                needs="admin"
                 disabled={busy != null}
                 onClick={() => save({ paused: !plan.paused }, plan.paused ? 'Automation resumed' : 'Automation paused')}
               >
                 {plan.paused ? 'Resume' : 'Pause all'}
               </Button>
-              <Button size="sm" className="h-7 text-xs" disabled={busy != null || !dueCount} onClick={runNow}>
+              <Button size="sm" className="h-7 text-xs" needs="approve" disabled={busy != null || !dueCount} onClick={runNow}>
                 {busy === 'run' ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
                 Run what is due
               </Button>
@@ -248,6 +250,7 @@ function SiteSettings({ siteId, sites }) {
           <Button
             size="sm"
             className="h-8 text-xs"
+            needs="admin"
             disabled={busy != null}
             onClick={() =>
               save(
@@ -272,6 +275,7 @@ function SiteSettings({ siteId, sites }) {
 /** One task: what it does, how often, when it last ran, and why it will not run if it will not. */
 function TaskRow({ task, busy, onChange }) {
   const off = task.frequency === 'off';
+  const blocked = useBlockedReason('admin');
   return (
     <div className="grid gap-x-4 gap-y-2 p-4 sm:grid-cols-[1fr_auto]">
       <div className="min-w-0 space-y-1">
@@ -299,8 +303,8 @@ function TaskRow({ task, busy, onChange }) {
       </div>
 
       <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1">
-        <Select value={task.frequency} disabled={busy} onValueChange={onChange}>
-          <SelectTrigger size="sm" className="h-8 w-32 text-[13px]">
+        <Select value={task.frequency} disabled={busy || Boolean(blocked)} onValueChange={onChange}>
+          <SelectTrigger size="sm" className="h-8 w-32 text-[13px]" title={blocked ?? undefined}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -163,6 +163,7 @@ function ItemEditor({ siteId, plan, item, idea, options, onClose, onChanged }) {
             type="button"
             size="sm"
             variant="outline"
+            needs="write"
             disabled={Boolean(busy)}
             onClick={async () => {
               setBusy('write');
@@ -188,7 +189,7 @@ function ItemEditor({ siteId, plan, item, idea, options, onClose, onChanged }) {
         <DialogFooter className="sticky -bottom-5 -mx-5 -mb-5 border-t bg-background px-5 py-3">
           {!creating && (
             // Destructive and rarer than saving, so it sits apart on the left
-            <Button type="button" size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive sm:mr-auto" disabled={Boolean(busy)} onClick={remove}>
+            <Button type="button" size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive sm:mr-auto" needs="write" disabled={Boolean(busy)} onClick={remove}>
               {busy === 'remove' ? <Loader2 className="animate-spin" /> : <Trash2 />}
               Remove from calendar
             </Button>
@@ -196,7 +197,7 @@ function ItemEditor({ siteId, plan, item, idea, options, onClose, onChanged }) {
           <Button type="button" size="sm" variant="outline" disabled={Boolean(busy)} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="plan-item-form" size="sm" disabled={Boolean(busy) || !form.title.trim()}>
+          <Button type="submit" form="plan-item-form" size="sm" needs="write" disabled={Boolean(busy) || !form.title.trim()}>
             {busy === 'save' && <Loader2 className="animate-spin" />}
             {creating ? 'Add post' : 'Save'}
           </Button>
@@ -281,19 +282,19 @@ export function PlanCalendar({ siteId, view, options, onChanged, onRegenerate, r
             <div className="flex flex-wrap gap-2">
               {plan.status === 'draft' && (
                 <>
-                  <Button size="sm" disabled={Boolean(busy)} onClick={() => setStatus('accepted')}>
+                  <Button size="sm" needs="write" disabled={Boolean(busy)} onClick={() => setStatus('accepted')}>
                     {busy === 'accepted' ? <Loader2 className="animate-spin" /> : <Check />} Accept plan
                   </Button>
-                  <Button size="sm" variant="outline" disabled={Boolean(busy) || regenerating} onClick={onRegenerate}>
+                  <Button size="sm" variant="outline" needs="write" disabled={Boolean(busy) || regenerating} onClick={onRegenerate}>
                     {regenerating ? <Loader2 className="animate-spin" /> : <RotateCcw />} Regenerate
                   </Button>
-                  <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" disabled={Boolean(busy)} onClick={remove}>
+                  <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" needs="write" disabled={Boolean(busy)} onClick={remove}>
                     <Trash2 /> Delete
                   </Button>
                 </>
               )}
               {plan.status === 'accepted' && items.some((item) => item.status === 'planned' && !item.contentId) && (
-                <Button size="sm" disabled={Boolean(busy)} onClick={writeAll}>
+                <Button size="sm" needs="write" disabled={Boolean(busy)} onClick={writeAll}>
                   {busy === 'write' ? <Loader2 className="animate-spin" /> : <PenLine />} Write this week’s content
                 </Button>
               )}
@@ -305,12 +306,12 @@ export function PlanCalendar({ siteId, view, options, onChanged, onRegenerate, r
                 </Button>
               )}
               {plan.status === 'accepted' && (
-                <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setStatus('draft')}>
+                <Button size="sm" variant="outline" needs="write" disabled={Boolean(busy)} onClick={() => setStatus('draft')}>
                   {busy === 'draft' ? <Loader2 className="animate-spin" /> : <RotateCcw />} Reopen
                 </Button>
               )}
               {plan.status !== 'archived' && (
-                <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={Boolean(busy)} onClick={() => setStatus('archived')}>
+                <Button size="sm" variant="ghost" className="text-muted-foreground" needs="write" disabled={Boolean(busy)} onClick={() => setStatus('archived')}>
                   <Archive /> Archive
                 </Button>
               )}
@@ -349,6 +350,7 @@ export function PlanCalendar({ siteId, view, options, onChanged, onRegenerate, r
                       size="icon"
                       variant="ghost"
                       className="size-6 text-muted-foreground"
+                      needs="write"
                       title="Add a post on this day"
                       onClick={() => setEditing({ scheduledDate: day, timezone: items[0]?.timezone })}
                     >
@@ -392,7 +394,7 @@ export function PlanCalendar({ siteId, view, options, onChanged, onRegenerate, r
       ))}
 
       {!readOnly && (
-        <Button size="sm" variant="outline" className="lg:hidden" onClick={() => setEditing({ scheduledDate: plan.periodStart, timezone: items[0]?.timezone })}>
+        <Button size="sm" variant="outline" className="lg:hidden" needs="write" onClick={() => setEditing({ scheduledDate: plan.periodStart, timezone: items[0]?.timezone })}>
           <Plus /> Add a post
         </Button>
       )}

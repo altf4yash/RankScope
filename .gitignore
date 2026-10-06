@@ -4,6 +4,8 @@ dist/
 *.log
 .DS_Store
 secrets/
+# Uploaded images and videos (Media); back them up with the database
+server/uploads/
 *-service-account*.json
 # Google service-account keys: <project>-<hash>.json, wherever they get saved
 ai-agent-*.json

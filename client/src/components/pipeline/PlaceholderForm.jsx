@@ -75,7 +75,7 @@ export function PlaceholderForm({ fields, busy, onFill }) {
         ))}
 
         <div className="flex items-center gap-3">
-          <Button type="submit" size="sm" disabled={busy || !answered.length}>
+          <Button type="submit" size="sm" needs="write" disabled={busy || !answered.length}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
             Fill {answered.length || ''} {answered.length === 1 ? 'fact' : 'facts'}
           </Button>

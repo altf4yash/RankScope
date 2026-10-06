@@ -137,7 +137,7 @@ export function CrawlDetailPage() {
         actions={
           <>
             {isActive && (
-              <Button variant="outline" onClick={handleCancel}>
+              <Button variant="outline" needs="write" onClick={handleCancel}>
                 <Square /> Stop
               </Button>
             )}

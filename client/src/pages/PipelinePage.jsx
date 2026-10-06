@@ -70,7 +70,7 @@ export function PipelinePage() {
           title="No sites yet"
           description="Add a site, find its competitors, and the agent can start drafting against the gaps."
           action={
-            <Button asChild size="sm">
+            <Button asChild needs="admin" size="sm">
               <Link to="/sites">Add a site</Link>
             </Button>
           }
@@ -248,7 +248,8 @@ function SitePipeline({ siteId, sites }) {
           <AlertTriangle className="size-4" />
           <AlertTitle>No AI provider configured</AlertTitle>
           <AlertDescription>
-            The agent can choose what to write, but not write it. Set an API key for AI_PROVIDER in server/.env.
+            The agent can choose what to write, but not write it. Add an API key for the AI provider in{' '}
+            <Link to="/app-settings" className="text-primary hover:underline">App settings</Link>.
           </AlertDescription>
         </Alert>
       )}
@@ -403,6 +404,7 @@ function DraftQueue({ drafts, siteId, busy, onReview, onRemove, liveByDraft = ne
                       variant="ghost"
                       className="size-7 text-muted-foreground hover:text-emerald-600"
                       title="Approve (clears it to publish; it does not go live)"
+                      needs="write"
                       disabled={busy === `review:${draft.id}`}
                       onClick={() => onReview(draft, 'approved')}
                     >
@@ -419,6 +421,7 @@ function DraftQueue({ drafts, siteId, busy, onReview, onRemove, liveByDraft = ne
                       variant="ghost"
                       className="size-7 text-muted-foreground"
                       title="Reject"
+                      needs="write"
                       onClick={() => onReview(draft, 'rejected')}
                     >
                       <X className="size-3.5" />
@@ -429,6 +432,7 @@ function DraftQueue({ drafts, siteId, busy, onReview, onRemove, liveByDraft = ne
                     variant="ghost"
                     className="size-7 text-muted-foreground hover:text-destructive"
                     title="Delete"
+                    needs="write"
                     disabled={busy === `del:${draft.id}`}
                     onClick={() => onRemove(draft)}
                   >

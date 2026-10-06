@@ -3,7 +3,7 @@ import { ConnectorError, classifyNetworkError, classifyStatus } from '../connect
 import { channelsFrom, parseAccounts, parseConnectRequest, publishEvent, readPublishResponse, SECRET_HEADER, supports } from './shape.js';
 
 /**
- * n8n: the app's own automation hub, alongside Zapier.
+ * n8n: the app's own automation hub and its one publishing route.
  *
  * One n8n instance (`N8N_URL`) serves every site. Each site's connection stores the path of the
  * workflow's Webhook node and a shared secret. Outbound, the app POSTs a publish event to the workflow
@@ -11,7 +11,7 @@ import { channelsFrom, parseAccounts, parseConnectRequest, publishEvent, readPub
  * code runs in n8n. The workflow posts with its own platform node and answers with the result; a slow
  * upload answers `accepted` and reports back later to `/api/hooks/n8n/:siteId/result`.
  *
- * Unlike Zapier, n8n's social nodes use the business's own developer apps (Meta, LinkedIn, X, Google).
+ * n8n's social nodes use the business's own developer apps (Meta, LinkedIn, X, Google).
  * That is set up once, in n8n; nothing about it lives here.
  */
 
@@ -66,8 +66,10 @@ export const n8nConnector = {
   id: 'n8n',
   label: 'n8n',
   // `tokenAuth`: connected by typing a path and a secret, not by an OAuth redirect
-  capabilities: { oauth: false, tokenAuth: true, channels: true, schedule: false, publishNow: true, cancel: false, status: false, media: ['image', 'video'], metrics: true },
+  capabilities: { tokenAuth: true, channels: true, schedule: false, publishNow: true, cancel: false, status: false, media: ['image', 'video'], metrics: true },
   connectForm: 'n8n',
+  // RankScope can build the workflow itself when it has n8n's API key
+  autoSetup: () => Boolean(config.n8n.url && config.n8n.apiKey),
 
   supports,
 

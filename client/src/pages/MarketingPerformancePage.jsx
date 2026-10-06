@@ -103,10 +103,10 @@ function SitePerformance({ siteId, sites }) {
         actions={
           <>
             <SiteSelect siteId={siteId} sites={sites} section="performance" />
-            <Button size="sm" variant="outline" className="h-8" onClick={() => setEditing('targets')} disabled={!data}>
+            <Button size="sm" variant="outline" className="h-8" needs="write" onClick={() => setEditing('targets')} disabled={!data}>
               <Target className="size-3.5" /> Targets
             </Button>
-            <Button size="sm" className="h-8" onClick={() => setEditing('numbers')} disabled={!data}>
+            <Button size="sm" className="h-8" needs="write" onClick={() => setEditing('numbers')} disabled={!data}>
               <Pencil className="size-3.5" /> Update numbers
             </Button>
           </>
@@ -337,7 +337,7 @@ function PostsAgainstTarget({ siteId, data, onSaved }) {
                     />
                   </label>
                 ))}
-                <Button size="sm" variant="outline" className="h-8" disabled={!drafts[post.id] || busy === post.id} onClick={() => save(post)}>
+                <Button size="sm" variant="outline" className="h-8" needs="write" disabled={!drafts[post.id] || busy === post.id} onClick={() => save(post)}>
                   {busy === post.id ? <Loader2 className="animate-spin" /> : <Save />} Save
                 </Button>
               </div>
@@ -417,7 +417,7 @@ function NumbersDialog({ siteId, data, onClose, onSaved }) {
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="numbers-form" size="sm" disabled={busy}>
+          <Button type="submit" form="numbers-form" size="sm" needs="write" disabled={busy}>
             {busy ? <Loader2 className="animate-spin" /> : <Save />} Save numbers
           </Button>
         </DialogFooter>
@@ -470,7 +470,7 @@ function TargetsDialog({ siteId, targets, onClose, onSaved }) {
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="targets-form" size="sm" disabled={busy}>
+          <Button type="submit" form="targets-form" size="sm" needs="write" disabled={busy}>
             {busy ? <Loader2 className="animate-spin" /> : <Save />} Save targets
           </Button>
         </DialogFooter>

@@ -113,7 +113,7 @@ export function CrawlForm({ compact = false }) {
           aria-label="Website URL"
         />
       </div>
-      <Button type="submit" className="h-11 px-5" disabled={submitting || !url.trim()}>
+      <Button type="submit" className="h-11 px-5" needs="write" disabled={submitting || !url.trim()}>
         {submitting ? <Loader2 className="animate-spin" /> : <ScanSearch />}
         {submitting ? 'Starting…' : 'Start crawl'}
       </Button>

@@ -86,7 +86,7 @@ export function HistoryPage() {
           title="No crawls yet"
           description="Crawl a site to see its SEO, AEO and GEO scores here."
           action={
-            <Button asChild>
+            <Button asChild needs="write">
               <Link to="/crawl/new">
                 <Plus /> Start a crawl
               </Link>

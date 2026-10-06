@@ -101,11 +101,17 @@ describe('n8n shapes', () => {
   });
 
   test('what n8n can be handed', () => {
+    const image = { url: 'https://cdn/a.jpg', kind: 'image' };
     assert.match(supports({ format: 'reel', media: [] }, { platform: 'instagram' }).reason, /video/);
     assert.match(supports({ format: 'post', media: [] }, { platform: 'instagram' }).reason, /image or a video/);
     assert.match(supports({ format: 'post', media: [] }, { platform: 'youtube' }).reason, /videos only/);
     assert.equal(supports({ format: 'post', media: [] }, { platform: 'linkedin' }).ok, true);
-    assert.equal(supports({ format: 'post', body: { thread: ['2'] }, media: [] }, { platform: 'x' }).ok, true, 'the workflow decides threads');
+    assert.equal(supports({ format: 'post', media: [image] }, { platform: 'linkedin' }).ok, true);
+    assert.match(supports({ format: 'post', media: [{ url: 'https://cdn/v.mp4', kind: 'video' }] }, { platform: 'linkedin' }).reason, /video goes by hand/);
+    assert.match(supports({ format: 'post', body: { thread: ['2'] }, media: [] }, { platform: 'x' }).reason, /threads/);
+    assert.match(supports({ format: 'post', media: [image] }, { platform: 'x' }).reason, /images go by hand/);
+    assert.match(supports({ format: 'story', media: [image] }, { platform: 'instagram' }).reason, /Stories/);
+    assert.equal(supports({ format: 'carousel', media: [image, { ...image, url: 'https://cdn/b.jpg' }] }, { platform: 'instagram' }).ok, true);
   });
 
   test('metrics pushes: good rows kept, bad rows named', () => {
@@ -122,77 +128,204 @@ describe('n8n shapes', () => {
     assert.match(parseResult({ ok: true }).error, /idempotencyKey/);
   });
 
-  test('the starter workflow is wired end to end and holds no secret', () => {
-    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', webhookPath: '/webhook/rankscope-publish', platforms: ['linkedin', 'facebook'], appUrl: 'http://localhost:5000' });
+  /** Every link points at a node that exists, names are unique, and every HTTP node has an error output. */
+  function assertWired(workflow) {
     const names = new Set(workflow.nodes.map((entry) => entry.name));
     assert.equal(names.size, workflow.nodes.length, 'node names are unique');
     for (const [from, outputs] of Object.entries(workflow.connections)) {
-      assert.ok(names.has(from));
+      assert.ok(names.has(from), from);
       for (const output of outputs.main) for (const link of output) assert.ok(names.has(link.node), `${from} → ${link.node}`);
     }
+    for (const entry of workflow.nodes.filter((item) => item.type === 'n8n-nodes-base.httpRequest' || item.type === 'n8n-nodes-base.youTube')) {
+      assert.equal(entry.onError, 'continueErrorOutput', entry.name);
+      assert.equal(workflow.connections[entry.name].main.length, 2, `${entry.name} has an error output`);
+    }
+  }
+
+  test('the starter workflow is wired end to end and holds no secret', () => {
+    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', webhookPath: '/webhook/rankscope-publish', platforms: ['linkedin', 'facebook', 'instagram', 'x', 'youtube', 'google_business'], appUrl: 'http://localhost:5000' });
+    assertWired(workflow);
     const webhook = workflow.nodes.find((entry) => entry.type === 'n8n-nodes-base.webhook');
     assert.equal(webhook.parameters.path, 'rankscope-publish');
     assert.equal(webhook.parameters.authentication, 'headerAuth');
-    assert.equal(workflow.nodes.find((entry) => entry.type === 'n8n-nodes-base.switch').parameters.rules.values.length, 2);
+    assert.equal(workflow.nodes.find((entry) => entry.name === 'Which platform?').parameters.rules.values.length, 6);
     assert.ok(!JSON.stringify(workflow).includes(SECRET));
+    assert.ok(!JSON.stringify(workflow).includes('access_token":"'), 'no token in the file');
     assert.match(JSON.stringify(workflow), /api\/hooks\/n8n\/s1\/result/);
+    assert.equal(webhook.credentials, undefined, 'a downloaded workflow names no credential');
   });
 
   /** Evaluates an n8n `={{ … }}` expression the way n8n would, with `$()` and `$json` stubbed. */
-  function evaluate(expression, { body, ids = { facebookPageId: 'P1', instagramAccountId: 'IG1', graphVersion: 'v26.0' }, json = {}, nodes = {} }) {
+  function evaluate(expression, { body, ids = { facebookPageId: 'P1', instagramAccountId: 'IG1', graphVersion: 'v26.0', linkedinVersion: '202608' }, json = {}, nodes = {} }) {
     const code = expression.replace(/^=\{\{\s*/, '').replace(/\s*\}\}$/, '');
-    const $ = (name) => ({ item: { json: name === 'RankScope sends a post' ? { body } : name === 'Your account IDs' ? ids : nodes[name] ?? {} } });
+    const data = (name) => (name === 'RankScope sends a post' ? { body } : name === 'Your account IDs' ? ids : nodes[name] ?? {});
+    const $ = (name) => ({ item: { json: data(name) }, first: () => ({ json: data(name) }) });
     // eslint-disable-next-line no-new-func
     return new Function('$', '$json', `return (${code});`)($, json);
   }
 
-  test('Facebook and Instagram come ready-built, and their expressions run', () => {
-    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', platforms: ['facebook', 'instagram', 'linkedin'], appUrl: 'http://localhost:5000' });
+  test('Facebook: text, one photo, several photos and video, each with the Page\'s own token', () => {
+    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', platforms: ['facebook'], appUrl: 'http://localhost:5000' });
     const byName = Object.fromEntries(workflow.nodes.map((entry) => [entry.name, entry]));
-    for (const name of ['Your account IDs', 'Get the Page token', 'Post to Facebook', 'Create Instagram post', 'Publish on Instagram', 'Get the Instagram link', 'Answer: LinkedIn']) assert.ok(byName[name], name);
-    // Every Graph call reports a refusal through its error output. All are signed by the "Meta access
-    // token" Query Auth credential, except the Facebook post, which uses the Page token fetched for it
-    for (const entry of workflow.nodes.filter((item) => item.type === 'n8n-nodes-base.httpRequest')) {
-      if (entry.name === 'Post to Facebook') {
-        assert.equal(entry.parameters.authentication, 'none');
-        assert.equal(evaluate(entry.parameters.queryParameters.parameters[0].value, { body: {}, nodes: { 'Get the Page token': { access_token: 'PAGE' } } }), 'PAGE');
-      } else {
-        assert.equal(entry.parameters.genericAuthType, 'httpQueryAuth', entry.name);
-      }
-      assert.equal(entry.onError, 'continueErrorOutput');
-      assert.equal(workflow.connections[entry.name].main.length, 2, `${entry.name} has an error output`);
-    }
-    assert.ok(!JSON.stringify(workflow).includes('access_token":"'), 'no token in the file');
     assert.equal(evaluate(byName['Get the Page token'].parameters.url, { body: {} }), 'https://graph.facebook.com/v26.0/P1?fields=access_token');
+    assert.equal(byName['Get the Page token'].parameters.genericAuthType, 'httpQueryAuth');
+    for (const name of ['Post to Facebook', 'Upload a photo (unpublished)', 'Post the photos']) {
+      assert.equal(byName[name].parameters.authentication, 'none', name);
+      assert.equal(evaluate(byName[name].parameters.queryParameters.parameters[0].value, { body: {}, nodes: { 'Get the Page token': { access_token: 'PAGE' } } }), 'PAGE');
+    }
 
-    const facebook = byName['Post to Facebook'].parameters;
     const text = { caption: 'Hello', images: [], video: null };
-    assert.equal(evaluate(facebook.url, { body: text }), 'https://graph.facebook.com/v26.0/P1/feed');
-    assert.equal(evaluate(facebook.jsonBody, { body: text }), JSON.stringify({ message: 'Hello' }));
     const photo = { caption: 'Pic', images: [{ url: 'https://cdn/a.jpg' }], video: null };
-    assert.equal(evaluate(facebook.url, { body: photo }), 'https://graph.facebook.com/v26.0/P1/photos');
-    assert.equal(evaluate(facebook.jsonBody, { body: photo }), JSON.stringify({ url: 'https://cdn/a.jpg', caption: 'Pic' }));
+    const album = { caption: 'Two', images: [{ url: 'https://cdn/a.jpg' }, { url: 'https://cdn/b.jpg' }], video: null };
     const video = { caption: 'Vid', images: [], video: 'https://cdn/v.mp4' };
-    assert.equal(evaluate(facebook.url, { body: video }), 'https://graph-video.facebook.com/v26.0/P1/videos');
+    const several = byName['Several photos?'].parameters.conditions.conditions[0].leftValue;
+    assert.deepEqual([text, photo, album, video].map((body) => evaluate(several, { body })), [false, false, true, false]);
+
+    const post = byName['Post to Facebook'].parameters;
+    assert.equal(evaluate(post.url, { body: text }), 'https://graph.facebook.com/v26.0/P1/feed');
+    assert.equal(evaluate(post.jsonBody, { body: text }), JSON.stringify({ message: 'Hello' }));
+    assert.equal(evaluate(post.url, { body: photo }), 'https://graph.facebook.com/v26.0/P1/photos');
+    assert.equal(evaluate(post.jsonBody, { body: photo }), JSON.stringify({ url: 'https://cdn/a.jpg', caption: 'Pic' }));
+    assert.equal(evaluate(post.url, { body: video }), 'https://graph-video.facebook.com/v26.0/P1/videos');
+
+    // Several photos: each uploaded unpublished, then one post with all of them attached
+    assert.equal(evaluate(byName['Facebook: the images'].parameters.assignments.assignments[0].value, { body: album }).length, 2);
+    assert.equal(evaluate(byName['Upload a photo (unpublished)'].parameters.jsonBody, { body: album, json: { url: 'https://cdn/b.jpg' } }), JSON.stringify({ url: 'https://cdn/b.jpg', published: false }));
+    assert.equal(evaluate(byName['Post the photos'].parameters.jsonBody, { body: album, json: { ids: ['11', '12'] } }), JSON.stringify({ message: 'Two', attached_media: [{ media_fbid: '11' }, { media_fbid: '12' }] }));
+
+    assert.deepEqual(evaluate(byName['Answer: Facebook'].parameters.responseBody, { body: text, json: { id: '1_2' } }), { ok: true, externalId: '1_2', url: 'https://www.facebook.com/1_2' });
+    assert.deepEqual(evaluate(byName['Facebook refused it'].parameters.responseBody, { body: text, json: { error: { message: 'Invalid token' } } }), { ok: false, error: 'Facebook: Invalid token' });
+  });
+
+  test('Instagram: one image, a Reel, or a carousel of up to 10', () => {
+    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', platforms: ['instagram'], appUrl: 'http://localhost:5000' });
+    const byName = Object.fromEntries(workflow.nodes.map((entry) => [entry.name, entry]));
+    const photo = { caption: 'Pic', images: [{ url: 'https://cdn/a.jpg' }], video: null };
+    const video = { caption: 'Vid', images: [], video: 'https://cdn/v.mp4' };
+    const carousel = { caption: 'Set', images: Array.from({ length: 12 }, (_, index) => ({ url: `https://cdn/${index}.jpg` })), video: null };
 
     const create = byName['Create Instagram post'].parameters;
     assert.equal(evaluate(create.url, { body: photo }), 'https://graph.facebook.com/v26.0/IG1/media');
     assert.equal(evaluate(create.jsonBody, { body: photo }), JSON.stringify({ image_url: 'https://cdn/a.jpg', caption: 'Pic' }));
     assert.equal(evaluate(create.jsonBody, { body: video }), JSON.stringify({ media_type: 'REELS', video_url: 'https://cdn/v.mp4', caption: 'Vid' }));
-    assert.equal(evaluate(byName['Let Instagram process it'].parameters.amount, { body: video }), 60);
-    assert.equal(evaluate(byName['Publish on Instagram'].parameters.jsonBody, { body: photo, nodes: { 'Create Instagram post': { id: 'C9' } } }), JSON.stringify({ creation_id: 'C9' }));
+    assert.equal(evaluate(byName['Carousel?'].parameters.conditions.conditions[0].leftValue, { body: carousel }), true);
+    assert.equal(evaluate(byName['Instagram: the images'].parameters.assignments.assignments[0].value, { body: carousel }).length, 10, 'Instagram takes at most 10');
+    assert.equal(evaluate(byName['Create a carousel item'].parameters.jsonBody, { body: carousel, json: { url: 'https://cdn/3.jpg' } }), JSON.stringify({ image_url: 'https://cdn/3.jpg', is_carousel_item: true }));
+    assert.equal(evaluate(byName['Create the carousel'].parameters.jsonBody, { body: carousel, json: { ids: ['a', 'b'] } }), JSON.stringify({ media_type: 'CAROUSEL', children: 'a,b', caption: 'Set' }));
+    assert.deepEqual([video, carousel, photo].map((body) => evaluate(byName['Let Instagram process it'].parameters.amount, { body })), [60, 20, 10]);
+    assert.equal(evaluate(byName['Publish on Instagram'].parameters.jsonBody, { body: photo, json: { id: 'C9' } }), JSON.stringify({ creation_id: 'C9' }));
     assert.equal(evaluate(byName['Get the Instagram link'].parameters.url, { body: photo, json: { id: 'M5' } }), 'https://graph.facebook.com/v26.0/M5?fields=permalink');
-
-    // The answers RankScope reads
-    assert.deepEqual(evaluate(byName['Answer: Facebook'].parameters.responseBody, { body: text, json: { id: '1_2' } }), { ok: true, externalId: '1_2', url: 'https://www.facebook.com/1_2' });
-    assert.deepEqual(evaluate(byName['Facebook refused it'].parameters.responseBody, { body: text, json: { error: { message: 'Invalid token' } } }), { ok: false, error: 'Facebook: Invalid token' });
     assert.deepEqual(
       evaluate(byName['Answer: Instagram'].parameters.responseBody, { body: photo, json: { permalink: 'https://instagram.com/p/x' }, nodes: { 'Publish on Instagram': { id: 'M5' } } }),
       { ok: true, externalId: 'M5', url: 'https://instagram.com/p/x' },
     );
   });
 
-  test('a post goes to the account it names; other platforms get one answer per account', () => {
+  test('LinkedIn posts as the page or person it names, escaping what LinkedIn would cut', () => {
+    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', platforms: ['linkedin'], appUrl: 'http://localhost:5000' });
+    const byName = Object.fromEntries(workflow.nodes.map((entry) => [entry.name, entry]));
+    const post = byName['Post to LinkedIn'].parameters;
+    assert.equal(post.nodeCredentialType, 'linkedInOAuth2Api');
+    assert.equal(evaluate(post.headerParameters.parameters[0].value, { body: {} }), '202608');
+    const page = JSON.parse(evaluate(post.jsonBody, { body: { caption: 'Claims (made easy) #pets', images: [], account: { targetId: '42' } } }));
+    assert.equal(page.author, 'urn:li:organization:42');
+    assert.equal(page.commentary, 'Claims \\(made easy\\) \\#pets');
+    assert.equal(JSON.parse(evaluate(post.jsonBody, { body: { caption: 'x', images: [], account: { targetId: 'urn:li:person:ab' } } })).author, 'urn:li:person:ab');
+    assert.equal(evaluate(byName['LinkedIn: images attached?'].parameters.conditions.conditions[0].leftValue, { body: { images: [{ url: 'u' }] } }), true);
+    assert.equal(evaluate(byName['LinkedIn: video attached?'].parameters.conditions.conditions[0].leftValue, { body: { images: [], video: 'https://cdn/v.mp4' } }), true);
+    assert.equal(page.content, undefined, 'a text post has no content');
+    assert.deepEqual(evaluate(byName['Answer: LinkedIn'].parameters.responseBody, { body: {}, json: { headers: { 'x-restli-id': 'urn:li:share:7' } } }), { ok: true, externalId: 'urn:li:share:7', url: 'https://www.linkedin.com/feed/update/urn:li:share:7' });
+  });
+
+  test('LinkedIn images: registered for the author, downloaded, uploaded, then one post names them all', () => {
+    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', platforms: ['linkedin'], appUrl: 'http://localhost:5000' });
+    assertWired(workflow);
+    const byName = Object.fromEntries(workflow.nodes.map((entry) => [entry.name, entry]));
+    const many = { caption: 'Three tips', images: Array.from({ length: 25 }, (_, index) => ({ url: `https://cdn/${index}.jpg` })), account: { targetId: 'urn:li:organization:104342223' } };
+
+    assert.equal(evaluate(byName['LinkedIn: the images'].parameters.assignments.assignments[0].value, { body: many }).length, 20, 'LinkedIn takes at most 20');
+    const register = byName['Register the image with LinkedIn'].parameters;
+    assert.equal(register.nodeCredentialType, 'linkedInOAuth2Api');
+    assert.equal(evaluate(register.url, { body: many }), 'https://api.linkedin.com/rest/images?action=initializeUpload');
+    assert.equal(evaluate(register.jsonBody, { body: many }), JSON.stringify({ initializeUploadRequest: { owner: 'urn:li:organization:104342223' } }));
+
+    const registered = { value: { uploadUrl: 'https://www.linkedin.com/dms-uploads/abc', image: 'urn:li:image:C1' } };
+    const nodes = { 'LinkedIn: one by one': { url: 'https://cdn/3.jpg' }, 'Register the image with LinkedIn': registered };
+    assert.equal(evaluate(byName['Download the image'].parameters.url, { body: many, nodes }), 'https://cdn/3.jpg');
+    assert.equal(byName['Download the image'].parameters.authentication, 'none', 'no LinkedIn token goes to the image host');
+    const upload = byName['Upload the image to LinkedIn'].parameters;
+    assert.equal(upload.method, 'PUT');
+    assert.equal(upload.contentType, 'binaryData');
+    assert.equal(upload.inputDataFieldName, 'data');
+    assert.equal(evaluate(upload.url, { body: many, nodes }), 'https://www.linkedin.com/dms-uploads/abc');
+    assert.equal(evaluate(byName['LinkedIn: the image id'].parameters.assignments.assignments[0].value, { body: many, nodes }), 'urn:li:image:C1');
+
+    // Posted only when every image made it
+    const every = byName['LinkedIn: every image uploaded?'].parameters.conditions.conditions[0].leftValue;
+    assert.equal(evaluate(every, { body: many, json: { ids: Array(20).fill('x') } }), true);
+    assert.equal(evaluate(every, { body: many, json: { ids: Array(19).fill('x') } }), false);
+    assert.deepEqual(workflow.connections['LinkedIn: every image uploaded?'].main.map((output) => output[0].node), ['Let LinkedIn process the images', 'LinkedIn: images missing']);
+
+    const post = byName['Post to LinkedIn'].parameters;
+    const one = JSON.parse(evaluate(post.jsonBody, { body: many, json: { ids: ['urn:li:image:C1'] } }));
+    assert.deepEqual(one.content, { media: { id: 'urn:li:image:C1' } });
+    const two = JSON.parse(evaluate(post.jsonBody, { body: many, json: { ids: ['urn:li:image:C1', 'urn:li:image:C2'] } }));
+    assert.deepEqual(two.content, { multiImage: { images: [{ id: 'urn:li:image:C1' }, { id: 'urn:li:image:C2' }] } });
+    assert.equal(two.author, 'urn:li:organization:104342223');
+  });
+
+  test('Facebook and Instagram post several images only when every one uploaded', () => {
+    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', platforms: ['facebook', 'instagram'], appUrl: 'http://localhost:5000' });
+    const byName = Object.fromEntries(workflow.nodes.map((entry) => [entry.name, entry]));
+    const three = { images: [{ url: 'a' }, { url: 'b' }, { url: 'c' }] };
+    for (const [guard, next, missing] of [
+      ['Facebook: every photo uploaded?', 'Post the photos', 'Facebook: photos missing'],
+      ['Instagram: every item created?', 'Create the carousel', 'Instagram: items missing'],
+    ]) {
+      const expression = byName[guard].parameters.conditions.conditions[0].leftValue;
+      assert.equal(evaluate(expression, { body: three, json: { ids: ['1', '2', '3'] } }), true, guard);
+      assert.equal(evaluate(expression, { body: three, json: { ids: ['1', '3'] } }), false, guard);
+      assert.deepEqual(workflow.connections[guard].main.map((output) => output[0].node), [next, missing]);
+    }
+  });
+
+  test('X and YouTube: one chain per account, each with its own sign-in', () => {
+    const workflow = starterWorkflow({
+      siteName: 'TF',
+      siteId: 's1',
+      appUrl: 'http://localhost:5000',
+      accounts: [
+        { platform: 'x', name: 'Brand', targetId: 'brand' },
+        { platform: 'x', name: 'Founder', targetId: 'founder' },
+        { platform: 'youtube', name: 'Channel', targetId: 'UC1' },
+      ],
+    });
+    assertWired(workflow);
+    const byName = Object.fromEntries(workflow.nodes.map((entry) => [entry.name, entry]));
+    assert.deepEqual(workflow.connections['Which X account?'].main.map((output) => output[0].node), ['X · Brand: text only?', 'X · Founder: text only?']);
+    const check = byName['X · Brand: text only?'].parameters.conditions.conditions[0].leftValue;
+    assert.equal(evaluate(check, { body: { images: [], video: null, thread: [] } }), true);
+    assert.equal(evaluate(check, { body: { images: [], video: null, thread: ['two'] } }), false);
+    assert.equal(evaluate(byName['Post to X · Brand'].parameters.jsonBody, { body: { caption: 'Hi' } }), JSON.stringify({ text: 'Hi' }));
+    assert.deepEqual(evaluate(byName['Answer: X · Brand'].parameters.responseBody, { body: {}, json: { data: { id: '99' } } }), { ok: true, externalId: '99', url: 'https://x.com/i/web/status/99' });
+
+    // One channel: no Switch; start the upload with the details, download, then send the video there
+    assert.equal(workflow.nodes.some((entry) => entry.type === 'n8n-nodes-base.youTube'), false, 'n8n will not publish a YouTube node without a sign-in');
+    const begin = byName['Start the YouTube upload'].parameters;
+    assert.equal(begin.nodeCredentialType, 'youTubeOAuth2Api');
+    assert.match(evaluate(begin.url, { body: {} }), /upload\/youtube\/v3\/videos\?uploadType=resumable&part=snippet,status$/);
+    const details = JSON.parse(evaluate(begin.jsonBody, { body: { title: 'How <claims> work', caption: 'c', tags: ['pets', 'claims'] } }));
+    assert.deepEqual(details, { snippet: { title: 'How claims work', description: 'c', tags: ['pets', 'claims'], categoryId: '22' }, status: { privacyStatus: 'public', selfDeclaredMadeForKids: false } });
+    assert.equal(JSON.parse(evaluate(begin.jsonBody, { body: { caption: 'x'.repeat(300) } })).snippet.title.length, 100);
+    assert.equal(evaluate(byName['Download the video'].parameters.url, { body: { video: 'https://cdn/v.mp4' } }), 'https://cdn/v.mp4');
+    const upload = byName['Upload to YouTube'].parameters;
+    assert.equal(upload.method, 'PUT');
+    assert.equal(upload.contentType, 'binaryData');
+    assert.equal(evaluate(upload.url, { body: {}, nodes: { 'Start the YouTube upload': { headers: { location: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=U1' } } } }), 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=U1');
+    assert.deepEqual(evaluate(byName['Answer: YouTube'].parameters.responseBody, { body: {}, json: { id: 'vid1' } }), { ok: true, externalId: 'vid1', url: 'https://youtu.be/vid1' });
+  });
+
+  test('a post goes to the account it names', () => {
     const workflow = starterWorkflow({
       siteName: 'TF',
       siteId: 's1',
@@ -201,27 +334,31 @@ describe('n8n shapes', () => {
         { platform: 'facebook', name: 'Tommy & Furry', targetId: 'P1' },
         { platform: 'facebook', name: 'NovaCred', targetId: 'P2' },
         { platform: 'instagram', name: 'tf', targetId: 'IG7' },
-        { platform: 'linkedin', name: 'Company page', targetId: 'org1' },
-        { platform: 'linkedin', name: 'Founder', targetId: 'person9' },
+        { platform: 'google_business', name: 'Pune office', targetId: 'loc1' },
+        { platform: 'google_business', name: 'Mumbai office', targetId: 'loc2' },
       ],
     });
+    assertWired(workflow);
     const byName = Object.fromEntries(workflow.nodes.map((entry) => [entry.name, entry]));
-    const names = new Set(Object.keys(byName));
-    assert.equal(names.size, workflow.nodes.length, 'node names are unique');
-    for (const outputs of Object.values(workflow.connections)) for (const output of outputs.main) for (const link of output) assert.ok(names.has(link.node), link.node);
-
     const second = { caption: 'Hi', images: [], video: null, account: { targetId: 'P2' } };
     assert.equal(evaluate(byName['Get the Page token'].parameters.url, { body: second }), 'https://graph.facebook.com/v26.0/P2?fields=access_token');
     assert.equal(evaluate(byName['Post to Facebook'].parameters.url, { body: second }), 'https://graph.facebook.com/v26.0/P2/feed');
     // The first registered id is the fallback for a post that names no account
     assert.equal(byName['Your account IDs'].parameters.assignments.assignments[0].value, 'P1');
     assert.equal(evaluate(byName['Create Instagram post'].parameters.url, { body: { ...second, images: [{ url: 'u' }], account: { targetId: 'IG7' } } }), 'https://graph.facebook.com/v26.0/IG7/media');
-
-    // LinkedIn: a Switch on the account, one placeholder answer each
-    const route = byName['Which LinkedIn account?'];
-    assert.deepEqual(route.parameters.rules.values.map((rule) => rule.conditions.conditions[0].rightValue), ['org1', 'person9']);
-    assert.deepEqual(workflow.connections[route.name].main.map((output) => output[0].node), ['Answer: LinkedIn · Company page', 'Answer: LinkedIn · Founder']);
+    assert.deepEqual(workflow.connections['Which Google Business Profile account?'].main.map((output) => output[0].node), ['Answer: Google Business Profile · Pune office', 'Answer: Google Business Profile · Mumbai office']);
     assert.match(JSON.stringify(byName['How to finish this workflow'].parameters.content), /NovaCred/);
+  });
+
+  test('a workflow RankScope creates names its credentials on the right nodes', () => {
+    const credentials = { secret: { id: 's1', name: 'RankScope secret' }, meta: { id: 'm1', name: 'Meta access token' } };
+    const workflow = starterWorkflow({ siteName: 'TF', siteId: 's1', platforms: ['facebook', 'instagram'], appUrl: 'http://localhost:5000', credentials });
+    const byName = Object.fromEntries(workflow.nodes.map((entry) => [entry.name, entry]));
+    assert.deepEqual(byName['RankScope sends a post'].credentials, { httpHeaderAuth: credentials.secret });
+    for (const name of ['Get the Page token', 'Create Instagram post', 'Create a carousel item', 'Create the carousel', 'Publish on Instagram', 'Get the Instagram link']) {
+      assert.deepEqual(byName[name].credentials, { httpQueryAuth: credentials.meta }, name);
+    }
+    assert.equal(byName['Post to Facebook'].credentials, undefined, 'the Page token step needs none');
   });
 });
 
@@ -371,11 +508,13 @@ describe('n8n end to end (stand-in n8n, memory stores)', () => {
     assert.equal(again.enabled, true);
   });
 
-  test('leads and comments are kept for phase 7', async () => {
+  test('a lead from n8n lands in the leads pipeline; the call is logged', async () => {
     const connection = await authenticate(site.id, SECRET);
     const out = await receive(site, connection, 'lead', { name: 'Asha', message: 'Need cover for my beagle', platform: 'instagram' });
-    assert.equal(out.stored, true);
+    assert.ok(out.leadId);
+    const lead = await metricsStore.leads.get(site.id, out.leadId);
+    assert.equal(lead.activity[0].text, 'Need cover for my beagle');
     const rows = await metricsStore.inbound.find({ siteId: site.id, kind: 'lead' });
-    assert.equal(rows[0].payload.message, 'Need cover for my beagle');
+    assert.equal(rows[0].status, 'processed');
   });
 });

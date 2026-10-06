@@ -18,11 +18,14 @@ const TIMEOUT_MS = 5000;
 
 /**
  * @param {object} site the site whose content changed, for the log line
- * @param {string} reason 'published' | 'withdrawn'
+ * @param {string} reason 'published' | 'withdrawn' | 'test'
+ * @param {object} [own] the site's own ping (Site → Publishing, content-api): `{ url, token }`. Without
+ *   an address of its own, the App settings ping is used, with the site's token if it set one.
  */
-export async function revalidateSite(site, reason) {
-  const { url, token } = config.revalidate;
-  if (!url) return { skipped: 'no REVALIDATE_URL configured' };
+export async function revalidateSite(site, reason, own = {}) {
+  const url = own.url || config.revalidate.url;
+  const token = own.url ? own.token : own.token || config.revalidate.token;
+  if (!url) return { skipped: 'no blog renderer ping address (Site → Publishing, or App settings)' };
 
   try {
     const res = await fetch(url, {

@@ -19,7 +19,7 @@ are data a business enters, never code.
 | Schema changes | Numbered migrations (`server/src/store/migrations/NNN_name.sql`, runner in `store/migrate.js`). `schema.sql` stays as the baseline. | Production data must change by migration, and later phases need real columns. |
 | Blog / website content | Marketing items for blog or website link to the existing `drafts` pipeline and publish through it. | The draft scorer, fact gate and content API already exist; a second pipeline would drift. |
 | Approvers (2026-10-03) | Anyone signed in through the proxy may approve; an anonymous request may not. No in-app roles are enforced yet (`users.role` is recorded). | One small team today. Every decision is stored with the person, the version and the content hash, so roles can be enforced later without losing history. |
-| Social publishing | Zoho Social behind a connector interface (`server/src/integrations/zoho-social/`), added in M4. Direct platform APIs can be added beside it. | Avoid rebuilding social publishing. The plan may change, so nothing outside the connector knows about Zoho. |
+| Social publishing | A connector interface (`server/src/integrations/`). Zoho Social (M4) and Zapier (M5) were built behind it; since 2026-10-05 **n8n** is the one route, and the other two were removed on 2026-10-06 (git history, last present in commit `cf1de84`). | The plan changed twice; nothing outside a connector knows about its service, so swapping one cost nothing elsewhere. |
 
 ## Architecture
 
@@ -32,7 +32,7 @@ are data a business enters, never code.
      DRAFT → AI_REVIEW → PENDING_APPROVAL → APPROVED → SCHEDULED → PUBLISHED   (FAILED / REJECTED / CANCELLED)
                                          │ only APPROVED, and only if the content still matches the approved hash
                        Publishing engine (attempts, retries, idempotency)
-            integrations/website (wraps publish/)  ·  integrations/zoho-social  ·  direct APIs later
+            integrations/website (wraps publish/)  ·  integrations/n8n  ·  integrations/manual
                                          │
            services/automation TASKS (the one scheduler): plan, dispatch, poll status, pull metrics
 ```
@@ -47,9 +47,8 @@ Rules that hold in every phase:
   `integrations/*`. They never appear in prompts, logs, audit rows or API responses.
 - **Precise publishing times are delegated.** Approved posts go to the connector with their scheduled
   time. The 15-minute automation tick only dispatches and polls; no second scheduler.
-- **Connectors declare capabilities.** Zoho Social's API covers publishing, scheduling, media and
-  published-post metrics; its docs do not mention comments, messages or reviews, so engagement (M5)
-  will likely need direct platform APIs. The app asks a connector what it can do, never assumes.
+- **Connectors declare capabilities** (schedule, publish now, cancel, status, media, metrics). The app asks a
+  connector what it can do, never assumes.
 - **Every marketing AI call counts toward the site's monthly spend cap.**
 
 ## Phases
@@ -62,9 +61,9 @@ Rules that hold in every phase:
 | M4 — Approval & social publishing | Hash-bound approval engine, credential vault, connector interface, Zoho Social (OAuth, data-centre aware, channel sync, schedule/publish/cancel/status), post by hand, image attachments, publishing engine with retries and history, Marketing → Publishing | ✅ Done (Zoho not yet run live) |
 | M5 — Live publishing through Zapier | Server-side Zapier connector via Zapier MCP (Facebook Page post/video, Instagram photo/carousel/Reel, YouTube upload); the app holds scheduled posts for Zapier; video attachments; the final check before approval (keywords, hashtags, hook; reach scored by code; no new figures or names) | ✅ Done (live post waits on Zapier accounts) |
 | M6 — n8n hub, dashboard & growth ✅ | n8n connector behind the connector interface (signed webhook to an n8n workflow that posts; signed callback with the result), inbound webhooks for metrics, leads and comments, importable n8n workflow templates; dashboard & targets (followers, views, likes, watch time, posts against target, monetisation readiness) fed by n8n/Zapier or typed in; Growth Planner | Next |
-| M7 — Postroom toolkit | One tool registry (a spec per tool, like `platforms.js`); outputs go to the content queue or the leads/link records. Create & viral, Engage & leads (with a leads pipeline), Plan & grow, Search & PR (with a link tracker the crawler verifies) | |
+| M7 — Postroom toolkit | One tool registry (a spec per tool, like `platforms.js`); outputs go to the leads/link records or the brand. Create & viral, Engage & leads (with a leads pipeline), Plan & grow, Search & PR (with a link tracker the crawler verifies) | ✅ Done |
 
-Condensed on 2026-10-05: the agent ends at M7; n8n joins Zapier as the publishing and data hub.
+Condensed on 2026-10-05: the agent ends at M7; n8n becomes the publishing and data hub (Zapier and Zoho removed 2026-10-06).
 
 ## Phase M6: n8n (what exists)
 
@@ -80,7 +79,7 @@ Condensed on 2026-10-05: the agent ends at M7; n8n joins Zapier as the publishin
    │◀── POST /api/hooks/n8n/:siteId/comment
 ```
 
-Approval, the content hash, scheduling (the app holds the time, as for Zapier), retries, history and the final
+Approval, the content hash, scheduling (the app holds the time), retries, history and the final
 check are the same as for every connector; n8n only replaces the last step. n8n's social nodes sign in with the
 business's own developer apps (Meta, LinkedIn, X, Google), which is the price of not paying per task.
 
@@ -90,12 +89,43 @@ destination is a delivery with its own status, retry and link, and the piece's s
 reads `account.targetId` from the event; for Facebook it fetches that Page's token with one "Meta access token"
 credential, so adding a Page is a line in RankScope. Other platforms are reached by repurposing the piece.
 
+## Phase M7: the toolkit, leads and links (what exists)
+
+**Tools** (`services/marketing/tools/`): 19 specs, each fields + context + schema + prompt + a code `finish`. Most
+answer in the shared sections shape (`sections.js`); Humaniser, Virality Engine, Story Builder, Grid Planner, Persona
+Builder, Lead Qualifier, Directory Kit and Backlink Planner have their own shapes and screens. Writing tools carry the
+house style (`style.js` `HUMAN_STYLE`) and code checks it (`humanTells`). **No tool's score comes from the model:**
+the Humaniser counts phrases, the Virality Engine runs `reachScore`. Actions write elsewhere (`ACTIONS` in
+`tools/index.js`): leads, links, brand personas, the follower target.
+
+**Leads** (`services/marketing/leads/`): from the Lead Qualifier, n8n's lead hook or by hand; one person (same phone,
+email or handle) is one lead. Nothing is sent by the app: follow-ups are drafted messages a person sends and marks
+sent. The model plans; `rules.js` decides when (10:00–21:00 brand time, one a day, four in 30 days, nothing after
+STOP). Profiles hold only what the person said; sensitive traits are dropped by code.
+
+**Links** (`services/marketing/links/`): to do → submitted → live → rejected; the crawler's fetcher checks a page for a
+link to the site (followed, nofollow, none; the right page; an unlinked mention), on demand and weekly (`linkcheck`,
+20 per run).
+
+**API** (under `/api/sites/:id/marketing`): `GET|POST /leads`, `GET|PATCH|DELETE /leads/:id`,
+`POST /leads/:id/{activity,plan,followups}`, `POST /leads/:id/followups/:followupId { change }`, `GET|POST /links`,
+`GET /links.csv`, `PATCH|DELETE /links/:id`, `POST /links/:id/check`; `GET /tools` now also returns `personas`.
+
+**After M7.** A tool's ready-to-paste post can be **sent to Content** (`POST /content/import`): it becomes a piece,
+reviewed and waiting for approval like any other, with the brand's disclaimers added in code. n8n can be set up in
+one click (`POST /connections/n8n/setup`, needs the n8n API key in App settings), and the starter workflow now posts Instagram carousels,
+Facebook multi-photo posts, LinkedIn, X and YouTube. With `IDENTITY_MODE=app`, approving and publishing are for the
+approver and admin roles (`services/auth/policy.js`).
+
 **Revised 2026-10-03:** the senior's reference app is **Postroom** (a Claude artifact: 25 AI modules, an approval queue,
 publishing through the user's Zapier connector, leads, a link tracker and a dashboard). Its features are to be built
-here, except **WhatsApp / SMS / RCS messaging, which is out of scope**. Demo first; n8n, media/video generation,
-messaging and multi-tenant login are decided after the demo. Zoho Social stays in the code, switched off.
+here, except **WhatsApp / SMS / RCS messaging, which is out of scope**. Publishing later moved to n8n (2026-10-05).
 
 ## Phase M4: what exists
+
+> **Removed on 2026-10-06:** the Zoho Social connector, its OAuth flow and brand choice, and (from M5) the Zapier connector and
+> the MCP client. n8n is the one publishing route. The approval engine, vault, publishing engine, images and "post by
+> hand" below are unchanged. The Zoho and Zapier code is in git history (last present in commit `cf1de84`) if it is ever wanted again.
 
 **Lifecycle** (`services/marketing/approval/rules.js`, pure): `pending_approval → approved | rejected`;
 `approved → scheduled → publishing → published | publish_failed`; `scheduled → approved` (unscheduled);
@@ -133,13 +163,13 @@ call is a `marketing_publish_attempts` row keyed by `sha256(content | approved h
 earlier success under the same key instead of posting twice. `runPublishing` (automation task `publishing`, frequency
 `continuous` = every 15-minute tick, on by default because it only acts on scheduled pieces) confirms posts after
 their time, fails over interrupted claims after 10 minutes, and retries retryable failures up to three times. Pausing
-automation does not stop a post already handed to Zoho; unscheduling does.
+automation does not stop a post already handed to a service that holds the time; unscheduling does.
 
 **API** (under `/api/sites/:id/marketing`): `POST /content/:id/{approve,reject,withdraw,schedule,publish,unschedule,retry,posted}`,
 `PUT /content/:id/media/:index`, `GET /content/:id/destinations`, `GET /publishing`, `GET /connections`,
-`POST /connections/:connector/start`, `POST /connections/:id/{account,sync}`, `DELETE /connections/:id`,
-`PATCH /channels/:id`; and `GET /api/integrations/:connector/callback` (redirects to Publishing → Channels).
-Config: `VAULT_KEY`, `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REDIRECT_URI`, `PUBLIC_BASE_URL`.
+`POST /connections/:connector/token` (n8n by hand), `POST /connections/n8n/setup`, `POST /connections/:id/sync`,
+`PUT /connections/:id/accounts`, `DELETE /connections/:id`, `PATCH /channels/:id`.
+Config: `VAULT_KEY`, the `N8N_*` settings.
 
 **Client:** the content dialog shows what can be done in the piece's state (approve / reject with a reason / withdraw /
 schedule to a channel or by hand / publish now / unschedule / retry / mark posted) and an Approval tab (decisions with

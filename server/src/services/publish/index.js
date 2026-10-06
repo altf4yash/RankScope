@@ -5,7 +5,7 @@ import { logger } from '../../utils/logger.js';
 import { applyFills, placeholderFields, unfilledTokens } from '../pipeline/placeholders.js';
 import { scoreDraft, storedScores } from '../pipeline/scoreDraft.js';
 import { articleUrlFor, checkLater } from './liveCheck.js';
-import { revalidateSite } from './revalidate.js';
+import { adapterFor, assertReady, deliverPublish, deliverWithdraw } from './adapters.js';
 import { toMarkdown } from '../content/index.js';
 import { toArticle } from './toArticle.js';
 
@@ -112,6 +112,11 @@ export async function publishDraft(site, draftId, { force = false, ...options } 
   }
   if (!article.slug) throw new HttpError(422, 'The draft has no slug, so it has no URL to publish at');
 
+  // Phase 11b: the site's own way. A push method (webhook, GitHub) sends first and throws on failure,
+  // so an article the website never received is never recorded as published
+  const adapter = await assertReady(site);
+  const pushed = adapter.pull ? null : await deliverPublish(site, { article, draft });
+
   const publication = await publicationStore.upsert({
     siteId: site.id,
     draftId: draft.id,
@@ -127,12 +132,12 @@ export async function publishDraft(site, draftId, { force = false, ...options } 
       (warnings.length ? ` · ${warnings.length} warning(s)` : ''),
   );
 
-  // Best-effort, and awaited only so the response can say whether the site picked it up
-  const revalidated = await revalidateSite(site, 'published');
+  // Content API: recorded first (the website pulls it), then the best-effort ping
+  const delivery = pushed ?? (await deliverPublish(site, { article, draft }));
   // Then look at the real page. A renderer that took the ping serves it at once; one that did not
-  // refreshes within a minute or so, so the first look waits for that
-  checkLater(site, publication.id, revalidated?.ok ? LIVE_CHECK_SOON_MS : LIVE_CHECK_LATER_MS);
-  return { publication, warnings, revalidated, url: articleUrlFor(site, publication.slug) };
+  // refreshes within a minute or so, and a pushed article waits on the site's own build
+  if (adapter.id !== 'manual') checkLater(site, publication.id, delivery.revalidated?.ok ? LIVE_CHECK_SOON_MS : LIVE_CHECK_LATER_MS);
+  return { publication, warnings, revalidated: delivery.revalidated ?? null, delivery, url: articleUrlFor(site, publication.slug) };
 }
 
 /** Takes an article off the site. The renderer stops serving its route as soon as it refreshes. */
@@ -141,13 +146,16 @@ export async function withdrawPublication(site, publicationId) {
   if (!publication) throw new HttpError(404, 'Publication not found');
   if (publication.status === 'withdrawn') return publication;
 
+  // A push method takes it off the website first; if that fails it stays live here, which is true
+  const { adapter } = adapterFor(site);
+  const pushed = adapter.pull ? null : await deliverWithdraw(site, publication);
   const withdrawn = await publicationStore.setStatus(site.id, publicationId, 'withdrawn');
   if (publication.draftId) {
     await draftStore.update(site.id, publication.draftId, { status: 'approved' }).catch(() => {});
   }
   logger.info(`Publish: ${site.domain} withdrew /blog/${publication.slug}`);
-  const revalidated = await revalidateSite(site, 'withdrawn');
-  checkLater(site, publicationId, revalidated?.ok ? LIVE_CHECK_SOON_MS : LIVE_CHECK_LATER_MS);
+  const delivery = pushed ?? (await deliverWithdraw(site, publication));
+  if (adapter.id !== 'manual') checkLater(site, publicationId, delivery.revalidated?.ok ? LIVE_CHECK_SOON_MS : LIVE_CHECK_LATER_MS);
   return withdrawn;
 }
 

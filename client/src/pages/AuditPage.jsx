@@ -93,7 +93,7 @@ function AuditPage({ pillars, title, description, emptyTitle }) {
           title={emptyTitle}
           description="Every finished crawl is audited automatically. Start a crawl to see its score, issues and fixes here."
           action={
-            <Button asChild>
+            <Button asChild needs="write">
               <Link to="/crawl/new">
                 <Plus /> New crawl
               </Link>

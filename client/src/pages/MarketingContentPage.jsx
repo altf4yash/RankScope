@@ -112,7 +112,7 @@ function NewPiece({ siteId, formats, campaigns, open, onClose, onQueued }) {
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Close
           </Button>
-          <Button type="submit" form="new-piece-form" size="sm" disabled={busy || !form.title.trim()}>
+          <Button type="submit" form="new-piece-form" size="sm" needs="write" disabled={busy || !form.title.trim()}>
             {busy ? <Loader2 className="animate-spin" /> : <PenLine />} Write it
           </Button>
         </DialogFooter>
@@ -201,7 +201,7 @@ function SiteContent({ siteId, sites }) {
         actions={
           <>
             <SiteSelect siteId={siteId} sites={sites} section="content" />
-            <Button size="sm" className="h-8" onClick={() => setWriting(true)}>
+            <Button size="sm" className="h-8" needs="write" onClick={() => setWriting(true)}>
               <PenLine className="size-3.5" /> Write a piece
             </Button>
           </>

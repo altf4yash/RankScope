@@ -2,6 +2,7 @@ import { Crosshair, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Panel } from '@/components/shell';
+import { useBlockedReason } from '@/lib/auth';
 
 /**
  * The focus category: which one of this site's categories it is competing in first.
@@ -14,6 +15,7 @@ import { Panel } from '@/components/shell';
 const NONE = '__none__';
 
 export function FocusBar({ focus, categories, busy, onChange }) {
+  const blocked = useBlockedReason('write');
   if (!categories?.length) return null;
 
   const counts = focus?.counts;
@@ -32,10 +34,10 @@ export function FocusBar({ focus, categories, busy, onChange }) {
 
       <Select
         value={focus?.category ?? NONE}
-        disabled={busy}
+        disabled={busy || Boolean(blocked)}
         onValueChange={(value) => onChange(value === NONE ? null : value)}
       >
-        <SelectTrigger size="sm" className="h-8 w-44 text-[13px]">
+        <SelectTrigger size="sm" className="h-8 w-44 text-[13px]" title={blocked ?? undefined}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -53,7 +55,7 @@ export function FocusBar({ focus, categories, busy, onChange }) {
       <p className="min-w-0 flex-1 text-xs text-muted-foreground">{summary}</p>
 
       {focus && (
-        <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={busy} onClick={() => onChange(null)}>
+        <Button size="sm" variant="ghost" className="h-7 text-xs" needs="write" disabled={busy} onClick={() => onChange(null)}>
           Widen
         </Button>
       )}

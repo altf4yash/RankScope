@@ -50,7 +50,7 @@ export function SitesPage() {
       description="The properties this agent works on. Scores come from the latest crawl of each."
       actions={
         !adding && (
-          <Button size="sm" className="h-8" onClick={() => setAdding(true)}>
+          <Button size="sm" className="h-8" needs="admin" onClick={() => setAdding(true)}>
             <Plus className="size-3.5" /> Add site
           </Button>
         )
@@ -101,7 +101,7 @@ export function SitesPage() {
           title="No sites yet"
           description="Add the properties you want the agent to work on. Each one keeps its own crawl history, scores and competitors."
           action={
-            <Button onClick={() => setAdding(true)}>
+            <Button needs="admin" onClick={() => setAdding(true)}>
               <Plus /> Add your first site
             </Button>
           }

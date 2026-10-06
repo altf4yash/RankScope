@@ -1,6 +1,10 @@
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { AuthGate, JoinPage, ResetPasswordPage } from '@/components/auth/AuthScreens';
+import { UsersPage } from '@/pages/UsersPage';
+import { AppSettingsPage } from '@/pages/AppSettingsPage';
+import { AgentReportPage } from '@/pages/AgentReportPage';
 import { EmptyState } from '@/components/shared';
 import { AiInsightsPage } from '@/pages/AiInsightsPage';
 import { AeoGeoAuditPage, SeoAuditPage } from '@/pages/AuditPage';
@@ -16,6 +20,8 @@ import { MarketingPerformancePage } from '@/pages/MarketingPerformancePage';
 import { MarketingPlanPage } from '@/pages/MarketingPlanPage';
 import { MarketingPublishingPage } from '@/pages/MarketingPublishingPage';
 import { MarketingToolsPage } from '@/pages/MarketingToolsPage';
+import { MarketingLeadsPage } from '@/pages/MarketingLeadsPage';
+import { MarketingLinksPage } from '@/pages/MarketingLinksPage';
 import { NewCrawlPage } from '@/pages/NewCrawlPage';
 import { PageDetailPage } from '@/pages/PageDetailPage';
 import { PipelinePage } from '@/pages/PipelinePage';
@@ -42,10 +48,23 @@ function NotFound() {
 export default function App() {
   return (
     <Routes>
-      <Route element={<AppLayout />}>
+      {/* One-use links work before anyone is signed in */}
+      <Route path="join" element={<JoinPage />} />
+      <Route path="reset-password" element={<ResetPasswordPage />} />
+      <Route
+        element={
+          <AuthGate>
+            <AppLayout />
+          </AuthGate>
+        }
+      >
+        <Route path="users" element={<UsersPage />} />
+        <Route path="app-settings" element={<AppSettingsPage />} />
         <Route index element={<DashboardPage />} />
         <Route path="crawl/new" element={<NewCrawlPage />} />
         <Route path="sites" element={<SitesPage />} />
+        <Route path="report" element={<AgentReportPage />} />
+        <Route path="report/:siteId" element={<AgentReportPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/:siteId" element={<SettingsPage />} />
         <Route path="sites/:siteId" element={<SiteDetailPage />} />
@@ -63,6 +82,8 @@ export default function App() {
         <Route path="marketing/publishing" element={<MarketingPublishingPage />} />
         <Route path="marketing/performance" element={<MarketingPerformancePage />} />
         <Route path="marketing/tools" element={<MarketingToolsPage />} />
+        <Route path="marketing/leads" element={<MarketingLeadsPage />} />
+        <Route path="marketing/links" element={<MarketingLinksPage />} />
         <Route path="marketing/:siteId" element={<MarketingBrandPage />} />
         <Route path="marketing/:siteId/brand" element={<MarketingBrandPage />} />
         <Route path="marketing/:siteId/plan" element={<MarketingPlanPage />} />
@@ -70,6 +91,8 @@ export default function App() {
         <Route path="marketing/:siteId/publishing" element={<MarketingPublishingPage />} />
         <Route path="marketing/:siteId/performance" element={<MarketingPerformancePage />} />
         <Route path="marketing/:siteId/tools" element={<MarketingToolsPage />} />
+        <Route path="marketing/:siteId/leads" element={<MarketingLeadsPage />} />
+        <Route path="marketing/:siteId/links" element={<MarketingLinksPage />} />
         <Route path="competitors" element={<CompetitorsPage />} />
         <Route path="competitors/:siteId" element={<CompetitorsPage />} />
         <Route path="crawls" element={<HistoryPage />} />

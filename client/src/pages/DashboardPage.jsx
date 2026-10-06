@@ -115,7 +115,7 @@ export function DashboardPage() {
               title="No crawls yet"
               description="Crawl a site to see its scores here."
               action={
-                <Button asChild size="sm">
+                <Button asChild needs="write" size="sm">
                   <Link to="/crawl/new">Start a crawl</Link>
                 </Button>
               }
@@ -144,7 +144,7 @@ export function DashboardPage() {
               title="No sites yet"
               description="Add the properties this agent should work on."
               action={
-                <Button asChild size="sm">
+                <Button asChild needs="admin" size="sm">
                   <Link to="/sites">Add a site</Link>
                 </Button>
               }

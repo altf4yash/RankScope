@@ -4,6 +4,8 @@ import { createApp } from './app.js';
 import { config } from './config/index.js';
 import { closeBrowser } from './services/crawler/renderer.js';
 import { startAutomation, stopAutomation } from './services/automation/index.js';
+import { ensureDefaultAdmin, isAppMode } from './services/auth/index.js';
+import { loadSettings } from './services/settings/index.js';
 import { registerSocketHandlers } from './sockets/index.js';
 import { closeStore, initStore } from './store/index.js';
 import { logger } from './utils/logger.js';
@@ -20,6 +22,10 @@ registerSocketHandlers(io);
 
 // The store is chosen before the first request so no crawl can start against the wrong one
 await initStore();
+// Keys and limits saved on the App settings screen, over server/.env, before anything uses them
+await loadSettings();
+// Sign-in inside the app: while nobody can sign in, the default admin (must change its password)
+if (isAppMode()) await ensureDefaultAdmin();
 // After the store, so the first scheduled pull writes to MySQL rather than the fallback
 startAutomation(io);
 

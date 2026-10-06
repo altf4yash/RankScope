@@ -92,10 +92,64 @@ const toolRuns = defineTable({
   },
 });
 
-let active = { inbound: inbound.memory(), metrics: metrics.memory(), postMetrics: postMetrics.memory(), targets: targets.memory(), toolRuns: toolRuns.memory() };
+/** A person in the leads pipeline (migration 014). */
+const leads = defineTable({
+  table: 'marketing_leads',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    name: { column: 'name' },
+    contact: { column: 'contact' },
+    phone: { column: 'phone' },
+    email: { column: 'email' },
+    platform: { column: 'platform' },
+    segment: { column: 'segment' },
+    intent: { column: 'intent' },
+    stage: { column: 'stage' },
+    need: { column: 'need' },
+    nextStep: { column: 'next_step' },
+    notes: { column: 'notes' },
+    source: { column: 'source' },
+    activity: { column: 'activity', type: 'json', fallback: [] },
+    followups: { column: 'followups', type: 'json', fallback: [] },
+    plan: { column: 'plan', type: 'json' },
+    optedOut: { column: 'opted_out', type: 'bool' },
+    lastInboundAt: { column: 'last_inbound_at', type: 'datetime' },
+    nextDue: { column: 'next_due', type: 'datetime' },
+    createdBy: { column: 'created_by' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+/** A place that should link to the site, and what the crawler found there (migration 014). */
+const links = defineTable({
+  table: 'marketing_links',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    siteName: { column: 'site_name' },
+    siteUrl: { column: 'site_url' },
+    type: { column: 'type' },
+    status: { column: 'status' },
+    url: { column: 'url' },
+    target: { column: 'target' },
+    linkType: { column: 'link_type' },
+    notes: { column: 'notes' },
+    source: { column: 'source' },
+    checkResult: { column: 'check_result', type: 'json' },
+    checkedAt: { column: 'checked_at', type: 'datetime' },
+    createdBy: { column: 'created_by' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const TABLES = { inbound, metrics, postMetrics, targets, toolRuns, leads, links };
+let active = Object.fromEntries(Object.entries(TABLES).map(([name, table]) => [name, table.memory()]));
 
 export function useMySqlMetrics(pool) {
-  active = { inbound: inbound.mysql(pool), metrics: metrics.mysql(pool), postMetrics: postMetrics.mysql(pool), targets: targets.mysql(pool), toolRuns: toolRuns.mysql(pool) };
+  active = Object.fromEntries(Object.entries(TABLES).map(([name, table]) => [name, table.mysql(pool)]));
 }
 
 export const metricsStore = {
@@ -113,5 +167,11 @@ export const metricsStore = {
   },
   get toolRuns() {
     return active.toolRuns;
+  },
+  get leads() {
+    return active.leads;
+  },
+  get links() {
+    return active.links;
   },
 };

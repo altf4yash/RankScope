@@ -594,7 +594,7 @@ One approved piece goes to any or all of its platform's accounts. Each destinati
 {
   id, siteId, contentId,
   channelId,             // null = posted by hand
-  connector,             // n8n | zapier | zoho-social | manual
+  connector,             // n8n | manual  (zapier / zoho-social rows were possible before 2026-10-06)
   status,                // scheduled | publishing | published | publish_failed | cancelled
   publishAt,             // UTC instant
   idempotencyKey,        // sha256(contentId | approvedHash | channelId or 'manual')
@@ -610,6 +610,67 @@ An n8n connection's `settings` hold `{ webhookPath, accounts: [{ platform, name,
 `platforms` + `names`). Each account is a channel, `externalId` `n8n:<platform>:<targetId>` (or `n8n:<platform>`
 without an id); a removed account's channel is kept with `details.gone = true`. The publish event carries
 `account: { name, targetId }`.
+
+## Leads and links (`store/metricsStore.js`, migration 014)
+
+```js
+// marketing_leads
+{
+  id, siteId, name, contact, phone /* +<country><number> */, email, platform, segment,
+  intent,                // hot | warm | cold
+  stage,                 // new | contacted | qualified | won | lost
+  need, nextStep, notes, source /* Lead Qualifier | n8n | by hand */,
+  activity: [{ at, dir: 'in' | 'out', channel, text }],                     // last 100
+  followups: [{ id, due, channel, purpose, text, onlyIf, status: 'pending' | 'sent' | 'skipped', doneAt?, note? }],
+  plan: { profile, person, closing, cadence, stopWhen, dropped, plannedAt, replanNeeded? },
+  optedOut, lastInboundAt, nextDue, createdBy, createdAt, updatedAt,
+}
+
+// marketing_links
+{
+  id, siteId, siteName, siteUrl /* bare domain */, type /* Directory | Press release | News coverage | … */,
+  status,                // todo | submitted | live | rejected
+  url, target, linkType /* check | dofollow | nofollow | none */, notes, source,
+  checkResult: { ok, httpStatus, finalUrl, found, linkType, links: [{ href, text, nofollow }], toTarget, mention, verdict },
+  checkedAt, createdBy, createdAt, updatedAt,
+}
+```
+
+## Accounts (`store/accountStore.js`, migration 015; IDENTITY_MODE=app)
+
+```js
+// users (from migration 001, plus): passwordHash ('scrypt$N$r$p$salt$hash'), status ('active' | 'disabled'),
+//   failedLogins, lockedUntil, passwordChangedAt. role: 'admin' | 'approver' | 'editor' | 'viewer'
+// user_sessions
+{ id, tokenHash /* sha256 of the cookie's token */, userId, ip, userAgent, createdAt, lastSeenAt, expiresAt }
+// user_invites (invites and password resets: one-use links)
+{ id, tokenHash, kind: 'invite' | 'reset', userId /* a reset's user */, email, role, createdBy, createdAt, expiresAt, usedAt }
+```
+
+`req.actor` in app mode: `{ type: 'user', id, username, name, role, abilities: { read, write, approve, admin } }`.
+
+## App settings (`store/settingsStore.js`, migration 016)
+
+```js
+// app_settings: one row per setting saved on the App settings screen; no row = server/.env, then the default
+{ key /* 'ai.perplexity.apiKey' = its config path */, value /* JSON, or vault-sealed when secret */, secret, updatedBy, updatedAt }
+// users.must_change_password (016): the default admin, or a password an admin set; cleared by changing it
+```
+
+## Publishing and alerts (Phase 11b, migration 017)
+
+```js
+// sites.publish.adapter: how a site receives what it publishes (Site → Publishing)
+{ type: 'content-api' | 'webhook' | 'github' | 'manual', pingUrl?, url?, repo?, branch?, path?, format?: 'json' | 'markdown' }
+// sites.publish_secret: the webhook secret or GitHub token, vault-sealed ('site-publish:<siteId>'); not in the site object
+// site_alerts
+{ id, siteId, kind: 'rank_drop' | 'traffic_drop' | 'lost_citation' | 'new_competitor', severity: 'high' | 'medium' | 'low',
+  fingerprint /* raised once per site */, title, detail /* the evidence */, status: 'open' | 'dismissed', dismissedBy, dismissedAt, createdAt }
+```
+
+Webhook request: `POST <url>` with `{ event: 'publish' | 'withdraw' | 'test', site, slug, article? }` and headers
+`X-RankScope-Event`, `X-RankScope-Timestamp`, `X-RankScope-Signature: sha256=HMAC_SHA256(secret, "<timestamp>.<body>")`.
+Any 2xx is success; a JSON `{ url }` in the answer is kept.
 
 ## Socket.io events
 
