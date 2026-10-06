@@ -35,10 +35,16 @@ function Box({ tone = 'neutral', children }) {
   return <div className={cn('space-y-2 rounded-md border p-3 text-[13px]', tones[tone])}>{children}</div>;
 }
 
-/** Choose where and when, then schedule (or publish now, where the channel allows). */
+const MANUAL = 'manual';
+const keyOf = (entry) => entry.channelId ?? MANUAL;
+
+/**
+ * Choose where and when, then schedule (or publish now, where every destination allows). A piece goes
+ * to any or all of its platform's accounts; each becomes its own delivery, with its own status.
+ */
 function ScheduleForm({ siteId, content, onDone }) {
   const [destinations, setDestinations] = useState(null);
-  const [channelId, setChannelId] = useState('');
+  const [picked, setPicked] = useState(() => new Set());
   const [date, setDate] = useState(content.scheduledDate ?? '');
   const [time, setTime] = useState(content.scheduledTime ?? '');
   const [busy, setBusy] = useState(null);
@@ -48,14 +54,37 @@ function ScheduleForm({ siteId, content, onDone }) {
       .contentDestinations(siteId, content.id)
       .then((data) => {
         setDestinations(data.destinations);
-        // The first channel that can take it, else by hand
-        const usable = data.destinations.find((entry) => entry.ok && entry.channelId);
-        setChannelId(usable?.channelId ?? '');
+        // Every account that can take it, else by hand
+        const usable = data.destinations.filter((entry) => entry.ok && entry.channelId);
+        setPicked(new Set(usable.length ? usable.map(keyOf) : [MANUAL]));
       })
       .catch((err) => toast.error(err.message));
   }, [siteId, content.id]);
 
-  const chosen = destinations?.find((entry) => (entry.channelId ?? '') === channelId);
+  const accounts = destinations?.filter((entry) => entry.channelId && entry.ok) ?? [];
+  const chosen = destinations?.filter((entry) => picked.has(keyOf(entry))) ?? [];
+  const channelIds = chosen.map((entry) => entry.channelId);
+  const byHand = picked.has(MANUAL);
+  const canPublishNow = chosen.length > 0 && !byHand && chosen.every((entry) => entry.publishNow);
+  const allPicked = accounts.length > 0 && accounts.every((entry) => picked.has(keyOf(entry)));
+  const toggle = (key) =>
+    setPicked((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const toggleAll = () =>
+    setPicked((current) => {
+      const next = new Set(current);
+      for (const entry of accounts) {
+        if (allPicked) next.delete(keyOf(entry));
+        else next.add(keyOf(entry));
+      }
+      return next;
+    });
+  const count = chosen.length === 1 ? (chosen[0].channelId ? chosen[0].name : 'by hand') : `${chosen.length} destinations`;
+
   const run = async (name, work, success) => {
     setBusy(name);
     try {
@@ -70,50 +99,60 @@ function ScheduleForm({ siteId, content, onDone }) {
   };
 
   if (!destinations) return <Loader2 className="size-4 animate-spin text-muted-foreground" />;
+  const holders = [...new Set(chosen.filter((entry) => entry.channelId).map((entry) => `${entry.connector}|${entry.holdsTime ? 1 : 0}`))];
   return (
     <div className="space-y-2">
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <select
-          aria-label="Where to publish"
-          value={channelId}
-          onChange={(event) => setChannelId(event.target.value)}
-          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-[13px]"
-        >
-          {destinations.map((entry) => (
-            <option key={entry.channelId ?? 'manual'} value={entry.channelId ?? ''} disabled={!entry.ok}>
-              {entry.channelId ? `${entry.name} · ${entry.network} via ${entry.connector}` : entry.name}
-              {entry.ok ? '' : ' (not possible)'}
-            </option>
-          ))}
-        </select>
-        <input aria-label="Date" type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-[13px]" />
-        <input aria-label="Time" type="time" value={time} onChange={(event) => setTime(event.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-[13px]" />
+      <fieldset className="space-y-1 rounded-md border bg-background p-2">
+        <legend className="px-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Where to post</legend>
+        {accounts.length > 1 && (
+          <label className="flex cursor-pointer items-center gap-2 border-b pb-1.5 text-[13px] font-medium">
+            <input type="checkbox" className="size-4 accent-primary" checked={allPicked} onChange={toggleAll} />
+            All {accounts.length} connected accounts
+          </label>
+        )}
+        {destinations.map((entry) => (
+          <label
+            key={keyOf(entry)}
+            className={cn('flex min-w-0 items-start gap-2 py-0.5 text-[13px]', entry.ok ? 'cursor-pointer' : 'cursor-not-allowed text-muted-foreground')}
+          >
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" disabled={!entry.ok} checked={picked.has(keyOf(entry))} onChange={() => toggle(keyOf(entry))} />
+            <span className="min-w-0 break-words">
+              {entry.name}
+              {entry.channelId && <span className="text-muted-foreground"> · {entry.network}</span>}
+              {!entry.ok && <span className="block text-xs">{entry.reason}</span>}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="grid grid-cols-2 gap-2 sm:flex">
+        <input aria-label="Date" type="date" value={date} onChange={(event) => setDate(event.target.value)} className="h-8 min-w-0 rounded-md border border-input bg-background px-2 text-[13px]" />
+        <input aria-label="Time" type="time" value={time} onChange={(event) => setTime(event.target.value)} className="h-8 min-w-0 rounded-md border border-input bg-background px-2 text-[13px]" />
       </div>
-      {destinations.some((entry) => !entry.ok) && (
-        <ul className="space-y-0.5 text-xs text-muted-foreground">
-          {destinations
-            .filter((entry) => !entry.ok)
-            .map((entry) => (
-              <li key={entry.channelId}>
-                {entry.name}: {entry.reason}
-              </li>
-            ))}
-        </ul>
-      )}
-      <p className="text-xs text-muted-foreground">
-        {!channelId
-          ? 'It waits here until its time, then shows as due: copy it, post it yourself, and mark it posted.'
-          : chosen?.holdsTime
-            ? `This app keeps it and publishes it through ${chosen.connector} when it is due (checked every 15 minutes), in the brand's timezone.`
-            : `${chosen?.connector ?? 'The service'} holds the post and publishes it at that time, in the brand's timezone.`}
-      </p>
+      <ul className="space-y-0.5 text-xs text-muted-foreground">
+        {holders.map((holder) => {
+          const [connector, holds] = holder.split('|');
+          return (
+            <li key={holder}>
+              {holds === '1'
+                ? `This app keeps it and publishes it through ${connector} when it is due (checked every 15 minutes), in the brand's timezone.`
+                : `${connector} holds the post and publishes it at that time, in the brand's timezone.`}
+            </li>
+          );
+        })}
+        {byHand && <li>By hand: it waits here until its time, then shows as due. Copy it, post it yourself, and mark it posted.</li>}
+        {chosen.length > 1 && <li>Each destination is tracked on its own: one failing does not hold back or repeat the others.</li>}
+      </ul>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={Boolean(busy) || !date || !time} onClick={() => run('schedule', () => api.scheduleContent(siteId, content.id, { channelId: channelId || null, date, time }), 'Scheduled')}>
-          {busy === 'schedule' ? <Loader2 className="animate-spin" /> : <CalendarClock />} Schedule
+        <Button
+          size="sm"
+          disabled={Boolean(busy) || !date || !time || !chosen.length}
+          onClick={() => run('schedule', () => api.scheduleContent(siteId, content.id, { channelIds, date, time }), `Scheduled to ${count}`)}
+        >
+          {busy === 'schedule' ? <Loader2 className="animate-spin" /> : <CalendarClock />} Schedule{chosen.length > 1 ? ` to ${chosen.length}` : ''}
         </Button>
-        {channelId && chosen?.publishNow && (
-          <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => run('now', () => api.publishContentNow(siteId, content.id, { channelId }), `Sent to ${chosen.connector}`)}>
-            {busy === 'now' ? <Loader2 className="animate-spin" /> : <Send />} Publish now
+        {canPublishNow && (
+          <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => run('now', () => api.publishContentNow(siteId, content.id, { channelIds }), `Sent to ${count}`)}>
+            {busy === 'now' ? <Loader2 className="animate-spin" /> : <Send />} Publish now{chosen.length > 1 ? ` to ${chosen.length}` : ''}
           </Button>
         )}
       </div>
@@ -121,13 +160,115 @@ function ScheduleForm({ siteId, content, onDone }) {
   );
 }
 
-function PostedForm({ siteId, content, onDone }) {
+const DELIVERY_STATE = {
+  scheduled: { tone: 'info', label: 'Scheduled' },
+  publishing: { tone: 'info', label: 'Sending' },
+  published: { tone: 'success', label: 'Posted' },
+  publish_failed: { tone: 'danger', label: 'Failed' },
+};
+
+const DOT = { info: 'bg-primary', success: 'bg-emerald-500', danger: 'bg-red-500', warning: 'bg-amber-500' };
+
+/**
+ * One line per destination: where, its state, its link or failure, and what can be done to that one
+ * alone (retry, take off, mark posted). The piece's own status is only the summary of these.
+ */
+function DeliveryList({ siteId, content, deliveries, onChanged }) {
+  const [busy, setBusy] = useState(null);
+  const [posting, setPosting] = useState(null);
+  if (!deliveries?.length) return null;
+
+  const act = async (key, work, success) => {
+    setBusy(key);
+    try {
+      await work();
+      toast.success(success);
+      onChanged();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <ul className="divide-y rounded-md border bg-background">
+      {deliveries.map((delivery) => {
+        const state = delivery.dueByHand ? { tone: 'warning', label: 'Due to post' } : DELIVERY_STATE[delivery.status] ?? { tone: 'info', label: humanize(delivery.status) };
+        const name = delivery.channel ? delivery.channel.name : 'By hand';
+        const open = delivery.status === 'scheduled' || delivery.status === 'publish_failed';
+        const canPost = (delivery.status === 'scheduled' && !delivery.channelId) || delivery.status === 'publish_failed';
+        return (
+          <li key={delivery.id} className="space-y-1.5 px-3 py-2 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div className="flex min-w-0 items-center gap-1.5">
+                {delivery.status === 'publishing' ? (
+                  <Loader2 className="size-3 shrink-0 animate-spin text-primary" />
+                ) : (
+                  <span className={cn('size-1.5 shrink-0 rounded-full', DOT[state.tone])} />
+                )}
+                <span className="min-w-0 truncate font-medium">{name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {state.label}
+                  {delivery.status === 'published' && delivery.publishedAt ? ` ${timeAgo(delivery.publishedAt)}` : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {delivery.publishedUrl && (
+                  <a href={delivery.publishedUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                    view <ExternalLink className="size-3" />
+                  </a>
+                )}
+                {delivery.status === 'publish_failed' && delivery.channelId && (
+                  <Button size="sm" variant="outline" className="h-7" disabled={Boolean(busy)} onClick={() => act(`retry:${delivery.id}`, () => api.retryContent(siteId, content.id, delivery.id), `Trying ${name} again`)}>
+                    {busy === `retry:${delivery.id}` ? <Loader2 className="animate-spin" /> : <RotateCcw className="size-3.5" />} Retry
+                  </Button>
+                )}
+                {canPost && (
+                  <Button size="sm" variant="ghost" className="h-7" onClick={() => setPosting(posting === delivery.id ? null : delivery.id)}>
+                    <Check className="size-3.5" /> Posted…
+                  </Button>
+                )}
+                {open && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-muted-foreground"
+                    disabled={Boolean(busy)}
+                    title="Take this destination off; the others are not touched"
+                    onClick={() => act(`off:${delivery.id}`, () => api.unscheduleContent(siteId, content.id, delivery.id), `${name} taken off`)}
+                  >
+                    {busy === `off:${delivery.id}` ? <Loader2 className="animate-spin" /> : <X className="size-3.5" />} Take off
+                  </Button>
+                )}
+              </div>
+            </div>
+            {delivery.error && delivery.status === 'publish_failed' && <p className="break-words text-xs text-red-700 dark:text-red-400">{delivery.error}</p>}
+            {posting === delivery.id && (
+              <PostedForm
+                siteId={siteId}
+                content={content}
+                deliveryId={delivery.id}
+                onDone={() => {
+                  setPosting(null);
+                  onChanged();
+                }}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function PostedForm({ siteId, content, deliveryId = null, onDone }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
     try {
-      await api.markContentPosted(siteId, content.id, { url: url || null });
+      await api.markContentPosted(siteId, content.id, { url: url || null, ...(deliveryId ? { deliveryId } : {}) });
       toast.success('Marked as posted');
       onDone();
     } catch (err) {
@@ -192,7 +333,17 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
   }
 
   const approver = content.approvedBy && `${content.approvedBy}${content.approvedAt ? ` · ${timeAgo(content.approvedAt)}` : ''}`;
-  const where = channel ? `on ${channel.name}` : 'to post by hand';
+  const deliveries = view.deliveries ?? [];
+  const where =
+    deliveries.length > 1
+      ? `to ${deliveries.length} destinations`
+      : deliveries[0]
+        ? deliveries[0].channel
+          ? `on ${deliveries[0].channel.name}`
+          : 'to post by hand'
+        : channel
+          ? `on ${channel.name}`
+          : 'to post by hand';
 
   switch (content.status) {
     case 'pending_approval':
@@ -255,7 +406,8 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
         </Box>
       );
     case 'scheduled': {
-      const due = !content.channelId && content.publishAt && new Date(content.publishAt) <= new Date();
+      const due = deliveries.some((delivery) => delivery.dueByHand);
+      const several = deliveries.filter((delivery) => ['scheduled', 'publish_failed'].includes(delivery.status)).length > 1;
       return (
         <Box tone={due ? 'warning' : 'info'}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -264,14 +416,12 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
               {approver ? ` · approved by ${approver}` : ''}
             </span>
             <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" disabled={Boolean(busy)} onClick={() => run('unschedule', () => api.unscheduleContent(siteId, content.id), 'Unscheduled; it stays approved')}>
-              {busy === 'unschedule' ? <Loader2 className="animate-spin" /> : <Undo2 className="size-3.5" />} Unschedule
+              {busy === 'unschedule' ? <Loader2 className="animate-spin" /> : <Undo2 className="size-3.5" />} Unschedule{several ? ' all' : ''}
             </Button>
           </div>
-          {!content.channelId && (
-            <>
-              <p className="text-xs text-muted-foreground">Copy the text (below), post it with its images, then record it here.</p>
-              <PostedForm siteId={siteId} content={content} onDone={onChanged} />
-            </>
+          <DeliveryList siteId={siteId} content={content} deliveries={deliveries} onChanged={onChanged} />
+          {deliveries.some((delivery) => !delivery.channelId && delivery.status === 'scheduled') && (
+            <p className="text-xs text-muted-foreground">By hand: copy the text (below), post it with its images, then press Posted… on that line.</p>
           )}
         </Box>
       );
@@ -280,43 +430,47 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
       return (
         <Box tone="info">
           <span className="inline-flex items-center gap-1.5">
-            <Loader2 className="size-3.5 animate-spin" /> Sent to {channel?.name ?? 'the service'}; waiting for it to confirm the post is live. The status check runs every 15 minutes.
+            <Loader2 className="size-3.5 animate-spin" /> Sent to {where.replace(/^on /, '')}; waiting for confirmation that it is live. The status check runs every 15 minutes.
           </span>
+          <DeliveryList siteId={siteId} content={content} deliveries={deliveries} onChanged={onChanged} />
         </Box>
       );
     case 'publish_failed':
       return (
         <Box tone="danger">
-          <p className="text-red-700 dark:text-red-400">{content.error ?? 'Publishing failed.'}</p>
+          <p className="text-red-700 dark:text-red-400">{deliveries.length > 1 ? 'No destination took it. Each one’s reason is below.' : content.error ?? 'Publishing failed.'}</p>
+          <DeliveryList siteId={siteId} content={content} deliveries={deliveries} onChanged={onChanged} />
           <div className="flex flex-wrap gap-2">
-            {content.channelId && (
-              <Button size="sm" disabled={Boolean(busy)} onClick={() => run('retry', () => api.retryContent(siteId, content.id), 'Trying again')}>
-                {busy === 'retry' ? <Loader2 className="animate-spin" /> : <RotateCcw />} Retry
-              </Button>
-            )}
             <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => run('unschedule', () => api.unscheduleContent(siteId, content.id), 'Back to approved')}>
               <Undo2 /> Back to approved
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">Or, if it did go out (or you posted it yourself):</p>
-          <PostedForm siteId={siteId} content={content} onDone={onChanged} />
+          <p className="text-xs text-muted-foreground">If one did go out (or you posted it yourself), press Posted… on its line.</p>
         </Box>
       );
-    case 'published':
+    case 'published': {
+      const failed = deliveries.filter((delivery) => delivery.status === 'publish_failed').length;
+      const posted = deliveries.filter((delivery) => delivery.status === 'published').length;
       return (
-        <Box tone="success">
-          Published{content.publishedAt ? ` ${timeAgo(content.publishedAt)}` : ''}
-          {channel ? ` on ${channel.name}` : ''}
-          {content.publishedUrl && (
-            <>
-              {' · '}
+        <Box tone={failed ? 'warning' : 'success'}>
+          <p>
+            {deliveries.length > 1 ? `Posted to ${posted} of ${deliveries.length}` : 'Published'}
+            {content.publishedAt ? ` · ${timeAgo(content.publishedAt)}` : ''}
+            {deliveries.length <= 1 && channel ? ` on ${channel.name}` : ''}
+            {failed ? `; ${failed} failed. Retry it on its own below.` : '.'}
+          </p>
+          {deliveries.length > 1 || failed ? (
+            <DeliveryList siteId={siteId} content={content} deliveries={deliveries} onChanged={onChanged} />
+          ) : (
+            content.publishedUrl && (
               <a href={content.publishedUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                 view the post <ExternalLink className="size-3" />
               </a>
-            </>
+            )
           )}
         </Box>
       );
+    }
     default:
       return null;
   }

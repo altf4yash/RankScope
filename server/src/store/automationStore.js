@@ -142,7 +142,7 @@ class MySqlAutomationStore {
    */
   async spendSince(siteId, fromIso) {
     const from = toSql(fromIso);
-    const [[drafts], [sweeps], [research], [plans], [content], [campaigns]] = await Promise.all([
+    const [[drafts], [sweeps], [research], [plans], [content], [campaigns], [tools]] = await Promise.all([
       this.#pool
         .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM drafts WHERE site_id = ? AND created_at >= ?', [siteId, from])
         .then(([rows]) => rows),
@@ -165,8 +165,12 @@ class MySqlAutomationStore {
       this.#pool
         .execute("SELECT COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(brief, '$.costUsd')) AS DECIMAL(10,5))), 0) AS total FROM marketing_campaigns WHERE site_id = ? AND created_at >= ? AND JSON_TYPE(JSON_EXTRACT(brief, '$.costUsd')) IN ('DOUBLE','INTEGER','DECIMAL')", [siteId, from])
         .then(([rows]) => rows, () => [{ total: 0 }]),
+      // The marketing toolkit (Growth Planner and the phase 7 tools)
+      this.#pool
+        .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM marketing_tool_runs WHERE site_id = ? AND created_at >= ?', [siteId, from])
+        .then(([rows]) => rows, () => [{ total: 0 }]),
     ]);
-    return [drafts, sweeps, research, plans, content, campaigns].reduce((sum, row) => sum + Number(row.total ?? 0), 0);
+    return [drafts, sweeps, research, plans, content, campaigns, tools].reduce((sum, row) => sum + Number(row.total ?? 0), 0);
   }
 }
 

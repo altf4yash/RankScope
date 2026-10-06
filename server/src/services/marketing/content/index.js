@@ -15,6 +15,7 @@ import { approvalHistory, CLEAR_APPROVAL } from '../approval/index.js';
 import { approvalHolds, check, contentHash } from '../approval/rules.js';
 import { publishingStore } from '../../../store/publishingStore.js';
 import { inspectMedia } from '../publishing/media.js';
+import { cancelOpenDeliveries, deliveriesOf, describeDeliveries } from '../publishing/index.js';
 import { applyFills } from '../../pipeline/placeholders.js';
 import { scoreDraft, storedScores } from '../../pipeline/scoreDraft.js';
 import { brandDigest, buildBrandContext } from '../brand/context.js';
@@ -692,6 +693,7 @@ export async function editContent(site, id, body = {}, actor) {
   });
   await contentStore.versions.insert({ siteId: site.id, contentId: id, version, body: next, text: updated.text, quality, reason: 'edited', createdBy: actorName(actor) });
   const voided = row.status === 'approved' || row.status === 'publish_failed';
+  if (row.status === 'publish_failed') await cancelOpenDeliveries(site, id);
   recordEvent({
     actor,
     siteId: site.id,
@@ -761,6 +763,7 @@ export async function optimizeForReach(site, id, actor) {
   let updated;
 
   if (decision.keep) {
+    if (row.status === 'publish_failed') await cancelOpenDeliveries(site, id);
     const version = (row.version ?? 0) + 1;
     updated = await contentStore.items.update(site.id, id, {
       body: rewritten,
@@ -823,11 +826,13 @@ export async function attachMedia(site, id, index, body = {}, actor) {
   const strip = (item) => Object.fromEntries(Object.entries(item).filter(([key]) => !ATTACHMENT_KEYS.includes(key)));
   const media = row.media.map((item, i) => (i === position ? (image ? { ...strip(item), ...image } : strip(item)) : item));
   const wasApproved = row.status === 'approved' || row.status === 'publish_failed';
+  if (row.status === 'publish_failed') await cancelOpenDeliveries(site, id);
 
   const updated = await contentStore.items.update(site.id, id, {
     media,
     body: { ...row.body, media },
     ...(wasApproved ? { status: 'pending_approval', approvalStatus: 'pending', ...CLEAR_APPROVAL } : {}),
+    ...(row.status === 'publish_failed' ? { externalId: null, publishedUrl: null } : {}),
   });
   recordEvent({
     actor,
@@ -878,12 +883,13 @@ export async function listContent(site, { status = null, platform = null, campai
 export async function getContent(site, id) {
   const row = await settle(site, await findContent(site, id));
   const spec = specFor(row.platform, row.format);
-  const [versions, draft, approvals, attempts, channel] = await Promise.all([
+  const [versions, draft, approvals, attempts, channel, deliveries] = await Promise.all([
     contentStore.versions.find({ siteId: site.id, contentId: id }, { fields: ['id', 'version', 'reason', 'createdBy', 'createdAt'] }),
     row.draftId ? draftStore.get(site.id, row.draftId) : null,
     approvalHistory(site, id),
     publishingStore.attempts.find({ siteId: site.id, contentId: id }),
     row.channelId ? publishingStore.channels.get(site.id, row.channelId) : null,
+    deliveriesOf(site, id),
   ]);
   return {
     content: row,
@@ -897,6 +903,8 @@ export async function getContent(site, id) {
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
       .map(({ response, ...attempt }) => attempt),
     channel: channel && { id: channel.id, name: channel.name, network: channel.network, platform: channel.platform, connector: channel.connector },
+    // Every destination of this piece, with its own state and link
+    deliveries: await describeDeliveries(site, deliveries),
     spec: spec && { platform: spec.platform, format: spec.format, label: spec.label, route: spec.route, aspect: spec.aspect, limits: spec.limits, fields: spec.fields },
     versions: versions.sort((a, b) => b.version - a.version),
     // For an article, where it actually is: the content pipeline's own review status

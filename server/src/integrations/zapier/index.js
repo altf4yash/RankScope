@@ -27,6 +27,9 @@ const session = (context, work, timeoutMs) => {
 export const zapierConnector = {
   id: 'zapier',
   label: 'Zapier',
+  // Parked 2026-10-05: n8n is the one publishing route (free, more platforms, sends numbers and leads
+  // back). Kept working and tested, offered on the Channels screen only if a site is already connected.
+  parked: true,
   // `tokenAuth`: connected by pasting a token, not by an OAuth redirect
   capabilities: { oauth: false, tokenAuth: true, channels: true, schedule: false, publishNow: true, cancel: false, status: false, media: ['image', 'video'], metrics: false },
 

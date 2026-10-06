@@ -1,6 +1,7 @@
 import { generateJson, isGrounded } from '../../ai/aiClient.js';
 import { PLACEHOLDER_RULES, sourcingRules } from '../../content/prompts.js';
 import { applyFills } from '../../pipeline/placeholders.js';
+import { stripCitationMarkers } from '../quality/names.js';
 
 /**
  * The Content Agent: one engine for every platform.
@@ -127,7 +128,9 @@ export function ensureDisclaimers(body, spec, disclaimers = []) {
  * @param {object} brand  `{ disclaimers, facts: { key: value }, hashtags }`
  */
 export function finishPiece(data, spec, { disclaimers = [], facts = {}, hashtags = [] } = {}) {
-  let body = { ...data };
+  // A grounded writer leaves footnote markers ("…covered.[1]") that point at a sources list a post does
+  // not have; on a social network they are noise
+  let body = stripCitationMarkers({ ...data });
   if ('hashtags' in body || spec.limits?.hashtags) {
     body.hashtags = normalizeHashtags(body.hashtags, { max: spec.limits?.hashtags?.[1] ?? 30, brand: hashtags });
   }

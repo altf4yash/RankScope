@@ -11,7 +11,7 @@ import { manualConnector } from '../../../integrations/manual/index.js';
 import { agentActor, recordEvent, redact } from '../../audit/index.js';
 import { emptyProfile, marketOf, timezoneOf } from '../brand/profile.js';
 import { DEFAULT_TIME } from '../planning/schedule.js';
-import { approvalHolds, check } from '../approval/rules.js';
+import { approvalHolds, check, isNamedPerson } from '../approval/rules.js';
 import { specFor } from '../content/platforms.js';
 import { connectionContext } from './connections.js';
 import { isValidDate, isValidTime, zonedToUtc } from './time.js';
@@ -19,16 +19,19 @@ import { isValidDate, isValidTime, zonedToUtc } from './time.js';
 /**
  * The publishing engine: approved pieces out to the world, and an honest record of how that went.
  *
+ * One approved piece goes to **one or more destinations** (several Facebook Pages, LinkedIn profiles…),
+ * each a **delivery** with its own state, time, post id, link and failure. The piece's own status is the
+ * summary of its deliveries (`summarize`), so one account failing neither blocks nor repeats the others.
+ *
  *   * Only an approved piece whose content still matches its approval hash is ever handed to a
- *     connector. The check runs on the row as it is claimed, not as it was when a button was drawn.
- *   * Claiming is compare-and-set (`updateIf`): status, version and approved hash must all still be
- *     what was checked, so a tick and a person, or two ticks, cannot both send the same post.
- *   * Every call is an attempt row with an idempotency key (piece + approved hash + channel). A retry
- *     first looks for an earlier successful attempt under the same key and adopts it instead of
- *     posting twice — which covers a crash between the service saying yes and our row saying so.
- *   * Exact timing is delegated: a scheduled post goes to the service with its time, and the
- *     automation tick only confirms it went out, and retries what failed for a passing reason.
- *     An ambiguous failure (timeout, 500) is never retried automatically: the post may exist.
+ *     connector, checked again for every delivery as it is claimed. One approval covers every destination.
+ *   * Claims are compare-and-set (`updateIf`) on the piece and on each delivery, so a tick and a person,
+ *     or two ticks, cannot both send the same post.
+ *   * Every call is an attempt row keyed by `sha256(piece | approved hash | channel)`, one key per
+ *     delivery. A retry first adopts an earlier success under the same key instead of posting twice.
+ *   * A connector that holds time (Zoho) gets the post with its time; for one that cannot (n8n), this
+ *     app holds the delivery and the automation tick publishes it when due. An ambiguous failure
+ *     (timeout, 500) is never retried automatically: the post may exist.
  */
 
 /** A post is checked this long after its time, to give the service a moment to publish it. */
@@ -37,8 +40,12 @@ const STATUS_GRACE_MS = 5 * 60_000;
 const MAX_AUTO_RETRIES = 3;
 /** A claim (status `publishing`) with no answer recorded after this long was interrupted by a restart. */
 const STALE_CLAIM_MS = 10 * 60_000;
+/** How long a workflow that answered "accepted" has to report back before a person is asked to check. */
+const CALLBACK_WAIT_MS = 60 * 60_000;
 /** Scheduling needs this much lead time, or the service may refuse a time already in its past. */
 const MIN_LEAD_MS = 2 * 60_000;
+/** Destinations per piece: every account a business has on one platform, with room to spare. */
+const MAX_DESTINATIONS = 25;
 
 const PUBLISHING_AGENT = agentActor('publishing-agent');
 const actorName = (actor) => actor?.username ?? actor?.name ?? null;
@@ -65,9 +72,9 @@ async function timezoneFor(site) {
 }
 
 /**
- * Where a piece is going: a connected channel, or by hand when no channel is given.
+ * Where a piece is going: a connected channel, or by hand when there is no channel.
  *
- * Everything that can make the destination unusable is checked here, before the piece is claimed:
+ * Everything that can make the destination unusable is checked here, before anything is claimed:
  * a disabled channel, a channel for a different platform, a disconnected account, a format the
  * service cannot post.
  */
@@ -87,14 +94,15 @@ export async function resolveTarget(site, row, channelId) {
   const connector = getConnector(channel.connector);
   if (!connector) throw new HttpError(500, `No connector "${channel.connector}"`);
   const verdict = connector.supports(row, channel);
-  if (!verdict.ok) throw new HttpError(400, `${connector.label} cannot post this: ${verdict.reason} Post it by hand instead.`);
+  if (!verdict.ok) throw new HttpError(400, `${connector.label} cannot post this to "${channel.name}": ${verdict.reason} Post it by hand instead.`);
   return { connector, channel, connection };
 }
 
-function postFrom(row, channel, key) {
+function postFrom(row, channel, key, publishAt) {
   const spec = specFor(row.platform, row.format);
   return {
     idempotencyKey: key,
+    contentId: row.id,
     platform: row.platform,
     format: row.format,
     title: row.title,
@@ -105,8 +113,8 @@ function postFrom(row, channel, key) {
     body: row.body ?? {},
     media: row.media ?? [],
     hashtags: row.hashtags ?? [],
-    publishAt: row.publishAt,
-    channel: channel && { externalId: channel.externalId, network: channel.network, details: channel.details },
+    publishAt: publishAt ?? row.publishAt,
+    channel: channel && { externalId: channel.externalId, name: channel.name, network: channel.network, details: channel.details },
   };
 }
 
@@ -140,12 +148,81 @@ function describeFailure(err, target) {
   return err.message;
 }
 
+// ---------------------------------------------------------------------------------------------------
+// Deliveries and the piece's summary
+
+const OPEN = ['scheduled', 'publishing'];
+
 /**
- * Sends a claimed piece (status `publishing`) to its connector, and records the outcome on the piece
- * and as an attempt. Never throws for a service failure: the piece ends `publish_failed` with the reason.
+ * The piece's status, as the summary of its deliveries. Pure.
+ *
+ *   any sending → publishing; else any waiting → scheduled; else any published → published (a failed
+ *   destination is reported, and can be retried on its own); else all failed → publish_failed;
+ *   no deliveries → approved.
  */
-async function deliver(site, row, target, action, actor) {
-  const key = idempotencyKey(row.id, row.approvedHash, target.channel?.id);
+export function summarize(deliveries) {
+  const active = deliveries.filter((delivery) => delivery.status !== 'cancelled');
+  if (!active.length) return { status: 'approved', error: null, externalId: null, publishedUrl: null, publishedAt: null };
+  const by = (status) => active.filter((delivery) => delivery.status === status);
+  const published = by('published').sort((a, b) => String(a.publishedAt).localeCompare(String(b.publishedAt)));
+  const failed = by('publish_failed');
+  const open = active.filter((delivery) => OPEN.includes(delivery.status));
+
+  let status;
+  if (by('publishing').length) status = 'publishing';
+  else if (by('scheduled').length) status = 'scheduled';
+  else if (published.length) status = 'published';
+  else status = 'publish_failed';
+
+  const error = failed.length
+    ? failed.length === active.length
+      ? failed[0].error
+      : `${published.length} of ${active.length} destination${active.length === 1 ? '' : 's'} posted, ${failed.length} failed: ${failed[0].error}`
+    : null;
+  const first = published[0] ?? null;
+  const nextAt = open.map((delivery) => delivery.publishAt).filter(Boolean).sort()[0] ?? null;
+  return {
+    status,
+    error,
+    channelId: first?.channelId ?? active[0].channelId ?? null,
+    externalId: first?.externalId ?? null,
+    publishedUrl: first?.publishedUrl ?? null,
+    publishedAt: published.at(-1)?.publishedAt ?? null,
+    ...(nextAt ? { publishAt: nextAt } : {}),
+  };
+}
+
+export async function deliveriesOf(site, contentId) {
+  const rows = await publishingStore.deliveries.find({ siteId: site.id, contentId });
+  return rows.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+
+/** Writes the deliveries' summary onto the piece. The deliveries are the truth; the piece is the view. */
+async function refresh(site, contentId) {
+  const summary = summarize(await deliveriesOf(site, contentId));
+  return contentStore.items.update(site.id, contentId, summary);
+}
+
+/**
+ * Closes a piece's deliveries that have not gone out (waiting or failed): used when its content changes
+ * after a failure, or it is unscheduled. Published ones are history and stay.
+ */
+export async function cancelOpenDeliveries(site, contentId, { statuses = ['scheduled', 'publish_failed'] } = {}) {
+  for (const delivery of await deliveriesOf(site, contentId)) {
+    if (statuses.includes(delivery.status)) await publishingStore.deliveries.update(site.id, delivery.id, { status: 'cancelled' });
+  }
+}
+
+/** Claims one delivery for sending, or null when it is no longer in the expected state. */
+const claimDelivery = (site, delivery, from) => publishingStore.deliveries.updateIf(site.id, delivery.id, { status: from }, { status: 'publishing', error: null });
+
+/**
+ * Sends a claimed delivery (status `publishing`) to its connector and records the outcome on it and as
+ * an attempt, then refreshes the piece. Never throws for a service failure: the delivery ends
+ * `publish_failed` with the reason.
+ */
+async function deliver(site, row, delivery, target, action, actor) {
+  const key = delivery.idempotencyKey;
 
   // An earlier attempt under this key already succeeded (we crashed before saving it): adopt it
   const done = (await publishingStore.attempts.find({ siteId: site.id, contentId: row.id, idempotencyKey: key, result: 'ok' })).find(
@@ -153,24 +230,20 @@ async function deliver(site, row, target, action, actor) {
   );
   if (done) {
     const status = done.action === 'publish' ? 'published' : 'scheduled';
-    return contentStore.items.update(site.id, row.id, {
-      status,
-      externalId: done.externalId,
-      publishedUrl: done.externalUrl ?? null,
-      publishedAt: status === 'published' ? done.createdAt : null,
-      error: null,
-    });
+    await publishingStore.deliveries.update(site.id, delivery.id, { status, externalId: done.externalId, publishedUrl: done.externalUrl ?? null, publishedAt: status === 'published' ? done.createdAt : null, error: null });
+    return refresh(site, row.id);
   }
 
+  const where = target.channel ? `"${target.channel.name}" via ${target.connector.label}` : 'by hand';
   try {
     const context = target.connection ? await connectionContext(site, target.connection) : {};
-    const post = postFrom(row, target.channel, key);
+    const post = postFrom(row, target.channel, key, delivery.publishAt);
     const out = action === 'schedule' ? await target.connector.schedule(context, post) : await target.connector.publishNow(context, post);
     await recordAttempt(site, row, { target, action, key, result: 'ok', externalId: out.externalId ?? null, externalUrl: out.url ?? null, response: out.response ?? null, actor });
 
     const published = out.state === 'published';
     const status = action === 'schedule' ? 'scheduled' : published ? 'published' : 'publishing';
-    const updated = await contentStore.items.update(site.id, row.id, {
+    await publishingStore.deliveries.update(site.id, delivery.id, {
       status,
       externalId: out.externalId ?? null,
       publishedUrl: out.url ?? null,
@@ -185,18 +258,14 @@ async function deliver(site, row, target, action, actor) {
       entityType: 'marketing_content',
       entityId: row.id,
       platform: row.platform,
-      summary:
-        action === 'schedule'
-          ? `Scheduled "${row.title}" for ${row.scheduledDate} ${row.scheduledTime} (${row.timezone}) ${target.channel ? `on ${target.channel.name} via ${target.connector.label}` : 'to post by hand'}`
-          : `${published ? 'Published' : 'Sent'} "${row.title}" to ${target.channel?.name ?? row.platform} via ${target.connector.label}`,
-      details: { channelId: target.channel?.id ?? null, externalId: out.externalId ?? null, publishAt: row.publishAt },
+      summary: action === 'schedule' ? `Scheduled "${row.title}" on ${where}` : `${published ? 'Published' : 'Sent'} "${row.title}" to ${where}`,
+      details: { channelId: target.channel?.id ?? null, deliveryId: delivery.id, externalId: out.externalId ?? null, publishAt: delivery.publishAt },
     });
-    return updated;
   } catch (raw) {
     const err = raw instanceof ConnectorError ? raw : new ConnectorError(raw.message, classifyNetworkError(raw));
     const message = describeFailure(err, target);
     await recordAttempt(site, row, { target, action, key, result: 'error', retryable: err.retryable, error: message, response: err.details, actor });
-    const updated = await contentStore.items.update(site.id, row.id, { status: 'publish_failed', error: message });
+    await publishingStore.deliveries.update(site.id, delivery.id, { status: 'publish_failed', error: message });
     recordEvent({
       actor,
       siteId: site.id,
@@ -204,30 +273,65 @@ async function deliver(site, row, target, action, actor) {
       entityType: 'marketing_content',
       entityId: row.id,
       platform: row.platform,
-      summary: `Could not ${action === 'schedule' ? 'schedule' : 'publish'} "${row.title}" via ${target.connector.label}`,
+      summary: `Could not ${action === 'schedule' ? 'schedule' : 'publish'} "${row.title}" to ${where}`,
       error: message,
+      details: { deliveryId: delivery.id },
     });
-    logger.warn(`Publishing: ${site.domain} ${row.id} ${action} failed: ${err.message}`);
-    return updated;
+    logger.warn(`Publishing: ${site.domain} ${row.id} → ${target.channel?.name ?? 'manual'} ${action} failed: ${err.message}`);
   }
+  return refresh(site, row.id);
 }
 
-/** Claims the piece for delivery, or refuses because it changed since it was checked. */
-async function claim(site, row, patch) {
-  const claimed = await contentStore.items.updateIf(
-    site.id,
-    row.id,
-    { status: row.status, version: row.version, approvedHash: row.approvedHash },
-    { ...patch, status: 'publishing', error: null },
-  );
+/** Destinations from a request: `channelIds` (null = by hand), or the older single `channelId`. Pure. */
+export function destinationsFrom(body = {}) {
+  const raw = Array.isArray(body.channelIds) ? body.channelIds : body.channelId !== undefined ? [body.channelId] : [null];
+  const list = [...new Set(raw.map((id) => (id ? String(id) : null)))];
+  if (!list.length) throw new HttpError(400, 'Choose at least one destination.');
+  if (list.length > MAX_DESTINATIONS) throw new HttpError(400, `At most ${MAX_DESTINATIONS} destinations at once.`);
+  return list;
+}
+
+/** Resolves every destination first, so nothing is claimed when one of them cannot take the piece. */
+async function resolveAll(site, row, channelIds) {
+  const targets = [];
+  const problems = [];
+  for (const channelId of channelIds) {
+    try {
+      targets.push(await resolveTarget(site, row, channelId));
+    } catch (err) {
+      problems.push(err.message);
+    }
+  }
+  if (problems.length) throw new HttpError(400, problems.join(' '));
+  return targets;
+}
+
+/** Claims the piece itself for a new set of deliveries, or refuses because it changed since it was checked. */
+async function claimPiece(site, row, patch) {
+  const claimed = await contentStore.items.updateIf(site.id, row.id, { status: row.status, version: row.version, approvedHash: row.approvedHash }, { ...patch, error: null });
   if (!claimed) throw new HttpError(409, 'This piece changed a moment ago. Reload and try again.');
   return claimed;
 }
 
+const newDelivery = (site, row, target, { status, publishAt, actor }) =>
+  publishingStore.deliveries.insert({
+    siteId: site.id,
+    contentId: row.id,
+    channelId: target.channel?.id ?? null,
+    connector: target.connector.id,
+    status,
+    publishAt,
+    idempotencyKey: idempotencyKey(row.id, row.approvedHash, target.channel?.id),
+    createdBy: actorName(actor),
+  });
+
+const listNames = (targets) => targets.map((target) => (target.channel ? target.channel.name : 'by hand')).join(', ');
+
 /**
- * Schedules an approved piece: to a connected channel, or (no `channelId`) to post by hand.
+ * Schedules an approved piece to one or more destinations at one time.
  *
- * @param {object} body `{ channelId?, date?, time? }` — date and time default to the calendar's
+ * @param {object} body `{ channelIds?: (string|null)[], channelId?, date?, time? }` — null means by hand;
+ *   date and time default to the calendar's
  */
 export async function schedulePiece(site, id, body = {}, actor) {
   const row = await find(site, id);
@@ -240,32 +344,32 @@ export async function schedulePiece(site, id, body = {}, actor) {
   const timezone = await timezoneFor(site);
   const publishAt = zonedToUtc(date, time, timezone);
   if (new Date(publishAt).getTime() < Date.now() + MIN_LEAD_MS) {
-    throw new HttpError(400, `${date} ${time} (${timezone}) is in the past or too soon. Pick a later time, or publish it now.`);
+    const past = new Date(publishAt).getTime() <= Date.now();
+    throw new HttpError(
+      400,
+      past
+        ? `${date} ${time} (${timezone}) has already passed. Pick a later time, or publish it now.`
+        : `${date} ${time} (${timezone}) is less than ${MIN_LEAD_MS / 60_000} minutes away. Pick a time at least ${MIN_LEAD_MS / 60_000} minutes ahead, or publish it now.`,
+    );
   }
 
-  const target = await resolveTarget(site, row, body.channelId ?? null);
-  const { schedule, publishNow: canPublish } = target.connector.capabilities;
-  if (!schedule && !canPublish) throw new HttpError(400, `${target.connector.label} can neither schedule nor publish.`);
+  const targets = await resolveAll(site, row, destinationsFrom(body));
+  const cannot = targets.find((target) => !target.connector.capabilities.schedule && !target.connector.capabilities.publishNow);
+  if (cannot) throw new HttpError(400, `${cannot.connector.label} can neither schedule nor publish.`);
 
-  const fields = { channelId: target.channel?.id ?? null, scheduledDate: date, scheduledTime: time, timezone, publishAt, externalId: null };
-  if (!schedule) return hold(site, row, target, fields, actor);
-  const claimed = await claim(site, row, fields);
-  return deliver(site, claimed, target, 'schedule', actor);
-}
+  const claimed = await claimPiece(site, row, { status: 'scheduled', scheduledDate: date, scheduledTime: time, timezone, publishAt, externalId: null });
+  // A re-schedule after a failure replaces the destinations that did not go out
+  await cancelOpenDeliveries(site, row.id);
 
-/**
- * Scheduling for a connector that cannot hold a post until a time (Zapier): this app holds it, and
- * `runPublishing` publishes it when it is due. Nothing is sent now, so nothing can fail now.
- */
-async function hold(site, row, target, fields, actor) {
-  const when = { ...row, ...fields };
-  const held = await contentStore.items.updateIf(
-    site.id,
-    row.id,
-    { status: row.status, version: row.version, approvedHash: row.approvedHash },
-    { ...fields, status: 'scheduled', error: null },
-  );
-  if (!held) throw new HttpError(409, 'This piece changed a moment ago. Reload and try again.');
+  for (const target of targets) {
+    // A service that holds time gets the post now; for the others (n8n, by hand) this app holds it
+    if (target.connector.capabilities.schedule && target.channel) {
+      const delivery = await newDelivery(site, claimed, target, { status: 'publishing', publishAt, actor });
+      await deliver(site, claimed, delivery, target, 'schedule', actor);
+    } else {
+      await newDelivery(site, claimed, target, { status: 'scheduled', publishAt, actor });
+    }
+  }
   recordEvent({
     actor,
     siteId: site.id,
@@ -273,222 +377,340 @@ async function hold(site, row, target, fields, actor) {
     entityType: 'marketing_content',
     entityId: row.id,
     platform: row.platform,
-    summary: `Scheduled "${row.title}" for ${when.scheduledDate} ${when.scheduledTime} (${when.timezone}) on ${target.channel.name} via ${target.connector.label}`,
-    details: { channelId: target.channel.id, publishAt: when.publishAt, heldBy: 'rankscope' },
+    summary: `Scheduled "${row.title}" for ${date} ${time} (${timezone}) to ${listNames(targets)}`,
+    details: { destinations: targets.length, publishAt },
   });
-  return held;
+  return refresh(site, row.id);
 }
 
-/** Is this scheduled piece waiting in this app (rather than at the service) for its time? */
-const isHeld = (row, connector) => row.status === 'scheduled' && row.channelId && !row.externalId && connector && !connector.capabilities.schedule;
-
-/** Publishes an approved piece to a connected channel straight away. */
+/** Publishes an approved piece to one or more connected destinations straight away, one after another. */
 export async function publishNow(site, id, body = {}, actor) {
   const row = await find(site, id);
   enforce('schedule', row);
-  if (!body.channelId) throw new HttpError(400, 'Choose the channel to publish to. To post it yourself, schedule it to post by hand.');
-  const target = await resolveTarget(site, row, body.channelId);
-  if (!target.connector.capabilities.publishNow) throw new HttpError(400, `${target.connector.label} cannot publish immediately.`);
-  const claimed = await claim(site, row, { channelId: target.channel.id, publishAt: new Date().toISOString(), externalId: null });
-  return deliver(site, claimed, target, 'publish', actor);
+  const channelIds = destinationsFrom(body);
+  if (channelIds.includes(null)) throw new HttpError(400, 'Posting by hand cannot be done "now"; schedule it, then mark it posted.');
+  const targets = await resolveAll(site, row, channelIds);
+  const cannot = targets.find((target) => !target.connector.capabilities.publishNow);
+  if (cannot) throw new HttpError(400, `${cannot.connector.label} cannot publish immediately.`);
+
+  const publishAt = new Date().toISOString();
+  const claimed = await claimPiece(site, row, { status: 'publishing', publishAt, externalId: null });
+  await cancelOpenDeliveries(site, row.id);
+  for (const target of targets) {
+    const delivery = await newDelivery(site, claimed, target, { status: 'publishing', publishAt, actor });
+    await deliver(site, claimed, delivery, target, 'publish', actor);
+  }
+  return refresh(site, row.id);
 }
 
-/** Takes a piece off the schedule (cancelling it at the service) and leaves it approved. */
-export async function unschedule(site, id, actor) {
+/**
+ * Takes destinations that have not gone out off the schedule: all of them, or one (`deliveryId`). One
+ * held at a service is cancelled there first. What was published stays published.
+ */
+export async function unschedule(site, id, actorOrBody, maybeActor) {
+  // (site, id, actor) is the older call; (site, id, { deliveryId }, actor) picks one destination
+  const [body, actor] = maybeActor !== undefined || (actorOrBody && 'deliveryId' in actorOrBody) ? [actorOrBody ?? {}, maybeActor] : [{}, actorOrBody];
   const row = await find(site, id);
-  enforce('unschedule', row);
+  const open = (await deliveriesOf(site, id)).filter((delivery) => ['scheduled', 'publish_failed'].includes(delivery.status) && (!body.deliveryId || delivery.id === body.deliveryId));
+  if (!open.length) throw new HttpError(409, body.deliveryId ? 'That destination is not waiting or failed.' : 'Nothing is scheduled to take off.');
 
-  if (row.status === 'scheduled' && row.channelId && row.externalId) {
-    const target = await resolveTarget(site, row, row.channelId).catch(() => null);
-    if (!target) throw new HttpError(409, 'The account it was scheduled on is not connected. Delete the post in the publishing service, then unschedule here.');
-    if (!target.connector.capabilities.cancel) throw new HttpError(409, `${target.connector.label} cannot cancel posts. Delete it there, then unschedule here.`);
-    const key = idempotencyKey(row.id, row.approvedHash, row.channelId);
-    try {
-      await target.connector.cancel(await connectionContext(site, target.connection), row.externalId);
-      await recordAttempt(site, row, { target, action: 'cancel', key, result: 'ok', externalId: row.externalId, actor });
-    } catch (raw) {
-      const err = raw instanceof ConnectorError ? raw : new ConnectorError(raw.message, classifyNetworkError(raw));
-      await recordAttempt(site, row, { target, action: 'cancel', key, result: 'error', error: err.message, response: err.details, actor });
-      throw new HttpError(502, `${target.connector.label} did not cancel it: ${err.message} It is still scheduled.`);
+  for (const delivery of open) {
+    if (delivery.status === 'scheduled' && delivery.externalId && delivery.channelId) {
+      const target = await resolveTarget(site, row, delivery.channelId).catch(() => null);
+      if (!target) throw new HttpError(409, 'The account it was scheduled on is not connected. Delete the post in the publishing service, then unschedule here.');
+      if (!target.connector.capabilities.cancel) throw new HttpError(409, `${target.connector.label} cannot cancel posts. Delete it there, then unschedule here.`);
+      try {
+        await target.connector.cancel(await connectionContext(site, target.connection), delivery.externalId);
+        await recordAttempt(site, row, { target, action: 'cancel', key: delivery.idempotencyKey, result: 'ok', externalId: delivery.externalId, actor });
+      } catch (raw) {
+        const err = raw instanceof ConnectorError ? raw : new ConnectorError(raw.message, classifyNetworkError(raw));
+        await recordAttempt(site, row, { target, action: 'cancel', key: delivery.idempotencyKey, result: 'error', error: err.message, response: err.details, actor });
+        throw new HttpError(502, `${target.connector.label} did not cancel it: ${err.message} It is still scheduled.`);
+      }
     }
+    await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: delivery.status }, { status: 'cancelled' });
   }
-
-  const updated = await contentStore.items.updateIf(site.id, row.id, { status: row.status, version: row.version }, { status: 'approved', externalId: null, publishAt: null, error: null });
-  if (!updated) throw new HttpError(409, 'This piece changed a moment ago. Reload and try again.');
-  recordEvent({ actor, siteId: site.id, action: 'marketing.content.unschedule', entityType: 'marketing_content', entityId: id, platform: row.platform, summary: `Unscheduled "${row.title}"; it stays approved` });
+  const updated = await refresh(site, id);
+  recordEvent({ actor, siteId: site.id, action: 'marketing.content.unschedule', entityType: 'marketing_content', entityId: id, platform: row.platform, summary: `Took ${open.length} destination(s) of "${row.title}" off the schedule` });
   return updated;
 }
 
-/** Tries a failed piece again: scheduled again if its time is still ahead, otherwise published now. */
-export async function retry(site, id, actor) {
+/**
+ * Tries failed destinations again (all of them, or one `deliveryId`): back on the schedule if their time
+ * is still ahead and this app holds it, otherwise published now.
+ */
+export async function retry(site, id, actorOrBody, maybeActor) {
+  const [body, actor] = maybeActor !== undefined || (actorOrBody && 'deliveryId' in actorOrBody) ? [actorOrBody ?? {}, maybeActor] : [{}, actorOrBody];
   const row = await find(site, id);
-  enforce('retry', row);
-  const target = await resolveTarget(site, row, row.channelId);
-  const ahead = row.publishAt && new Date(row.publishAt).getTime() > Date.now() + MIN_LEAD_MS;
-  const { schedule, publishNow: canPublish } = target.connector.capabilities;
-  // Still ahead and this app holds the time: back in the queue, nothing to send yet
-  if (ahead && !schedule) return hold(site, row, target, { externalId: null }, actor);
-  const action = ahead || !canPublish ? 'schedule' : 'publish';
-  if (action === 'schedule' && !ahead) throw new HttpError(400, 'Its time has passed. Unschedule it and pick a new time.');
-  const claimed = await claim(site, row, {});
-  return deliver(site, claimed, target, action, actor);
+  if (!approvalHolds(row)) throw new HttpError(409, 'The piece has changed since it was approved. It needs approving again.');
+  const failed = (await deliveriesOf(site, id)).filter((delivery) => delivery.status === 'publish_failed' && (!body.deliveryId || delivery.id === body.deliveryId));
+  if (!failed.length) throw new HttpError(409, 'Only a destination whose publishing failed can be retried.');
+
+  for (const delivery of failed) {
+    let target;
+    try {
+      target = await resolveTarget(site, row, delivery.channelId);
+    } catch (err) {
+      await publishingStore.deliveries.update(site.id, delivery.id, { error: err.message });
+      continue;
+    }
+    if (!delivery.channelId) continue; // by hand: mark it posted instead
+    const ahead = delivery.publishAt && new Date(delivery.publishAt).getTime() > Date.now() + MIN_LEAD_MS;
+    const { schedule, publishNow: canPublish } = target.connector.capabilities;
+    if (ahead && !schedule) {
+      await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: 'publish_failed' }, { status: 'scheduled', error: null, externalId: null });
+      continue;
+    }
+    const action = ahead || !canPublish ? 'schedule' : 'publish';
+    if (action === 'schedule' && !ahead) {
+      await publishingStore.deliveries.update(site.id, delivery.id, { error: 'Its time has passed. Take it off and schedule it again.' });
+      continue;
+    }
+    const claimed = await claimDelivery(site, delivery, 'publish_failed');
+    if (claimed) await deliver(site, row, claimed, target, action, actor);
+  }
+  return refresh(site, id);
 }
 
-/** A person posted it themselves (or confirmed a service did): record where it went. */
+/**
+ * A person posted it themselves (or confirmed a service did): record where it went. `deliveryId` picks
+ * the destination when there is more than one waiting by hand or failed.
+ */
 export async function markPublished(site, id, body = {}, actor) {
   const row = await find(site, id);
-  enforce('markPublished', row, { actor });
+  if (!isNamedPerson(actor)) throw new HttpError(403, 'Marking a piece as posted needs a named person.');
+  if (!approvalHolds(row)) throw new HttpError(409, 'The piece has changed since it was approved.');
   const url = body.url ? String(body.url).trim() : '';
   if (url && !/^https?:\/\/\S+$/i.test(url)) throw new HttpError(400, 'The link must start with http:// or https://');
   if (url.length > 1000) throw new HttpError(400, 'That link is too long.');
 
-  const updated = await contentStore.items.updateIf(
-    site.id,
-    row.id,
-    { status: row.status, version: row.version, approvedHash: row.approvedHash },
-    { status: 'published', publishedAt: new Date().toISOString(), publishedUrl: url || null, error: null },
+  const candidates = (await deliveriesOf(site, id)).filter(
+    (delivery) => (delivery.status === 'scheduled' && !delivery.channelId) || delivery.status === 'publish_failed',
   );
+  const delivery = body.deliveryId ? candidates.find((entry) => entry.id === body.deliveryId) : candidates.length === 1 ? candidates[0] : null;
+  if (!delivery) {
+    throw new HttpError(candidates.length ? 400 : 409, candidates.length ? 'Choose which destination was posted.' : 'Only a piece waiting to be posted by hand, or one that failed, can be marked as posted.');
+  }
+  const updated = await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: delivery.status }, { status: 'published', publishedAt: new Date().toISOString(), publishedUrl: url || null, error: null });
   if (!updated) throw new HttpError(409, 'This piece changed a moment ago. Reload and try again.');
-  const target = { connector: manualConnector, channel: row.channelId ? await publishingStore.channels.get(site.id, row.channelId) : null };
-  await recordAttempt(site, row, { target, action: 'manual', key: idempotencyKey(row.id, row.approvedHash, row.channelId), result: 'ok', externalUrl: url || null, actor });
-  recordEvent({ actor, siteId: site.id, action: 'marketing.content.posted', entityType: 'marketing_content', entityId: id, platform: row.platform, summary: `Marked "${row.title}" as posted${url ? ` (${url})` : ''}`, details: { url: url || null } });
-  return updated;
+  const target = { connector: manualConnector, channel: delivery.channelId ? await publishingStore.channels.get(site.id, delivery.channelId) : null };
+  await recordAttempt(site, row, { target, action: 'manual', key: delivery.idempotencyKey, result: 'ok', externalUrl: url || null, actor });
+  recordEvent({ actor, siteId: site.id, action: 'marketing.content.posted', entityType: 'marketing_content', entityId: id, platform: row.platform, summary: `Marked "${row.title}" as posted${target.channel ? ` on "${target.channel.name}"` : ''}${url ? ` (${url})` : ''}`, details: { url: url || null, deliveryId: delivery.id } });
+  return refresh(site, id);
 }
 
 // ---------------------------------------------------------------------------------------------------
 // The automation pass: confirm, recover, retry
 
-async function confirm(site, row) {
-  const target = await resolveTarget(site, row, row.channelId).catch(() => null);
-  if (!target?.connector.capabilities.status) return null;
-  const key = idempotencyKey(row.id, row.approvedHash, row.channelId);
+async function confirm(site, row, delivery, now = new Date()) {
+  const target = await resolveTarget(site, row, delivery.channelId).catch(() => null);
+  if (!target) return null;
+  if (!target.connector.capabilities.status) {
+    // Nothing to ask (n8n reports back on its own). A post still waiting an hour later is not left
+    // "publishing" forever: it may or may not have gone out, so a person checks
+    if (delivery.status !== 'publishing' || now.getTime() - new Date(delivery.updatedAt).getTime() < CALLBACK_WAIT_MS) return null;
+    const message = `${target.connector.label} did not report back within an hour. Check the workflow's executions before retrying, or it could post twice.`;
+    await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: 'publishing' }, { status: 'publish_failed', error: message });
+    return 'failed';
+  }
   try {
-    const result = await target.connector.status(await connectionContext(site, target.connection), row.externalId, { network: target.channel.network });
+    const result = await target.connector.status(await connectionContext(site, target.connection), delivery.externalId, { network: target.channel.network });
     if (result.state === 'published') {
-      await contentStore.items.update(site.id, row.id, { status: 'published', publishedAt: new Date().toISOString(), publishedUrl: result.url ?? row.publishedUrl ?? null, error: null });
-      await recordAttempt(site, row, { target, action: 'status', key, result: 'ok', externalId: row.externalId, externalUrl: result.url ?? null, actor: PUBLISHING_AGENT });
+      await publishingStore.deliveries.update(site.id, delivery.id, { status: 'published', publishedAt: new Date().toISOString(), publishedUrl: result.url ?? delivery.publishedUrl ?? null, error: null });
+      await recordAttempt(site, row, { target, action: 'status', key: delivery.idempotencyKey, result: 'ok', externalId: delivery.externalId, externalUrl: result.url ?? null, actor: PUBLISHING_AGENT });
       recordEvent({ actor: PUBLISHING_AGENT, siteId: site.id, action: 'marketing.content.published', entityType: 'marketing_content', entityId: row.id, platform: row.platform, summary: `"${row.title}" is live on ${target.channel.name}`, details: { url: result.url ?? null } });
       return 'published';
     }
     if (result.state === 'failed') {
       const message = `${target.connector.label} could not publish it: ${result.error ?? 'no reason given'}`;
-      await contentStore.items.update(site.id, row.id, { status: 'publish_failed', error: message });
-      await recordAttempt(site, row, { target, action: 'status', key, result: 'error', externalId: row.externalId, error: message, actor: PUBLISHING_AGENT });
-      recordEvent({ actor: PUBLISHING_AGENT, siteId: site.id, action: 'marketing.content.publish', entityType: 'marketing_content', entityId: row.id, platform: row.platform, summary: `"${row.title}" failed to publish`, error: message });
+      await publishingStore.deliveries.update(site.id, delivery.id, { status: 'publish_failed', error: message });
+      await recordAttempt(site, row, { target, action: 'status', key: delivery.idempotencyKey, result: 'error', externalId: delivery.externalId, error: message, actor: PUBLISHING_AGENT });
+      recordEvent({ actor: PUBLISHING_AGENT, siteId: site.id, action: 'marketing.content.publish', entityType: 'marketing_content', entityId: row.id, platform: row.platform, summary: `"${row.title}" failed to publish on ${target.channel.name}`, error: message });
       return 'failed';
     }
     return null;
   } catch (err) {
     // A status check that fails changes nothing; the next tick asks again
-    logger.warn(`Publishing: status check for ${row.id} failed: ${err.message}`);
+    logger.warn(`Publishing: status check for ${delivery.id} failed: ${err.message}`);
     return null;
   }
 }
 
 /**
- * Publishes one held piece whose time has come. The approval is checked again on the row as it is
- * claimed; a destination that stopped working fails the piece with the reason instead of leaving it
- * due forever.
+ * Publishes one held delivery whose time has come. The approval is checked again on the piece as it is
+ * claimed; a destination that stopped working fails with the reason instead of staying due forever.
  */
-async function dispatchHeld(site, id) {
-  const row = await contentStore.items.get(site.id, id);
-  if (!row || row.status !== 'scheduled' || row.externalId) return null;
+async function dispatchHeld(site, row, delivery) {
   let target;
   try {
-    target = await resolveTarget(site, row, row.channelId);
+    target = await resolveTarget(site, row, delivery.channelId);
   } catch (err) {
-    await contentStore.items.updateIf(site.id, row.id, { status: 'scheduled' }, { status: 'publish_failed', error: `Not published at its time: ${err.message}` });
+    await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: 'scheduled' }, { status: 'publish_failed', error: `Not published at its time: ${err.message}` });
     return 'failed';
   }
-  if (!isHeld(row, target.connector) || !approvalHolds(row)) return null;
-  let claimed;
-  try {
-    claimed = await claim(site, row, {});
-  } catch {
-    return null; // someone else got there first
-  }
-  const out = await deliver(site, claimed, target, 'publish', PUBLISHING_AGENT);
-  return out.status === 'published' ? 'published' : out.status === 'publish_failed' ? 'failed' : 'sent';
+  if (target.connector.capabilities.schedule || !approvalHolds(row)) return null;
+  const claimed = await claimDelivery(site, delivery, 'scheduled');
+  if (!claimed) return null; // someone else got there first
+  await deliver(site, row, claimed, target, 'publish', PUBLISHING_AGENT);
+  const after = await publishingStore.deliveries.get(site.id, delivery.id);
+  return after.status === 'published' ? 'published' : after.status === 'publish_failed' ? 'failed' : 'sent';
 }
 
 /**
- * One pass for one site, run by the automation tick. Returns a summary line, or `{ skip }` when there
- * is nothing scheduled, sending or failed — so an idle site is not logged every fifteen minutes.
+ * One pass for one site, run by the automation tick. Returns a summary line, or `{ skip }` when nothing
+ * is scheduled, sending or failed — so an idle site is not logged every fifteen minutes.
  */
 export async function runPublishing(site, { now = new Date() } = {}) {
-  const rows = await contentStore.items.find({ siteId: site.id, status: ['scheduled', 'publishing', 'publish_failed'] }, { fields: [...CONTENT_LIST_FIELDS, 'approvedHash', 'version'] });
-  if (!rows.length) return { skip: 'nothing scheduled' };
+  const deliveries = await publishingStore.deliveries.find({ siteId: site.id, status: ['scheduled', 'publishing', 'publish_failed'] });
+  if (!deliveries.length) return { skip: 'nothing scheduled' };
 
+  const pieces = new Map();
+  const pieceOf = async (contentId) => {
+    if (!pieces.has(contentId)) pieces.set(contentId, await contentStore.items.get(site.id, contentId));
+    return pieces.get(contentId);
+  };
+  const touched = new Set();
   const counts = { published: 0, sent: 0, failed: 0, retried: 0, recovered: 0, due: 0 };
-  for (const row of rows) {
-    const time = row.publishAt ? new Date(row.publishAt).getTime() : null;
 
-    if (row.status === 'scheduled' && !row.channelId) {
+  for (const delivery of deliveries) {
+    const row = await pieceOf(delivery.contentId);
+    if (!row) continue;
+    const time = delivery.publishAt ? new Date(delivery.publishAt).getTime() : null;
+
+    if (delivery.status === 'scheduled' && !delivery.channelId) {
       // Posting by hand: nothing to do but say it is due
       if (time != null && time <= now.getTime()) counts.due += 1;
       continue;
     }
 
-    if (row.status === 'scheduled' && row.channelId && !row.externalId) {
-      // Held here because the connector cannot hold a time (Zapier): publish it once it is due
+    if (delivery.status === 'scheduled' && !delivery.externalId) {
+      // Held here because the connector cannot hold a time (n8n): publish it once it is due
       if (time == null || time > now.getTime()) continue;
-      const outcome = await dispatchHeld(site, row.id);
-      if (outcome) counts[outcome] += 1;
+      const outcome = await dispatchHeld(site, row, delivery);
+      if (outcome) {
+        counts[outcome] += 1;
+        touched.add(row.id);
+      }
       continue;
     }
 
-    if ((row.status === 'scheduled' || row.status === 'publishing') && row.externalId) {
-      if (row.status === 'scheduled' && time != null && time + STATUS_GRACE_MS > now.getTime()) continue;
-      const outcome = await confirm(site, await contentStore.items.get(site.id, row.id));
-      if (outcome) counts[outcome] += 1;
+    if (OPEN.includes(delivery.status) && delivery.externalId) {
+      if (delivery.status === 'scheduled' && time != null && time + STATUS_GRACE_MS > now.getTime()) continue;
+      const outcome = await confirm(site, row, delivery, now);
+      if (outcome) {
+        counts[outcome] += 1;
+        touched.add(row.id);
+      }
       continue;
     }
 
-    if (row.status === 'publishing' && !row.externalId && now.getTime() - new Date(row.updatedAt).getTime() > STALE_CLAIM_MS) {
+    if (delivery.status === 'publishing' && !delivery.externalId && now.getTime() - new Date(delivery.updatedAt).getTime() > STALE_CLAIM_MS) {
       // Claimed, then the process died before the service answered: the post may or may not exist
-      await contentStore.items.updateIf(site.id, row.id, { status: 'publishing' }, {
+      await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: 'publishing' }, {
         status: 'publish_failed',
         error: 'Publishing was interrupted (the server restarted). It may have reached the publishing service: check there before retrying.',
       });
       counts.recovered += 1;
+      touched.add(row.id);
       continue;
     }
 
-    if (row.status === 'publish_failed' && row.channelId) {
-      const attempts = (await publishingStore.attempts.find({ siteId: site.id, contentId: row.id }))
+    if (delivery.status === 'publish_failed' && delivery.channelId) {
+      const attempts = (await publishingStore.attempts.find({ siteId: site.id, contentId: row.id, idempotencyKey: delivery.idempotencyKey }))
         .filter((attempt) => attempt.action === 'schedule' || attempt.action === 'publish')
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
       const last = attempts.at(-1);
       const failures = attempts.filter((attempt) => attempt.result === 'error').length;
       if (!last?.retryable || failures > MAX_AUTO_RETRIES) continue;
       try {
-        const updated = await retry(site, row.id, PUBLISHING_AGENT);
-        if (updated.status !== 'publish_failed') counts.retried += 1;
+        await retry(site, row.id, { deliveryId: delivery.id }, PUBLISHING_AGENT);
+        const after = await publishingStore.deliveries.get(site.id, delivery.id);
+        if (after.status !== 'publish_failed') counts.retried += 1;
+        touched.add(row.id);
       } catch (err) {
-        logger.warn(`Publishing: automatic retry of ${row.id} refused: ${err.message}`);
+        logger.warn(`Publishing: automatic retry of ${delivery.id} refused: ${err.message}`);
       }
     }
   }
 
+  for (const contentId of touched) await refresh(site, contentId);
   const parts = Object.entries(counts).filter(([, count]) => count).map(([name, count]) => `${count} ${name === 'due' ? 'due to post by hand' : name}`);
   return parts.length ? parts.join(', ') : { skip: 'nothing due yet' };
 }
 
-/** Everything scheduled or published in a date range, for the calendar and the publishing queue. */
+/**
+ * A workflow reporting the outcome of a post it accepted earlier (`POST /api/hooks/n8n/:siteId/result`).
+ *
+ * The idempotency key names exactly one delivery of one approval: a report for a destination that is no
+ * longer waiting changes nothing, and a repeated report of a published one is accepted and ignored.
+ *
+ * @param {object} result from `parseResult`: `{ idempotencyKey, ok, externalId?, url?, error? }`
+ */
+export async function applyPublishResult(site, result, { connector = 'n8n' } = {}) {
+  const delivery = (await publishingStore.deliveries.find({ siteId: site.id, idempotencyKey: result.idempotencyKey })).find((entry) => entry.status !== 'cancelled');
+  if (!delivery) return { applied: false, reason: 'No delivery has that idempotency key.' };
+  if (delivery.status === 'published') return { applied: false, reason: 'Already recorded as published.' };
+  if (delivery.status !== 'publishing') return { applied: false, reason: `That destination is ${delivery.status} and no longer waiting for this result.` };
+  const row = await contentStore.items.get(site.id, delivery.contentId);
+  if (!row) return { applied: false, reason: 'The piece no longer exists.' };
+
+  const channel = delivery.channelId ? await publishingStore.channels.get(site.id, delivery.channelId) : null;
+  const target = { connector: getConnector(connector) ?? { id: connector, label: connector }, channel };
+  const where = channel ? ` on ${channel.name}` : '';
+  if (result.ok) {
+    await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: 'publishing' }, {
+      status: 'published',
+      externalId: result.externalId ?? delivery.externalId,
+      publishedUrl: result.url ?? null,
+      publishedAt: new Date().toISOString(),
+      error: null,
+    });
+    await recordAttempt(site, row, { target, action: 'status', key: result.idempotencyKey, result: 'ok', externalId: result.externalId, externalUrl: result.url, actor: PUBLISHING_AGENT });
+    recordEvent({ actor: PUBLISHING_AGENT, siteId: site.id, action: 'marketing.content.published', entityType: 'marketing_content', entityId: row.id, platform: row.platform, summary: `"${row.title}" is live${where} (reported by ${target.connector.label})`, details: { url: result.url ?? null } });
+  } else {
+    await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: 'publishing' }, { status: 'publish_failed', error: `${target.connector.label}: ${result.error}` });
+    await recordAttempt(site, row, { target, action: 'status', key: result.idempotencyKey, result: 'error', error: result.error, actor: PUBLISHING_AGENT });
+    recordEvent({ actor: PUBLISHING_AGENT, siteId: site.id, action: 'marketing.content.publish', entityType: 'marketing_content', entityId: row.id, platform: row.platform, summary: `"${row.title}" failed to publish${where} (reported by ${target.connector.label})`, error: result.error });
+  }
+  await refresh(site, row.id);
+  return { applied: true, contentId: row.id };
+}
+
+/** A delivery as the screens show it: with its channel's name. */
+export async function describeDeliveries(site, deliveries) {
+  const channels = new Map((await publishingStore.channels.find({ siteId: site.id })).map((channel) => [channel.id, channel]));
+  return deliveries
+    .filter((delivery) => delivery.status !== 'cancelled')
+    .map((delivery) => {
+      const channel = delivery.channelId ? channels.get(delivery.channelId) : null;
+      return {
+        ...delivery,
+        channel: channel ? { id: channel.id, name: channel.name, network: channel.network, platform: channel.platform, connector: channel.connector, label: channel.details?.label ?? null } : null,
+        dueByHand: delivery.status === 'scheduled' && !delivery.channelId && delivery.publishAt != null && new Date(delivery.publishAt).getTime() <= Date.now(),
+      };
+    });
+}
+
+/** Approved, scheduled, failed and published pieces, soonest first, each with its destinations. */
 export async function publishingQueue(site) {
   const rows = await contentStore.items.find(
     { siteId: site.id, status: ['approved', 'scheduled', 'publishing', 'publish_failed', 'published'] },
     { fields: CONTENT_LIST_FIELDS },
   );
-  const channels = await publishingStore.channels.find({ siteId: site.id });
-  const byId = new Map(channels.map((channel) => [channel.id, channel]));
+  const all = await publishingStore.deliveries.find({ siteId: site.id });
+  const described = await describeDeliveries(site, all);
+  const byContent = new Map();
+  for (const delivery of described) byContent.set(delivery.contentId, [...(byContent.get(delivery.contentId) ?? []), delivery]);
   return rows
     .map((row) => {
-      const channel = row.channelId ? byId.get(row.channelId) : null;
+      const deliveries = byContent.get(row.id) ?? [];
       return {
         ...row,
-        channel: channel ? { id: channel.id, name: channel.name, network: channel.network, connector: channel.connector } : null,
-        dueByHand: row.status === 'scheduled' && !row.channelId && row.publishAt != null && new Date(row.publishAt).getTime() <= Date.now(),
+        deliveries,
+        // Older screens read one channel: the first destination
+        channel: deliveries[0]?.channel ?? null,
+        dueByHand: deliveries.some((delivery) => delivery.dueByHand),
+        failedDeliveries: deliveries.filter((delivery) => delivery.status === 'publish_failed').length,
       };
     })
     .sort((a, b) => String(a.publishAt ?? a.scheduledDate ?? '9999').localeCompare(String(b.publishAt ?? b.scheduledDate ?? '9999')));

@@ -13,10 +13,17 @@ import {
   requestBase,
   startConnect,
   syncChannels,
+  updateAccounts,
   updateChannel,
 } from '../services/marketing/publishing/connections.js';
 import { markPublished, publishingQueue, publishNow, retry, schedulePiece, unschedule } from '../services/marketing/publishing/index.js';
 import { contentStore } from '../store/contentStore.js';
+import { callbackBase } from '../integrations/n8n/index.js';
+import { starterWorkflow } from '../integrations/n8n/workflow.js';
+import { accountsOf } from '../integrations/n8n/shape.js';
+import { recentInbound } from '../services/marketing/inbound/index.js';
+import { getDashboard, saveNumbers, saveTargets } from '../services/marketing/dashboard/index.js';
+import { publishingStore } from '../store/publishingStore.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -99,13 +106,13 @@ export const marketingPublishingController = {
     });
   },
 
-  /** POST /content/:contentId/schedule `{ channelId?, date?, time? }` */
+  /** POST /content/:contentId/schedule `{ channelIds: (id|null)[], date?, time? }` — null = by hand */
   async schedule(req, res) {
     const site = await findSite(req.params.id);
     res.json({ content: await schedulePiece(site, req.params.contentId, req.body ?? {}, req.actor) });
   },
 
-  /** POST /content/:contentId/publish `{ channelId }` */
+  /** POST /content/:contentId/publish `{ channelIds: id[] }` — one after another, now */
   async publishNow(req, res) {
     const site = await findSite(req.params.id);
     res.json({ content: await publishNow(site, req.params.contentId, req.body ?? {}, req.actor) });
@@ -113,15 +120,16 @@ export const marketingPublishingController = {
 
   async unschedule(req, res) {
     const site = await findSite(req.params.id);
-    res.json({ content: await unschedule(site, req.params.contentId, req.actor) });
+    // `{ deliveryId }` takes one destination off; none takes off every one that has not gone out
+    res.json({ content: await unschedule(site, req.params.contentId, { deliveryId: req.body?.deliveryId ?? null }, req.actor) });
   },
 
   async retry(req, res) {
     const site = await findSite(req.params.id);
-    res.json({ content: await retry(site, req.params.contentId, req.actor) });
+    res.json({ content: await retry(site, req.params.contentId, { deliveryId: req.body?.deliveryId ?? null }, req.actor) });
   },
 
-  /** POST /content/:contentId/posted `{ url? }` */
+  /** POST /content/:contentId/posted `{ url?, deliveryId? }` */
   async markPublished(req, res) {
     const site = await findSite(req.params.id);
     res.json({ content: await markPublished(site, req.params.contentId, req.body ?? {}, req.actor) });
@@ -146,6 +154,53 @@ export const marketingPublishingController = {
     res.json(await startConnect(site, req.params.connector, req.body ?? {}, req.actor, requestBase(req)));
   },
 
+  /**
+   * GET /connections/n8n/workflow?path=&platforms=a,b — the starter workflow to import into n8n, with
+   * this site's webhook path, platforms and callback addresses filled in. Never contains the secret.
+   */
+  async n8nWorkflow(req, res) {
+    const site = await findSite(req.params.id);
+    const connection = (await publishingStore.connections.find({ siteId: site.id, connector: 'n8n' }))[0];
+    // Before connecting, the form's chosen platforms; once connected, the accounts registered here
+    const platforms = req.query.platforms ? String(req.query.platforms).split(',') : null;
+    const accounts = platforms ? null : connection ? accountsOf(connection.settings) : null;
+    const workflow = starterWorkflow({
+      siteName: site.name ?? site.domain,
+      siteId: site.id,
+      webhookPath: String(req.query.path || connection?.settings?.webhookPath || '/webhook/rankscope-publish'),
+      accounts: accounts?.length ? accounts : null,
+      platforms: platforms?.length ? platforms : undefined,
+      appUrl: callbackBase(),
+    });
+    const slug = String(site.domain ?? 'site').replace(/[^a-z0-9]+/gi, '-');
+    res.setHeader('Content-Disposition', `attachment; filename="rankscope-n8n-${slug}.json"`);
+    res.json(workflow);
+  },
+
+  /** GET /dashboard — numbers against targets, monetisation readiness, posts against target. */
+  async dashboard(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await getDashboard(site));
+  },
+
+  /** PUT /dashboard/targets `{ followers?, viewsPerPost?, likesPerPost?, watchMinutesPerVideo? }` */
+  async saveTargets(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ targets: await saveTargets(site, req.body ?? {}, req.actor) });
+  },
+
+  /** POST /dashboard/numbers `{ date?, platforms: { instagram: { followers, views… } }, posts?: [...] }` — typed in */
+  async saveNumbers(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await saveNumbers(site, req.body ?? {}, req.actor));
+  },
+
+  /** GET /connections/inbound — the last calls n8n made into the app for this site. */
+  async inbound(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ inbound: await recentInbound(site) });
+  },
+
   /** POST /connections/:connector/token `{ token }` — connect a token-authorised service (Zapier MCP) */
   async connectWithToken(req, res) {
     const site = await findSite(req.params.id);
@@ -156,6 +211,12 @@ export const marketingPublishingController = {
   async chooseAccount(req, res) {
     const site = await findSite(req.params.id);
     res.json({ connection: await chooseAccount(site, req.params.connectionId, req.body ?? {}, req.actor) });
+  },
+
+  /** PUT /connections/:connectionId/accounts `{ accounts: [{ platform, name, targetId }] }` (n8n) */
+  async updateAccounts(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ connection: await updateAccounts(site, req.params.connectionId, req.body ?? {}, req.actor) });
   },
 
   async syncChannels(req, res) {

@@ -144,6 +144,8 @@ async function send(context, post, scheduleAt) {
 export const zohoSocialConnector = {
   id: 'zoho-social',
   label: 'Zoho Social',
+  // Built and unit-tested, never run live: not offered on the Channels screen unless already connected
+  parked: true,
   capabilities: { oauth: true, channels: true, schedule: true, publishNow: true, cancel: true, status: true, media: ['image'], metrics: true },
   dataCentres: Object.entries(DATA_CENTRES).map(([id, entry]) => ({ id, label: entry.label })),
 

@@ -411,11 +411,16 @@ through Zoho Social behind a connector interface. Design, decisions and per-phas
 - [x] **M3 — Campaign & content engine** (campaign builder, one engine over a platform registry, quality + compliance, repurposing, versions)
 - [x] **M4 — Approval & social publishing** (hash-bound approvals, credential vault, Zoho Social, post by hand, scheduling, retries; roles recorded, not enforced)
 - [x] **M5 — Live publishing through Zapier** (server-side Zapier connector: Facebook, Instagram, YouTube; pre-publish "final check")
-- [ ] **M6 — Dashboard & targets** (followers, views, likes, watch time vs targets, posts against target, monetisation readiness)
-- [ ] **M7 — Create & viral toolkit** (tool registry + Viral Kit, Virality Engine, Hook Extractor, Humaniser, Comment Drafter, Story/Reel upgrades)
-- [ ] **M8 — Engage & leads** (Reply Handler, Engagement Loop, Lead Qualifier, Lead Magnet, leads pipeline, Persona Builder)
-- [ ] **M9 — Plan & grow** (Growth Planner, Grid Planner, Profile Optimizer, Keyword Mapper, Social Profile SEO)
-- [ ] **M10 — Search, PR & link tracker** (Press Release, Directory Kit, Backlink Planner, link tracker verified by the crawler)
+- [x] **M6 — n8n hub, dashboard & growth** (n8n connector: signed webhook out to an n8n workflow that posts, signed
+      callback in with the result; inbound webhooks for metrics, leads and comments; importable n8n workflow templates;
+      dashboard & targets fed by n8n/Zapier or typed in; Growth Planner)
+- [ ] **M7 — Postroom toolkit** (one tool registry, then: Create & viral — Viral Kit, Virality Engine, Hook Extractor,
+      Humaniser, Comment Drafter, Story/Reel; Engage & leads — Reply Handler, Engagement Loop, Lead Qualifier, Lead
+      Magnet, leads pipeline, Persona Builder; Plan & grow — Grid Planner, Profile Optimizer, Keyword Mapper, Social
+      Profile SEO; Search & PR — Press Release, Directory Kit, Backlink Planner, crawler-verified link tracker)
+
+**Condensed 2026-10-05:** the marketing agent ends at **M7**, and **n8n** joins Zapier as a publishing and data hub.
+The former M7–M10 are one phase built on a single tool registry (each Postroom module is a spec, not a screen).
 
 **Revised 2026-10-03** after a meeting with the senior: the reference is **Postroom** (a Claude artifact the senior's team
 built: 25 AI modules, approval queue, Zapier publishing, leads, link tracker, dashboard); every Postroom feature lands in

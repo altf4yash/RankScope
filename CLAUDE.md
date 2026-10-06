@@ -119,7 +119,16 @@ client/src/pages/MarketingContentPage.jsx /marketing/:siteId/content (list + Con
                            connections.js (OAuth start/callback, brand choice, channel sync), time.js (tz ↔ UTC), media.js
   services/vault/          AES-256-GCM seal/open for connector credentials (VAULT_KEY)
   integrations/            connector.js (interface + ConnectorError), manual/, zoho-social/ (parked), zapier/ (shape.js
-                           pure, index.js via Zapier MCP), mcp/client.js (Streamable HTTP MCP client, no SDK)
+                           pure, index.js via Zapier MCP), mcp/client.js (Streamable HTTP MCP client, no SDK),
+                           n8n/ (shape.js pure contract, index.js connector, workflow.js starter workflow)
+  services/marketing/inbound/    M6: n8n → app hooks (authenticate, receive: result/metrics/lead/comment)
+  routes/hookRoutes.js     /api/hooks/n8n/:siteId/:kind (secret header, not the proxy login)
+  store/metricsStore.js    marketing_inbound, marketing_metrics, marketing_post_metrics (010), marketing_targets (011)
+  services/marketing/dashboard/  M6: metrics.js (pure: targets, latest per platform, monetisation, posts vs target)
+  services/marketing/tools/      M6/M7 toolkit: fields.js (input validation), index.js (registry + runner + actions),
+                           growth.js (Growth Planner spec); runs in marketing_tool_runs (012)
+client/src/pages/MarketingToolsPage.jsx /marketing/:siteId/tools; components/marketing/ToolResults.jsx (renderers)
+client/src/pages/MarketingPerformancePage.jsx /marketing/:siteId/performance (the marketing dashboard)
   store/publishingStore.js approvals, connections, channels, publish attempts (migration 009)
   controllers/marketingPublishingController.js, routes/integrationRoutes.js (/api/integrations/:connector/callback)
 client/src/pages/MarketingPublishingPage.jsx /marketing/:siteId/publishing (queue + channels);
@@ -309,9 +318,28 @@ client/src/
   it rewrites and slipped insurer names and "according to" sources into a post. `decideReach` rejects new figures
   and new names (`newNames`, the brand digest allowed); keep both guards on any AI step that edits approved-bound copy.
   Reach is scored by code (`reachScore`), never by the model grading itself.
+- **A grounded writer leaves footnote markers and names other companies.** `finishPiece` strips `[n]` markers; the
+  review warns (`names-companies`) when copy names an organisation the brand profile does not mention. Allowed names go
+  in the profile (compliance review notes). Keep organisation detection shape-based, never a list of insurers.
 - **Publish the caption, not `text`.** A Reel's `text` is its shooting script and a carousel's includes the slides;
   `postFrom()` passes `caption` = the spec's `checkText`, which every connector must post.
+- **n8n is the one publishing route** (decided 2026-10-05). Zapier and Zoho are `parked: true`: built and tested, hidden
+  on the Channels screen unless a site is already connected. The production server is Linux + pm2 (no Docker).
+- **n8n: the server owns the address, the site owns the path.** `N8N_URL` (env) is the one n8n instance; a site stores
+  only its webhook path and secret, so nothing typed in the app can aim a request at an internal host. The secret
+  travels in `X-RankScope-Secret` both ways (n8n's Header Auth checks it with no code). Inbound hooks compare it in
+  constant time and answer the same 401 for every failure. n8n's own `/webhook/…` only listens while the workflow is
+  active (a 404 means inactive or a wrong path). n8n 2.x runs the **published** version: a saved edit is not live until
+  Publish (found when a fixed Page ID kept arriving as the placeholder). An imported HTTP node's Generic Auth Type comes
+  in blank; it must be set to Query Auth by hand.
+- **A marketing tool is a spec, not a screen** (`services/marketing/tools/`): fields, `context`, `schema`, `prompt`, and a
+  `finish` pass where code overrides what the model must not own (current numbers, compliance lists, sanity flags).
+  Register it in `TOOLS`; the Tools screen renders it from its fields. Match rule lists with explicit patterns, not
+  substrings ("followers" matched "follow/unfollow" and dropped a rule).
 - **Credentials never leave `connectionContext()`**: lists read `CONNECTION_PUBLIC_FIELDS`, never `credentials`.
+- **A piece's publishing state lives in its deliveries** (`marketing_deliveries`, one per destination). Never set a
+  piece's `status` to scheduled/published directly: change deliveries, then `refresh()` writes `summarize(deliveries)`.
+  Anything that sends must claim the **delivery** with `updateIf`, and its idempotency key includes the channel.
 - **Port 5000 may be the user's own `npm run dev`.** For a live test, run a second server on another port
   (`PORT=5055 GSC_SYNC=off IDENTITY_DEV_USER=<name> node src/index.js`) rather than killing theirs. It serves `client/dist`.
 - **A task can only use the frequencies it declares** (`frequencies` in `automation/schedule.js`); `continuous` (every
