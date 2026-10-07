@@ -21,9 +21,10 @@ const SCHEMA = {
   required: ['summary', 'headline'],
 };
 
-export async function summarizeAudit(digest) {
+export async function summarizeAudit(digest, spend = null) {
   const { data, usage } = await generateJson({
     label: 'ai:summarizer',
+    spend,
     system: SYSTEM,
     schema: SCHEMA,
     prompt: `Audit results:\n${JSON.stringify(digest, null, 2)}`,

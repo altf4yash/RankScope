@@ -7,6 +7,8 @@
  * platform's own node, and a "Respond to Webhook" node returning `{ ok, externalId, url }`.
  */
 
+import { currentMediaUrl, isPrivateLink } from '../../services/marketing/publishing/uploads.js';
+
 export const SECRET_HEADER = 'x-rankscope-secret';
 export const CONTRACT_VERSION = 1;
 
@@ -38,6 +40,8 @@ export function parseConnectRequest(body = {}) {
 }
 
 const MAX_ACCOUNTS = 40;
+/** A Google Business Profile location: `accounts/1/locations/2`, or the short `1:2`. */
+const GBP_LOCATION = /^(accounts\/\d{1,30}\/locations\/\d{1,30}|\d{1,30}:\d{1,30})$/;
 
 /**
  * Validates a list of accounts the workflow posts to. Pure.
@@ -57,7 +61,11 @@ export function parseAccounts(list = []) {
     const platform = String(entry?.platform ?? '');
     if (!N8N_PLATFORMS[platform]) return { error: `Account ${index + 1}: "${platform}" is not a platform the workflow can post to.` };
     const targetId = String(entry?.targetId ?? '').trim() || null;
-    if (targetId && !/^[A-Za-z0-9:._-]{1,190}$/.test(targetId)) return { error: `Account ${index + 1}: the ID may contain only letters, numbers and : . _ -` };
+    // A Google Business Profile location is a path (accounts/<id>/locations/<id>); every other id is one word
+    if (targetId && platform === 'google_business' && !GBP_LOCATION.test(targetId)) {
+      return { error: `Account ${index + 1}: a Google Business Profile ID is accounts/<account id>/locations/<location id> (or <account id>:<location id>).` };
+    }
+    if (targetId && platform !== 'google_business' && !/^[A-Za-z0-9:._-]{1,190}$/.test(targetId)) return { error: `Account ${index + 1}: the ID may contain only letters, numbers and : . _ -` };
     const key = `${platform}:${targetId ?? ''}`;
     if (seen.has(key)) return { error: `${N8N_PLATFORMS[platform]} ${targetId ? `"${targetId}"` : 'without an ID'} is listed twice.` };
     seen.add(key);
@@ -96,6 +104,11 @@ export function channelsFrom(settings = {}) {
 
 const attached = (media, kind) => (media ?? []).filter((item) => item?.url && (kind === 'video' ? item.kind === 'video' : item.kind !== 'video'));
 
+/** Platforms that fetch our media from the internet themselves (a link to this computer fails on their side). */
+const FETCH_BY_LINK = { facebook: 'Facebook', instagram: 'Instagram', google_business: 'Google' };
+/** The buttons a Google Business Profile post can carry (CALL needs no link). */
+export const GBP_BUTTONS = ['BOOK', 'ORDER', 'SHOP', 'LEARN_MORE', 'SIGN_UP', 'CALL'];
+
 /**
  * Can the workflow be handed this piece? Pure. The workflow owns the platform rules; this only refuses
  * what no network accepts (a Reel with no video, an Instagram post with nothing to show).
@@ -103,10 +116,35 @@ const attached = (media, kind) => (media ?? []).filter((item) => item?.url && (k
 export function supports(piece, channel) {
   const videoFormat = ['reel', 'short', 'video'].includes(piece.format);
   const hasMedia = (piece.media ?? []).some((item) => item?.url);
-  // What the starter workflow cannot post is refused here, at scheduling, rather than at publishing time
-  if (piece.format === 'story') return { ok: false, reason: 'Stories are posted by hand.' };
+  // Facebook, Instagram and Google download the media themselves, from the internet: a link to this
+  // computer (the app running on a laptop) fails on their side with an unhelpful 403, so say why here instead
+  if (FETCH_BY_LINK[channel?.platform]) {
+    const local = (piece.media ?? []).find((item) => item?.url && isPrivateLink(currentMediaUrl(item.url)));
+    if (local) {
+      return {
+        ok: false,
+        reason: `${FETCH_BY_LINK[channel.platform]} downloads the ${local.kind === 'video' ? 'video' : 'picture'} from the internet, but it is on this computer (${new URL(currentMediaUrl(local.url)).host}). Publish from the deployed server, or attach a public link.`,
+      };
+    }
+  }
+  // A Story is its frames (drawn images) or one vertical video; a sticker is added by hand in the app if wanted
+  if (piece.format === 'story') {
+    if (!['facebook', 'instagram'].includes(channel?.platform)) return { ok: false, reason: 'Stories are posted to Facebook and Instagram only.' };
+    if (!attached(piece.media, 'video').length && !attached(piece.media, 'image').length) return { ok: false, reason: 'draw the Story frames (or attach a vertical video) first.' };
+    return { ok: true };
+  }
   if (channel?.platform === 'x' && (hasMedia || (piece.body?.thread ?? []).filter(Boolean).length)) return { ok: false, reason: 'the n8n workflow posts single text posts to X; threads and posts with images go by hand.' };
-  if (channel?.platform === 'linkedin' && attached(piece.media, 'video').length) return { ok: false, reason: 'the n8n workflow posts text and images to LinkedIn; video goes by hand for now.' };
+  // Formats the workflow has no step for are refused here, at scheduling, rather than failing at the hour
+  if (channel?.platform === 'google_business') {
+    if (attached(piece.media, 'video').length) return { ok: false, reason: 'Google Business Profile posts take a photo, not a video: attach a photo, or post it by hand.' };
+    if (piece.body?.button && !GBP_BUTTONS.includes(String(piece.body.button).trim().toUpperCase())) return { ok: false, reason: `the button must be one of ${GBP_BUTTONS.join(', ')} (it is "${piece.body.button}").` };
+    return { ok: true };
+  }
+  if (channel?.platform === 'linkedin' && piece.format === 'article') return { ok: false, reason: 'LinkedIn articles are written in LinkedIn\'s own editor (its API cannot create them); post it by hand.' };
+  // LinkedIn is told a video's size before it is uploaded: a linked video whose size was not given cannot go
+  if (channel?.platform === 'linkedin' && attached(piece.media, 'video').length && !attached(piece.media, 'video')[0].size) {
+    return { ok: false, reason: 'LinkedIn needs the video\'s file size: upload the video or make it in RankScope (a link whose size is unknown cannot be posted).' };
+  }
   if (videoFormat && !attached(piece.media, 'video').length) return { ok: false, reason: 'attach the video (a public link) first.' };
   if (channel?.platform === 'youtube' && !videoFormat) return { ok: false, reason: 'YouTube takes videos only.' };
   if (channel?.platform === 'instagram' && !(piece.media ?? []).some((item) => item?.url)) return { ok: false, reason: 'Instagram needs an image or a video. Attach one first.' };
@@ -133,6 +171,15 @@ export function publishEvent({ post, channel, site, callbackUrl }) {
     // Which of the business's accounts on this platform: the workflow posts to `account.targetId`
     account: { name: channel?.name ?? null, targetId: channel?.details?.targetId ?? null },
     title: body.title ?? body.titles?.[0] ?? post.title ?? null,
+    // The video's bytes: LinkedIn is told the size before the upload starts
+    videoSize: attached(post.media, 'video')[0]?.size ?? null,
+    // A long YouTube video's custom thumbnail, its picture (a Short shows a frame of the video instead)
+    thumbnail: post.platform === 'youtube' && post.format === 'video' ? attached(post.media, 'image')[0]?.url ?? null : null,
+    // A LinkedIn carousel goes as one PDF document made from its slides (`post.document`, set at publish time)
+    document: post.document ? { url: post.document.url, title: String(body.slides?.[0]?.heading || post.title || 'Document').slice(0, 200), pages: post.document.pages ?? null } : null,
+    // Google Business Profile: the button and where it leads
+    button: post.platform === 'google_business' && body.button ? String(body.button).trim().toUpperCase() : null,
+    link: post.link ?? (site?.domain ? `https://${site.domain}` : null),
     caption: String(post.caption ?? post.text ?? '').trim(),
     description: post.platform === 'youtube' ? body.description ?? null : null,
     tags: body.tags ?? [],
@@ -153,7 +200,8 @@ export function publishEvent({ post, channel, site, callbackUrl }) {
 export function readPublishResponse(json) {
   if (!json || typeof json !== 'object') return { error: 'The workflow answered without JSON. End it with a "Respond to Webhook" node returning { ok, externalId, url }.' };
   const answer = Array.isArray(json) ? json[0] ?? {} : json;
-  if (answer.ok === true) return { state: 'published', externalId: answer.externalId ? String(answer.externalId) : null, url: safeUrl(answer.url) };
+  // `warning`: it went out, but a step after it did not (a YouTube thumbnail the channel may not set)
+  if (answer.ok === true) return { state: 'published', externalId: answer.externalId ? String(answer.externalId) : null, url: safeUrl(answer.url), warning: answer.warning ? String(answer.warning).slice(0, 500) : null };
   if (answer.accepted === true) return { state: 'pending', externalId: null, url: null };
   return { error: String(answer.error ?? 'The workflow did not say the post went out (no ok: true).').slice(0, 500) };
 }
@@ -239,6 +287,65 @@ export function parseMetrics(payload = {}, { today = new Date().toISOString().sl
   return { accounts, posts, problems };
 }
 
+/** The platforms the workflow's metrics branch reads (LinkedIn needs the Community Management API first). */
+export const MEASURED_PLATFORMS = ['facebook', 'instagram', 'youtube'];
+/** Posts are measured for this long after they go out, newest first, at most this many per run. */
+export const MEASURE_DAYS = 30;
+export const MEASURE_MAX_POSTS = 60;
+
+/**
+ * What a metrics run asks the workflow for. Pure. `accounts` are the connection's accounts; `deliveries`
+ * its published deliveries; `channels` map a delivery to its account. Only what the workflow can read
+ * goes in: measured platforms, posts with a platform id, published in the last MEASURE_DAYS.
+ */
+export function metricsRequest({ accounts = [], deliveries = [], channels = [], formats = {}, now = new Date() }) {
+  const since = now.getTime() - MEASURE_DAYS * 86_400_000;
+  const channelById = new Map(channels.map((channel) => [channel.id, channel]));
+  const posts = deliveries
+    .filter((delivery) => delivery.status === 'published' && delivery.externalId && delivery.publishedAt && new Date(delivery.publishedAt).getTime() >= since)
+    // A Story is gone after a day, and is not read like a post
+    .filter((delivery) => formats[delivery.contentId] !== 'story')
+    .map((delivery) => ({ delivery, channel: channelById.get(delivery.channelId) }))
+    .filter(({ channel }) => channel && MEASURED_PLATFORMS.includes(channel.platform))
+    .sort((a, b) => new Date(b.delivery.publishedAt) - new Date(a.delivery.publishedAt))
+    .slice(0, MEASURE_MAX_POSTS)
+    .map(({ delivery, channel }) => ({
+      platform: channel.platform,
+      externalId: String(delivery.externalId),
+      contentId: delivery.contentId,
+      account: channel.details?.targetId ?? null,
+    }));
+  return {
+    accounts: accounts.filter((account) => MEASURED_PLATFORMS.includes(account.platform) && account.targetId).map(({ platform, name, targetId }) => ({ platform, name, targetId })),
+    posts,
+  };
+}
+
+/**
+ * Reads the workflow's answer to a metrics run. Pure. Accounts come back one per Page or channel; the
+ * dashboard keeps one row per platform and day, so a platform's accounts are added up (two Pages'
+ * followers are the brand's followers on Facebook). Errors the workflow met are kept as words.
+ */
+export function readMetricsAnswer(answer, { today = new Date().toISOString().slice(0, 10) } = {}) {
+  const body = Array.isArray(answer) ? answer[0] : answer;
+  if (!body || typeof body !== 'object' || (!Array.isArray(body.accounts) && !Array.isArray(body.posts))) {
+    return { accounts: [], posts: [], errors: ['The workflow did not answer the metrics run. Rebuild it in n8n (Publishing → Rebuild the workflow in n8n).'] };
+  }
+  const totals = new Map();
+  for (const row of body.accounts ?? []) {
+    if (!MEASURED_PLATFORMS.includes(row?.platform)) continue;
+    const sum = totals.get(row.platform) ?? { platform: row.platform, date: today };
+    for (const key of ['followers', 'views', 'likes', 'comments', 'shares', 'watchMinutes']) {
+      const value = count(row[key]);
+      if (value != null) sum[key] = (sum[key] ?? 0) + value;
+    }
+    totals.set(row.platform, sum);
+  }
+  const posts = (body.posts ?? []).filter((row) => MEASURED_PLATFORMS.includes(row?.platform) && row.externalId);
+  const errors = (Array.isArray(body.errors) ? body.errors : []).map((error) => String(error).slice(0, 300)).slice(0, 20);
+  return { accounts: [...totals.values()], posts, errors };
+}
+
 /** Validates a late publish result (a workflow that answered `accepted` earlier). Pure. */
 export function parseResult(payload = {}) {
   const idempotencyKey = String(payload.idempotencyKey ?? '');
@@ -246,3 +353,4 @@ export function parseResult(payload = {}) {
   if (payload.ok === true) return { idempotencyKey, ok: true, externalId: payload.externalId ? String(payload.externalId).slice(0, 190) : null, url: safeUrl(payload.url) };
   return { idempotencyKey, ok: false, error: String(payload.error ?? 'The workflow reported a failure without a reason.').slice(0, 500) };
 }
+

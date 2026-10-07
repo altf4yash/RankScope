@@ -62,13 +62,14 @@ export async function generateInsights(job) {
   }
 
   const digest = buildDigest(job);
+  const spend = { siteId: job.siteId ?? null, feature: 'insights', entityType: 'crawl_job', entityId: job.id ?? null };
   const warnings = [];
   const startedAt = Date.now();
 
   // Independent of each other, so they go out together
   const [summarized, planned] = await Promise.all([
-    attempt('summarizer', () => summarizeAudit(digest), warnings),
-    attempt('planner', () => planRecommendations(digest), warnings),
+    attempt('summarizer', () => summarizeAudit(digest, spend), warnings),
+    attempt('planner', () => planRecommendations(digest, spend), warnings),
   ]);
 
   if (!summarized && !planned) {
@@ -81,7 +82,7 @@ export async function generateInsights(job) {
 
   // The classifier depends on the planner's output, so it can only run once that is in
   const classified = planned?.recommendations?.length
-    ? await attempt('classifier', () => classifyQuickWins(recommendations), warnings)
+    ? await attempt('classifier', () => classifyQuickWins(recommendations, spend), warnings)
     : null;
 
   const { quickWins, strategic } = classified ?? splitByGrid(recommendations);

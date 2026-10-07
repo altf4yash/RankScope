@@ -25,6 +25,7 @@ import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
 import { formatNumber, timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Competitors and gaps.
@@ -252,7 +253,7 @@ function SiteCompetitors({ siteId, sites }) {
             run(`crawl:${row.id}`, () => api.crawlCompetitor(siteId, row.id), () => `Crawling ${row.domain}`)
           }
           onUpdate={(row, patch) => run(`patch:${row.id}`, () => api.updateCompetitor(siteId, row.id, patch))}
-          onRemove={(row) => run(`del:${row.id}`, () => api.removeCompetitor(siteId, row.id))}
+          onRemove={async (row) => (await confirmAction({ title: `Stop tracking ${row.domain ?? 'this competitor'}?`, description: 'Its crawls and gap results are removed from the comparison. This cannot be undone.', confirmLabel: 'Remove' })) && run(`del:${row.id}`, () => api.removeCompetitor(siteId, row.id))}
         />
       )}
     </>

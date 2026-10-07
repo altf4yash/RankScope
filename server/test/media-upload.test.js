@@ -8,7 +8,8 @@ import { after, before, describe, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { config } from '../src/config/index.js';
 import { attachMedia } from '../src/services/marketing/content/index.js';
-import { cleanFileName, mediaFile, storeUpload } from '../src/services/marketing/publishing/uploads.js';
+import { cleanFileName, currentMediaUrl, isPrivateLink, mediaFile, storeUpload } from '../src/services/marketing/publishing/uploads.js';
+import { supports } from '../src/integrations/n8n/shape.js';
 import { contentStore } from '../src/store/contentStore.js';
 
 /** Uploads from a person's computer: kept on this server, identified from their bytes, served by a random name. */
@@ -55,6 +56,23 @@ describe('media uploads', () => {
     await assert.rejects(storeUpload(Readable.from([png(), Buffer.alloc(16 * 1024 * 1024)]), { declaredType: 'image/png' }), /larger than 15 MB/);
     await assert.rejects(storeUpload(Readable.from([]), { declaredType: 'video/mp4' }), /empty/);
     assert.deepEqual(await leftovers(), []);
+  });
+
+  test('our links follow the public address; Facebook and Instagram are not handed a link to this computer', () => {
+    const file = '0123456789abcdef0123456789abcdef.mp4';
+    assert.equal(currentMediaUrl(`http://localhost:5173/api/public/media/${file}`), `https://app.example.com/api/public/media/${file}`, 'made on a laptop, posted from the server');
+    assert.equal(currentMediaUrl('https://cdn.example.com/a.mp4'), 'https://cdn.example.com/a.mp4', 'not ours: left alone');
+    assert.deepEqual(['http://localhost:5173/x', 'http://192.168.1.4/x', 'http://127.0.0.1:5000/x', 'https://app.example.com/x'].map(isPrivateLink), [true, true, true, false]);
+
+    const reel = { format: 'reel', media: [{ kind: 'video', url: 'https://cdn.example.com/v.mp4' }] };
+    assert.equal(supports(reel, { platform: 'instagram' }).ok, true);
+    const local = { format: 'reel', media: [{ kind: 'video', url: 'http://localhost:5173/v.mp4' }] };
+    assert.match(supports(local, { platform: 'instagram' }).reason, /Instagram downloads the video from the internet, but it is on this computer \(localhost:5173\)/);
+    assert.equal(supports(local, { platform: 'youtube' }).ok, true, 'n8n on this computer downloads it for YouTube');
+    const saved = config.publicBaseUrl;
+    config.publicBaseUrl = 'http://localhost:5173';
+    assert.equal(supports({ format: 'reel', media: [{ kind: 'video', url: `https://old.example.com/api/public/media/${file}` }] }, { platform: 'facebook' }).ok, false, 'our own media follows the current address');
+    config.publicBaseUrl = saved;
   });
 
   test('only our own names are served; a name is a label, never a path', async () => {

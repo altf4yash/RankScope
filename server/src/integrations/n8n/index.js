@@ -1,5 +1,6 @@
 import { config } from '../../config/index.js';
 import { ConnectorError, classifyNetworkError, classifyStatus } from '../connector.js';
+import { carouselDocument } from '../../services/marketing/media/pdf.js';
 import { channelsFrom, parseAccounts, parseConnectRequest, publishEvent, readPublishResponse, SECRET_HEADER, supports } from './shape.js';
 
 /**
@@ -62,6 +63,14 @@ async function send(context, event, timeoutMs) {
   return json;
 }
 
+/**
+ * Asks the workflow for the latest numbers (a metrics run). It reads the platforms and answers
+ * `{ accounts, posts, errors }` at once. Only a workflow built with the metrics branch is asked.
+ */
+export async function requestMetrics(context, body) {
+  return send(context, { version: 1, event: 'metrics', ...body }, TIMEOUT_MS);
+}
+
 export const n8nConnector = {
   id: 'n8n',
   label: 'n8n',
@@ -98,8 +107,10 @@ export const n8nConnector = {
   },
 
   async publishNow(context, post) {
+    // A LinkedIn carousel goes as a PDF of its slides, made now from the images it has (null: as images)
+    const document = await carouselDocument(post);
     const event = publishEvent({
-      post,
+      post: document ? { ...post, document } : post,
       channel: post.channel,
       site: { id: context.siteId, domain: context.siteDomain, name: context.siteName },
       callbackUrl: `${callbackBase()}/api/hooks/n8n/${context.siteId}/result`,
@@ -113,7 +124,7 @@ export const n8nConnector = {
       externalId: answer.externalId ?? (answer.state === 'pending' ? `pending:${post.idempotencyKey.slice(0, 16)}` : null),
       url: answer.url,
       state: answer.state,
-      response: { state: answer.state },
+      response: { state: answer.state, ...(answer.warning ? { warning: answer.warning } : {}), ...(document ? { document: document.url } : {}) },
     };
   },
 };

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { marketingController as controller } from '../controllers/marketingController.js';
 import { marketingContentController as content } from '../controllers/marketingContentController.js';
 import { marketingLeadsController as leads } from '../controllers/marketingLeadsController.js';
+import { marketingMediaController as media } from '../controllers/marketingMediaController.js';
 import { marketingPublishingController as publishing } from '../controllers/marketingPublishingController.js';
 import { marketingToolsController as tools } from '../controllers/marketingToolsController.js';
 import { planningController as planning } from '../controllers/planningController.js';
@@ -81,6 +82,20 @@ export function createMarketingRouter() {
   router.post('/content/:contentId/withdraw', publishing.withdraw);
   router.put('/content/:contentId/media/:index', publishing.attachMedia);
   router.post('/content/:contentId/media/:index/upload', publishing.uploadMedia);
+  router.post('/content/:contentId/visuals', media.visuals);
+  router.post('/content/:contentId/video', media.startVideo);
+  router.get('/content/:contentId/photos', media.suggestPhotos);
+  router.get('/content/:contentId/video', media.videoJob);
+
+  // M8 media studio: the brand kit and stock photos
+  router.get('/brand-kit', media.kit);
+  router.put('/brand-kit', media.saveKit);
+  router.post('/brand-kit/logo', media.uploadLogo);
+  router.post('/brand-kit/preview', media.preview);
+  router.get('/media/photos', media.photos);
+  router.get('/premium', media.premium);
+  router.get('/premium/voices', media.premiumVoices);
+  router.get('/media/photos/:photoId/preview', media.photoPreview);
   router.post('/content/:contentId/optimize', publishing.optimize);
 
   // M4: publishing
@@ -96,6 +111,7 @@ export function createMarketingRouter() {
   router.get('/dashboard', publishing.dashboard);
   router.put('/dashboard/targets', publishing.saveTargets);
   router.post('/dashboard/numbers', publishing.saveNumbers);
+  router.post('/dashboard/collect', publishing.collect);
 
   // M6/M7: the toolkit (runs before /:toolId, or "runs" reads as a tool id)
   router.get('/tools', tools.tools);

@@ -235,6 +235,7 @@ export async function buildCampaign(site, body, actor) {
       system: SYSTEM,
       schema: SCHEMA,
       prompt: promptFor({ digest: brandDigest(context), request, count, offering, persona, opportunities }),
+      spend: { siteId: site.id, feature: 'campaign' },
     });
   } catch (err) {
     const { status, message } = describeProviderError(err);

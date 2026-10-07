@@ -28,8 +28,9 @@ const MEDIA = {
       description: { type: 'string', description: 'What it shows, specific enough to brief a designer' },
       aspectRatio: STR,
       altText: { type: 'string', description: 'Alt text for accessibility' },
+      search: { type: 'string', description: 'Two or three plain words to find it in a stock photo library: the subject only, e.g. "dog owner sofa"' },
     },
-    required: ['type', 'description', 'aspectRatio', 'altText'],
+    required: ['type', 'description', 'aspectRatio', 'altText', 'search'],
   },
 };
 
@@ -56,8 +57,9 @@ const SCENES = {
       visual: { type: 'string', description: 'What is on screen' },
       voiceover: STR,
       onScreenText: { type: 'string', description: 'At most 8 words' },
+      search: { type: 'string', description: 'Two or three plain words to find footage for it in a stock video library: the subject only, e.g. "vet examining puppy"' },
     },
-    required: ['seconds', 'visual', 'voiceover', 'onScreenText'],
+    required: ['seconds', 'visual', 'voiceover', 'onScreenText', 'search'],
   },
 };
 
@@ -347,7 +349,7 @@ const SPECS = [
     schema: object({
       titles: STRINGS,
       hook: STR,
-      chapters: { type: 'array', items: object({ time: STR, heading: STR, script: STR, broll: STR }) },
+      chapters: { type: 'array', items: object({ time: STR, heading: STR, script: STR, broll: STR, search: { type: 'string', description: 'Two or three plain words to find the b-roll in a stock video library' } }) },
       description: STR,
       tags: STRINGS,
       cta: STR,

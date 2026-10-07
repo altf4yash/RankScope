@@ -149,14 +149,16 @@ function SiteContent({ siteId, sites }) {
 
   const site = sites.find((entry) => entry.id === siteId);
   const [rows, setRows] = useState(null);
+  const [spent, setSpent] = useState(null);
   const [formats, setFormats] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
   const [writing, setWriting] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [list, campaignList] = await Promise.all([api.marketingContent(siteId, { status, campaignId }), api.campaigns(siteId)]);
-      setRows(list);
+      const [list, campaignList] = await Promise.all([api.marketingContentList(siteId, { status, campaignId }), api.campaigns(siteId)]);
+      setRows(list.content);
+      setSpent(list.spent ?? null);
       setCampaigns(campaignList);
     } catch (err) {
       toast.error(err.message);
@@ -187,7 +189,6 @@ function SiteContent({ siteId, sites }) {
       changes: all.filter((row) => row.status === 'draft').length,
       ready: all.filter((row) => ['approved', 'scheduled', 'publishing'].includes(row.status)).length,
       published: all.filter((row) => row.status === 'published').length,
-      cost: all.reduce((sum, row) => sum + (row.costUsd ?? 0), 0),
     };
   }, [rows]);
   const formatLabel = (row) => formats.find((entry) => entry.platform === row.platform && entry.format === row.format)?.label ?? row.format;
@@ -213,7 +214,11 @@ function SiteContent({ siteId, sites }) {
         <Metric label="Pending approval" value={counts.pending} hint="passed the AI review" tone={counts.pending ? 'text-primary' : undefined} />
         <Metric label="Needs changes" value={counts.changes} hint="did not pass the AI review" tone={counts.changes ? 'text-amber-600 dark:text-amber-400' : undefined} />
         <Metric label="Approved / scheduled" value={counts.ready} hint={`${counts.published} published`} tone={counts.ready ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
-        <Metric label="Spent" value={`$${counts.cost.toFixed(2)}`} hint="writing, rewrites included" />
+        <Metric
+          label="Spent on writing"
+          value={spent ? `$${spent.totalUsd.toFixed(2)}` : '—'}
+          hint={spent ? `$${spent.monthUsd.toFixed(2)} this month · deleted pieces included` : 'rewrites and final checks included'}
+        />
       </MetricRow>
 
       <div className="flex flex-wrap items-center gap-2">

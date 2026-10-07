@@ -1,3 +1,4 @@
+import { collectionStatus } from './collect.js';
 import { contentStore } from '../../../store/contentStore.js';
 import { marketingStore } from '../../../store/marketingStore.js';
 import { metricsStore } from '../../../store/metricsStore.js';
@@ -24,6 +25,7 @@ async function targetsFor(site) {
 }
 
 export async function getDashboard(site, { now = new Date() } = {}) {
+  const collection = await collectionStatus(site);
   const [metrics, postMetrics, published, scheduled, leads, profile, { targets }] = await Promise.all([
     metricsStore.metrics.find({ siteId: site.id }),
     metricsStore.postMetrics.find({ siteId: site.id }),
@@ -33,7 +35,7 @@ export async function getDashboard(site, { now = new Date() } = {}) {
     marketingStore.getProfile(site.id),
     targetsFor(site),
   ]);
-  return buildDashboard({
+  const dashboard = buildDashboard({
     metrics,
     postMetrics,
     published,
@@ -43,6 +45,8 @@ export async function getDashboard(site, { now = new Date() } = {}) {
     scheduled: scheduled.length,
     now,
   });
+  // Whether results can be collected from n8n, and how the last collection went
+  return { ...dashboard, collection };
 }
 
 export async function saveTargets(site, body = {}, actor) {

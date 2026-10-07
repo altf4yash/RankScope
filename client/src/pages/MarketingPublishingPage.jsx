@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Marketing agent, phase 4: what is approved, scheduled and published, and the accounts it goes to.
@@ -305,8 +306,8 @@ function Channels({ siteId }) {
                       className="h-8 text-muted-foreground hover:text-destructive"
                       needs="admin"
                       disabled={Boolean(busy)}
-                      onClick={() => {
-                        if (window.confirm(`Disconnect ${connector.label}? Its saved sign-in is deleted.`)) run('disconnect', () => api.disconnectConnection(siteId, connection.id), 'Disconnected');
+                      onClick={async () => {
+                        if (await confirmAction({ title: `Disconnect ${connector.label}?`, description: 'Its saved sign-in is deleted, and nothing is posted through it until it is connected again.', confirmLabel: 'Disconnect' })) run('disconnect', () => api.disconnectConnection(siteId, connection.id), 'Disconnected');
                       }}
                     >
                       <Unplug /> Disconnect

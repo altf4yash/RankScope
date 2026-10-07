@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Who can sign in, and as what (admins only; IDENTITY_MODE=app). An admin adds people with a starting
@@ -265,6 +266,7 @@ export function UsersPage() {
                     disabled={Boolean(busy)}
                     title="A one-use link to set a new password; their sessions end now"
                     onClick={async () => {
+                      if (!(await confirmAction({ title: `Make a password link for ${user.username}?`, description: 'They are signed out everywhere now, and sign in again with the link. It works once.', confirmLabel: 'Make the link', destructive: false }))) return;
                       const out = await run(`reset-${user.id}`, () => api.resetUser(user.id));
                       if (out) setLink({ title: `Password link for ${user.username}`, url: out.link });
                     }}

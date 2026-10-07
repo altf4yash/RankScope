@@ -254,6 +254,7 @@ export async function planWithAi(ctx) {
     system: SYSTEM,
     schema: SCHEMA,
     prompt: promptFor(ctx),
+    spend: ctx.spend ?? null,
   });
   return { ...cleanPlan(data, ctx), provider, model, costUsd: usage?.cost?.total_cost ?? null };
 }

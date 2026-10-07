@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { useBlockedReason } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Marketing agent, phase 7: the link tracker. Every directory listing, press release, coverage, guest
@@ -266,8 +267,8 @@ function LinkCard({ siteId, link, onChanged }) {
           className="h-7 text-muted-foreground hover:text-destructive"
           needs="write"
           disabled={Boolean(busy)}
-          onClick={() => {
-            if (window.confirm(`Remove ${link.siteName} from the tracker?`)) run('delete', () => api.deleteLink(siteId, link.id), 'Removed');
+          onClick={async () => {
+            if (await confirmAction({ title: `Remove ${link.siteName} from the tracker?`, confirmLabel: 'Remove' })) run('delete', () => api.deleteLink(siteId, link.id), 'Removed');
           }}
         >
           <Trash2 className="size-3.5" /> Remove

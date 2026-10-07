@@ -10,6 +10,7 @@ import { Panel, StateDot } from '@/components/shell';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { AreaField, Field, SelectField, TextField, humanize } from './fields';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * One plan as a calendar: a week grid of posts, each opening an editor in a dialog that also shows why the post
@@ -69,6 +70,7 @@ function ItemEditor({ siteId, plan, item, idea, options, onClose, onChanged }) {
   };
 
   const remove = async () => {
+    if (!(await confirmAction({ title: 'Take this off the calendar?', description: 'The idea goes back to the backlog; content already written for it is kept.', confirmLabel: 'Remove' }))) return;
     setBusy('remove');
     try {
       await api.removePlanItem(siteId, plan.id, item.id);
@@ -249,6 +251,7 @@ export function PlanCalendar({ siteId, view, options, onChanged, onRegenerate, r
   };
 
   const remove = async () => {
+    if (!(await confirmAction({ title: 'Delete this plan?', description: 'Its calendar goes; ideas you added by hand go back to the backlog, and content already written is kept. This cannot be undone.' }))) return;
     setBusy('delete');
     try {
       await api.deletePlan(siteId, plan.id);

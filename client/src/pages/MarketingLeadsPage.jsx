@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { useBlockedReason } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Marketing agent, phase 7: the leads pipeline. People who wrote to the brand (from the Lead Qualifier,
@@ -495,8 +496,8 @@ function LeadDialog({ siteId, leadId, timezone, onClose, onChanged }) {
                 className="text-muted-foreground hover:text-destructive"
                 needs="write"
                 disabled={Boolean(busy)}
-                onClick={() => {
-                  if (window.confirm(`Delete ${lead.name}? Their history goes too.`)) {
+                onClick={async () => {
+                  if (await confirmAction({ title: `Delete ${lead.name}?`, description: 'Their history goes too. This cannot be undone.' })) {
                     api
                       .deleteLead(siteId, lead.id)
                       .then(() => {

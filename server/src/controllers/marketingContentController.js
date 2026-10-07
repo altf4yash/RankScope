@@ -1,6 +1,7 @@
 import { buildCampaign } from '../services/marketing/campaigns/index.js';
 import {
   contentFormats,
+  contentSpend,
   editContent,
   getContent,
   getVersion,
@@ -50,6 +51,7 @@ export const marketingContentController = {
         campaignId: req.query.campaignId ? String(req.query.campaignId) : null,
         planId: req.query.planId ? String(req.query.planId) : null,
       }),
+      spent: await contentSpend(site),
     });
   },
 

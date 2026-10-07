@@ -11,20 +11,32 @@ import { N8N_PLATFORMS, SECRET_HEADER } from './shape.js';
  *
  *   Facebook   one "Meta access token" credential reaches every Page: the branch asks Meta for the Page's
  *              own token, then posts text (/feed), one photo (/photos), several photos (each uploaded
- *              unpublished, then one /feed post with them attached) or a video (graph-video /videos).
+ *              unpublished, then one /feed post with them attached) or a video (graph-video /videos). A Reel
+ *              goes through the Reels upload (/video_reels start → Facebook fetches the file by link → finish),
+ *              a Story as photo frames (/photos unpublished, then /photo_stories each) or a video (/video_stories).
  *   Instagram  one image or a Reel → /media; a carousel → one /media item per image, then a CAROUSEL
- *              container; then wait → /media_publish → the permalink.
+ *              container; then wait → /media_publish → the permalink. A Story: one STORIES container per frame
+ *              (or the video), all created before any is published, then published in order.
  *   LinkedIn   one "LinkedIn OAuth2" credential posts as the person or any page they administer: the
  *              account id is the author (`urn:li:organization:…` or `urn:li:person:…`). Text and links, one
- *              image or several (each registered → downloaded → uploaded, then one post naming them all).
+ *              image or several (each registered → downloaded → uploaded, then one post naming them all), or
+ *              a video (registered with its size → downloaded → cut into the parts LinkedIn asks for →
+ *              each part uploaded → finalized → posted), or a carousel as a PDF document (RankScope makes the PDF
+ *              from the slides; registered → downloaded → uploaded → posted as `media` with a title).
  *   X          one "X OAuth2" credential per account: text posts.
  *   YouTube    one "YouTube OAuth2" credential per channel: YouTube's resumable upload as plain requests
  *              (start with the details → download the video → upload it). Not n8n's YouTube node: n8n 2.x
  *              refuses to publish a workflow whose YouTube node has no sign-in, and it can only get one after.
- *   Google Business Profile: a placeholder answer per account, where that node goes.
+ *              A long video's custom thumbnail is set after the upload (/thumbnails/set); a refusal is a warning.
+ *   Google Business Profile: one "Google Business Profile OAuth2" credential; each post names its location
+ *              (`accounts/…/locations/…`): text, a photo and a button (/localPosts).
  *
- * What a branch cannot post it refuses with the reason (a LinkedIn video, an X post with images, an X
- * thread), so nothing goes out half-done: a post with several images goes out only if every one uploaded. Each step that can fail answers RankScope with the platform's reason.
+ * A metrics run (`event: 'metrics'`, RankScope's daily task) takes its own branch: it reads followers and
+ * each recent post's numbers from Facebook, Instagram and YouTube and answers them at once.
+ *
+ * What a branch cannot post it refuses with the reason (an X post with images, an X thread), so nothing goes
+ * out half-done: a post with several images (or Story frames) goes out only if every one uploaded. Each step
+ * that can fail answers RankScope with the platform's reason.
  * No secret or token is ever in the file: n8n holds them as credentials.
  *
  * Pure apart from fresh node ids.
@@ -55,10 +67,10 @@ const to = (name, index = 0) => ({ node: name, type: 'main', index });
  * token fetched for this post), or `{ predefined: '<n8n credential type>' }` (LinkedIn, X). A refusal
  * leaves through the second output so RankScope hears the reason.
  */
-function httpNode(name, position, { method = 'POST', url, jsonBody = null, binaryBody = false, auth = 'meta', headers = null, fullResponse = false, file = false, credentials = {} }) {
+function httpNode(name, position, { method = 'POST', url, jsonBody = null, binaryBody = false, auth = 'meta', headers = null, fullResponse = false, file = false, continueOnFail = false, credentials = {} }) {
   const authParams =
-    auth === 'page'
-      ? { authentication: 'none', sendQuery: true, queryParameters: { parameters: [{ name: 'access_token', value: `={{ ${PAGE_TOKEN} }}` }] } }
+    auth === 'page' || auth?.queryToken
+      ? { authentication: 'none', sendQuery: true, queryParameters: { parameters: [{ name: 'access_token', value: `={{ ${auth?.queryToken ?? PAGE_TOKEN} }}` }] } }
       : auth === 'meta'
         ? { authentication: 'genericCredentialType', genericAuthType: 'httpQueryAuth' }
         : auth?.predefined
@@ -84,7 +96,9 @@ function httpNode(name, position, { method = 'POST', url, jsonBody = null, binar
       options,
     },
     {
-      onError: 'continueErrorOutput',
+      // A metrics read carries on with its error as data (continueRegularOutput), so one failure never
+      // drops the rest; a publishing step answers RankScope through its error output instead
+      onError: continueOnFail ? 'continueRegularOutput' : 'continueErrorOutput',
       ...(credential ? { credentials: { [auth === 'meta' ? 'httpQueryAuth' : auth.predefined]: credential } } : {}),
     },
   );
@@ -131,31 +145,103 @@ const aggregateIds = (name, position) =>
 const everyImage = (name, position, max = 10) => ifNode(name, position, `($json.ids ?? []).length === Math.min(${POST}.images.length, ${max})`);
 const notEveryImage = (name, position, platform) => answer(name, position, `{ "ok": false, "error": "${platform}: not every image uploaded, so nothing was posted." }`);
 
+/** Facebook's upload host: a Reel or a video Story is sent there by link (Facebook fetches the file itself). */
+const RUPLOAD = "'https://rupload.facebook.com/video-upload/' + " + `${IDS}.graphVersion`;
+/** The most frames a Story is posted with (a drawn Story has 3–5). */
+const STORY_MAX_FRAMES = 10;
+const IS_STORY = `${POST}.format === 'story'`;
+
+/**
+ * A video by link to a Page's Reels or Stories (`edge`: video_reels or video_stories): start (Facebook
+ * answers a video id and an upload address), hand Facebook the file's link, then finish (publish).
+ */
+function facebookVideoChain(prefix, edge, position, finishBody) {
+  const [x, y] = position;
+  const start = httpNode(`${prefix}: start`, [x, y], { url: `${GRAPH} + '/' + ${PAGE_ID} + '/${edge}'`, jsonBody: "{ upload_phase: 'start' }", auth: 'page' });
+  const extra = finishBody ? `, ${finishBody}` : '';
+  const send = httpNode(`${prefix}: send the video`, [x + 220, y], {
+    url: `${RUPLOAD} + '/' + $('${prefix}: start').first().json.video_id`,
+    auth: 'none',
+    headers: { Authorization: `={{ 'OAuth ' + ${PAGE_TOKEN} }}`, file_url: `={{ ${POST}.video }}` },
+  });
+  const finish = httpNode(`${prefix}: publish`, [x + 440, y], {
+    url: `${GRAPH} + '/' + ${PAGE_ID} + '/${edge}'`,
+    jsonBody: `{ upload_phase: 'finish', video_id: $('${prefix}: start').first().json.video_id${extra} }`,
+    auth: 'page',
+  });
+  return { start, send, finish };
+}
+
 function facebookBranch(y, credentials) {
   const token = httpNode('Get the Page token', [960, y], { method: 'GET', url: `${GRAPH} + '/' + ${PAGE_ID} + '?fields=access_token'`, credentials });
-  const several = ifNode('Several photos?', [1180, y], `!${POST}.video && ${POST}.images.length > 1`);
-  const post = httpNode('Post to Facebook', [1420, y + 160], {
+
+  // A Story: one vertical video, or its frames (each photo uploaded unpublished first; posted only when all are)
+  const isStory = ifNode('Facebook: a Story?', [1180, y], IS_STORY);
+  const sy = y + 760;
+  const storyVideo = ifNode('Facebook Story: a video?', [1420, sy], `Boolean(${POST}.video)`);
+  const vStory = facebookVideoChain('Facebook video Story', 'video_stories', [1660, sy - 140], null);
+  const { set: storySet, split: storySplit } = splitImages('Facebook Story', [1660, sy + 60], STORY_MAX_FRAMES);
+  const storyPhoto = httpNode('Facebook Story: upload a frame', [2100, sy + 60], { url: `${GRAPH} + '/' + ${PAGE_ID} + '/photos'`, jsonBody: '{ url: $json.url, published: false }', auth: 'page' });
+  const storyIds = aggregateIds('Facebook Story: the frame ids', [2320, sy + 60]);
+  const storyAll = everyImage('Facebook Story: every frame uploaded?', [2540, sy + 60], STORY_MAX_FRAMES);
+  const storyHalf = notEveryImage('Facebook Story: frames missing', [2780, sy + 200], 'Facebook');
+  const storyList = node('Facebook Story: frames in order', 'n8n-nodes-base.splitOut', 1, [2780, sy + 60], { fieldToSplitOut: 'ids', options: {} });
+  const storyPost = httpNode('Facebook Story: post a frame', [3000, sy + 60], { url: `${GRAPH} + '/' + ${PAGE_ID} + '/photo_stories'`, jsonBody: '{ photo_id: $json.ids }', auth: 'page' });
+  const storyDone = node('Facebook Story: posted', 'n8n-nodes-base.aggregate', 1, [3220, sy + 60], {
+    fieldsToAggregate: { fieldToAggregate: [{ fieldToAggregate: 'post_id', renameField: true, outputFieldName: 'posts' }] },
+    options: {},
+  });
+  const storyOk = answer('Answer: Facebook Story', [3440, sy], `{ "ok": true, "externalId": ($json.posts ?? [])[0] ?? $json.post_id ?? $('Facebook video Story: start').first().json.video_id, "url": "https://www.facebook.com/" + ${PAGE_ID} }`);
+
+  // A Reel: Facebook's Reels upload (a Reel posted to /videos is an ordinary video, not a Reel)
+  const isReel = ifNode('Facebook: a Reel?', [1420, y], `${POST}.format === 'reel' && Boolean(${POST}.video)`);
+  const reel = facebookVideoChain('Facebook Reel', 'video_reels', [1660, y + 420], `video_state: 'PUBLISHED', description: ${POST}.caption`);
+  const reelOk = answer('Answer: Facebook Reel', [2340, y + 420], `{ "ok": true, "externalId": $('Facebook Reel: start').first().json.video_id, "url": "https://www.facebook.com/reel/" + $('Facebook Reel: start').first().json.video_id }`);
+
+  const several = ifNode('Several photos?', [1660, y], `!${POST}.video && ${POST}.images.length > 1`);
+  const post = httpNode('Post to Facebook', [1900, y + 160], {
     url: `(${POST}.video ? 'https://graph-video.facebook.com/' + ${IDS}.graphVersion : ${GRAPH}) + '/' + ${PAGE_ID} + (${POST}.video ? '/videos' : ${POST}.images.length ? '/photos' : '/feed')`,
     jsonBody: `${POST}.video ? { file_url: ${POST}.video, description: ${POST}.caption } : ${POST}.images.length ? { url: ${POST}.images[0].url, caption: ${POST}.caption } : { message: ${POST}.caption }`,
     auth: 'page',
   });
-  const { set, split } = splitImages('Facebook', [1420, y - 120]);
-  const upload = httpNode('Upload a photo (unpublished)', [1860, y - 120], { url: `${GRAPH} + '/' + ${PAGE_ID} + '/photos'`, jsonBody: '{ url: $json.url, published: false }', auth: 'page' });
-  const gather = aggregateIds('Facebook: the photo ids', [2080, y - 120]);
-  const allFb = everyImage('Facebook: every photo uploaded?', [2300, y - 120]);
-  const album = httpNode('Post the photos', [2520, y - 120], {
+  const { set, split } = splitImages('Facebook', [1900, y - 120]);
+  const upload = httpNode('Upload a photo (unpublished)', [2340, y - 120], { url: `${GRAPH} + '/' + ${PAGE_ID} + '/photos'`, jsonBody: '{ url: $json.url, published: false }', auth: 'page' });
+  const gather = aggregateIds('Facebook: the photo ids', [2560, y - 120]);
+  const allFb = everyImage('Facebook: every photo uploaded?', [2780, y - 120]);
+  const album = httpNode('Post the photos', [3000, y - 120], {
     url: `${GRAPH} + '/' + ${PAGE_ID} + '/feed'`,
     jsonBody: `{ message: ${POST}.caption, attached_media: $json.ids.map((id) => ({ media_fbid: id })) }`,
     auth: 'page',
   });
-  const halfFb = notEveryImage('Facebook: photos missing', [2760, y - 260], 'Facebook');
-  const ok = answer('Answer: Facebook', [2760, y + 20], `{ "ok": true, "externalId": $json.post_id ?? $json.id, "url": "https://www.facebook.com/" + ($json.post_id ?? $json.id) }`);
-  const no = answer('Facebook refused it', [2760, y + 200], refusal('Facebook'));
+  const halfFb = notEveryImage('Facebook: photos missing', [3240, y - 260], 'Facebook');
+  const ok = answer('Answer: Facebook', [3240, y + 20], `{ "ok": true, "externalId": $json.post_id ?? $json.id, "url": "https://www.facebook.com/" + ($json.post_id ?? $json.id) }`);
+  const no = answer('Facebook refused it', [3240, y + 200], refusal('Facebook'));
   return {
-    nodes: [token, several, post, set, split, upload, gather, allFb, album, halfFb, ok, no],
+    nodes: [
+      token, isStory, storyVideo, vStory.start, vStory.send, vStory.finish, storySet, storySplit, storyPhoto, storyIds, storyAll, storyHalf, storyList, storyPost, storyDone, storyOk,
+      isReel, reel.start, reel.send, reel.finish, reelOk,
+      several, post, set, split, upload, gather, allFb, album, halfFb, ok, no,
+    ],
     first: token.name,
     connections: {
-      [token.name]: { main: [[to(several.name)], [to(no.name)]] },
+      [token.name]: { main: [[to(isStory.name)], [to(no.name)]] },
+      [isStory.name]: { main: [[to(storyVideo.name)], [to(isReel.name)]] },
+      [storyVideo.name]: { main: [[to(vStory.start.name)], [to(storySet.name)]] },
+      [vStory.start.name]: { main: [[to(vStory.send.name)], [to(no.name)]] },
+      [vStory.send.name]: { main: [[to(vStory.finish.name)], [to(no.name)]] },
+      [vStory.finish.name]: { main: [[to(storyOk.name)], [to(no.name)]] },
+      [storySet.name]: { main: [[to(storySplit.name)]] },
+      [storySplit.name]: { main: [[to(storyPhoto.name)]] },
+      [storyPhoto.name]: { main: [[to(storyIds.name)], [to(no.name)]] },
+      [storyIds.name]: { main: [[to(storyAll.name)]] },
+      [storyAll.name]: { main: [[to(storyList.name)], [to(storyHalf.name)]] },
+      [storyList.name]: { main: [[to(storyPost.name)]] },
+      [storyPost.name]: { main: [[to(storyDone.name)], [to(no.name)]] },
+      [storyDone.name]: { main: [[to(storyOk.name)]] },
+      [isReel.name]: { main: [[to(reel.start.name)], [to(several.name)]] },
+      [reel.start.name]: { main: [[to(reel.send.name)], [to(no.name)]] },
+      [reel.send.name]: { main: [[to(reel.finish.name)], [to(no.name)]] },
+      [reel.finish.name]: { main: [[to(reelOk.name)], [to(no.name)]] },
       [several.name]: { main: [[to(set.name)], [to(post.name)]] },
       [post.name]: { main: [[to(ok.name)], [to(no.name)]] },
       [set.name]: { main: [[to(split.name)]] },
@@ -168,9 +254,54 @@ function facebookBranch(y, credentials) {
   };
 }
 
+/**
+ * An Instagram Story: each frame (or the one video) becomes a STORIES container; once every one exists
+ * they are published in order, so a frame Instagram refuses never leaves half a Story up.
+ */
+function instagramStory(y, credentials, no) {
+  const frames = node('Instagram Story: the frames', 'n8n-nodes-base.set', 3.4, [1200, y], {
+    assignments: {
+      assignments: [
+        { id: randomUUID(), name: 'frames', value: `={{ ${POST}.video ? [{ video: ${POST}.video }] : ${POST}.images.slice(0, ${STORY_MAX_FRAMES}).map((image) => ({ url: image.url })) }}`, type: 'array' },
+      ],
+    },
+    options: {},
+  });
+  const each = node('Instagram Story: one by one', 'n8n-nodes-base.splitOut', 1, [1420, y], { fieldToSplitOut: 'frames', options: {} });
+  const create = httpNode('Instagram Story: create a frame', [1640, y], {
+    url: `${GRAPH} + '/' + ${IG_ID} + '/media'`,
+    jsonBody: "$json.video ? { media_type: 'STORIES', video_url: $json.video } : { media_type: 'STORIES', image_url: $json.url }",
+    credentials,
+  });
+  const gather = aggregateIds('Instagram Story: the frame ids', [1860, y]);
+  const all = ifNode('Instagram Story: every frame created?', [2080, y], `($json.ids ?? []).length === (${POST}.video ? 1 : Math.min(${POST}.images.length, ${STORY_MAX_FRAMES}))`);
+  const half = answer('Instagram Story: frames missing', [2300, y + 140], '{ "ok": false, "error": "Instagram: not every Story frame was accepted, so nothing was posted." }');
+  // Instagram fetches each frame itself; a video needs longer
+  const wait = node('Let Instagram process the Story', 'n8n-nodes-base.wait', 1.1, [2300, y], { amount: `={{ ${POST}.video ? 60 : 10 }}`, unit: 'seconds' }, { webhookId: randomUUID() });
+  const list = node('Instagram Story: frames in order', 'n8n-nodes-base.splitOut', 1, [2520, y], { fieldToSplitOut: 'ids', options: {} });
+  const publish = httpNode('Instagram Story: publish a frame', [2740, y], { url: `${GRAPH} + '/' + ${IG_ID} + '/media_publish'`, jsonBody: '{ creation_id: $json.ids }', credentials });
+  const done = aggregateIds('Instagram Story: published', [2960, y]);
+  const ok = answer('Answer: Instagram Story', [3180, y], '{ "ok": true, "externalId": ($json.ids ?? [])[0] ?? null, "url": null }');
+  return {
+    nodes: [frames, each, create, gather, all, half, wait, list, publish, done, ok],
+    first: frames.name,
+    connections: {
+      [frames.name]: { main: [[to(each.name)]] },
+      [each.name]: { main: [[to(create.name)]] },
+      [create.name]: { main: [[to(gather.name)], [to(no.name)]] },
+      [gather.name]: { main: [[to(all.name)]] },
+      [all.name]: { main: [[to(wait.name)], [to(half.name)]] },
+      [wait.name]: { main: [[to(list.name)]] },
+      [list.name]: { main: [[to(publish.name)]] },
+      [publish.name]: { main: [[to(done.name)], [to(no.name)]] },
+      [done.name]: { main: [[to(ok.name)]] },
+    },
+  };
+}
+
 function instagramBranch(y, credentials) {
-  const hint = 'Stories go by hand.';
-  const carousel = ifNode('Carousel?', [960, y], `!${POST}.video && ${POST}.images.length > 1`);
+  const isStory = ifNode('Instagram: a Story?', [960, y], IS_STORY);
+  const carousel = ifNode('Carousel?', [1200, y], `!${POST}.video && ${POST}.images.length > 1`);
   const create = httpNode('Create Instagram post', [1200, y + 160], {
     url: `${GRAPH} + '/' + ${IG_ID} + '/media'`,
     jsonBody: `${POST}.video ? { media_type: 'REELS', video_url: ${POST}.video, caption: ${POST}.caption } : { image_url: ${POST}.images[0]?.url, caption: ${POST}.caption }`,
@@ -191,11 +322,14 @@ function instagramBranch(y, credentials) {
   const publish = httpNode('Publish on Instagram', [2540, y + 20], { url: `${GRAPH} + '/' + ${IG_ID} + '/media_publish'`, jsonBody: '{ creation_id: $json.id }', credentials });
   const link = httpNode('Get the Instagram link', [2760, y + 20], { method: 'GET', url: `${GRAPH} + '/' + $json.id + '?fields=permalink'`, credentials });
   const ok = answer('Answer: Instagram', [2980, y - 20], `{ "ok": true, "externalId": $('Publish on Instagram').first().json.id, "url": $json.permalink }`);
-  const no = answer('Instagram refused it', [2980, y + 160], refusal('Instagram', hint));
+  const no = answer('Instagram refused it', [2980, y + 160], refusal('Instagram'));
+  const story = instagramStory(y + 420, credentials, no);
   return {
-    nodes: [carousel, create, set, split, item, gather, allIg, halfIg, container, wait, publish, link, ok, no],
-    first: carousel.name,
+    nodes: [isStory, carousel, create, set, split, item, gather, allIg, halfIg, container, wait, publish, link, ok, no, ...story.nodes],
+    first: isStory.name,
     connections: {
+      [isStory.name]: { main: [[to(story.first)], [to(carousel.name)]] },
+      ...story.connections,
       [carousel.name]: { main: [[to(set.name)], [to(create.name)]] },
       [create.name]: { main: [[to(wait.name)], [to(no.name)]] },
       [set.name]: { main: [[to(split.name)]] },
@@ -219,6 +353,29 @@ const LINKEDIN_HEADERS = { 'LinkedIn-Version': `={{ ${IDS}.linkedinVersion }}`, 
 const LINKEDIN_MAX_IMAGES = 20;
 
 /**
+ * Cuts the downloaded video into the parts LinkedIn asked for (its upload instructions give each part's
+ * byte range, 4 MB each). Runs in n8n's Code node; String.raw keeps the code as written.
+ */
+export const LINKEDIN_VIDEO_PARTS_CODE = String.raw`const init = $('Register the video with LinkedIn').first().json.value;
+const buffer = await this.helpers.getBinaryDataBuffer(0, 'data');
+const parts = [];
+for (const [index, part] of (init.uploadInstructions ?? []).entries()) {
+  const slice = buffer.subarray(Number(part.firstByte), Number(part.lastByte) + 1);
+  const name = 'part-' + index + '.mp4';
+  const binary = this.helpers.prepareBinaryData
+    ? await this.helpers.prepareBinaryData(slice, name, 'application/octet-stream')
+    : { data: slice.toString('base64'), mimeType: 'application/octet-stream', fileName: name };
+  parts.push({ json: { index, uploadUrl: part.uploadUrl, bytes: slice.length }, binary: { data: binary } });
+}
+if (!parts.length) throw new Error('LinkedIn gave no upload instructions for the video.');
+return parts;`;
+
+/** The parts' ETags, in order: LinkedIn finalizes the upload with them. Runs in n8n's Code node. */
+export const LINKEDIN_VIDEO_ETAGS_CODE = String.raw`const etags = $input.all().map((item) => item.json.headers?.etag ?? item.json.headers?.ETag);
+if (etags.some((etag) => !etag)) throw new Error('A part of the video did not upload.');
+return [{ json: { etags } }];`;
+
+/**
  * Text, or images: each is registered with LinkedIn (which answers an upload address and the image's
  * URN), downloaded, and uploaded there; then one post names them all, as `media` (one) or `multiImage`
  * (2–20). Video is refused for now (it needs LinkedIn's multi-part upload).
@@ -226,8 +383,51 @@ const LINKEDIN_MAX_IMAGES = 20;
 function linkedinBranch(y, credentials) {
   const auth = { predefined: 'linkedInOAuth2Api' };
   const video = ifNode('LinkedIn: video attached?', [960, y], `Boolean(${POST}.video)`);
-  const refuse = answer('LinkedIn: video goes by hand', [1180, y - 300], `{ "ok": false, "error": "LinkedIn: the starter workflow posts text and images. Post this video by hand." }`);
-  const images = ifNode('LinkedIn: images attached?', [1180, y], `${POST}.images.length > 0`);
+  // A video: registered with its size, downloaded, cut into LinkedIn's parts, each part uploaded, finalized
+  const vy = y - 460;
+  const vRegister = httpNode('Register the video with LinkedIn', [1180, vy], {
+    url: "'https://api.linkedin.com/rest/videos?action=initializeUpload'",
+    auth,
+    headers: LINKEDIN_HEADERS,
+    jsonBody: `{ initializeUploadRequest: { owner: ${LINKEDIN_AUTHOR}, fileSizeBytes: Number(${POST}.videoSize), uploadCaptions: false, uploadThumbnail: false } }`,
+    credentials,
+  });
+  const vDownload = httpNode('Download the LinkedIn video', [1400, vy], { method: 'GET', url: `${POST}.video`, auth: 'none', file: true });
+  const vParts = node('LinkedIn: the video parts', 'n8n-nodes-base.code', 2, [1620, vy], { jsCode: LINKEDIN_VIDEO_PARTS_CODE }, { onError: 'continueErrorOutput' });
+  const vUpload = httpNode('Upload a video part to LinkedIn', [1840, vy], { method: 'PUT', url: '$json.uploadUrl', auth, binaryBody: true, fullResponse: true, credentials });
+  const vEtags = node('LinkedIn: the uploaded parts', 'n8n-nodes-base.code', 2, [2060, vy], { jsCode: LINKEDIN_VIDEO_ETAGS_CODE }, { onError: 'continueErrorOutput' });
+  const vFinalize = httpNode('Finish the LinkedIn video upload', [2280, vy], {
+    url: "'https://api.linkedin.com/rest/videos?action=finalizeUpload'",
+    auth,
+    headers: LINKEDIN_HEADERS,
+    jsonBody: `{ finalizeUploadRequest: { video: $('Register the video with LinkedIn').first().json.value.video, uploadToken: $('Register the video with LinkedIn').first().json.value.uploadToken ?? '', uploadedPartIds: $json.etags } }`,
+    credentials,
+  });
+  const vWait = node('Let LinkedIn process the video', 'n8n-nodes-base.wait', 1.1, [2500, vy], { amount: 15, unit: 'seconds' }, { webhookId: randomUUID() });
+  const vId = node('LinkedIn: the video id', 'n8n-nodes-base.set', 3.4, [2720, vy], {
+    assignments: { assignments: [{ id: randomUUID(), name: 'ids', value: "={{ [$('Register the video with LinkedIn').first().json.value.video] }}", type: 'array' }] },
+    options: {},
+  });
+  // A carousel as a document: LinkedIn shows a PDF's pages as a swipeable carousel
+  const dy = y + 300;
+  const isDocument = ifNode('LinkedIn: a document?', [1180, y], `Boolean(${POST}.document)`);
+  const dRegister = httpNode('Register the document with LinkedIn', [1420, dy], {
+    url: "'https://api.linkedin.com/rest/documents?action=initializeUpload'",
+    auth,
+    headers: LINKEDIN_HEADERS,
+    jsonBody: `{ initializeUploadRequest: { owner: ${LINKEDIN_AUTHOR} } }`,
+    credentials,
+  });
+  const dDownload = httpNode('Download the LinkedIn document', [1640, dy], { method: 'GET', url: `${POST}.document.url`, auth: 'none', file: true });
+  const dUpload = httpNode('Upload the document to LinkedIn', [1860, dy], {
+    method: 'PUT',
+    url: "$('Register the document with LinkedIn').first().json.value.uploadUrl",
+    auth,
+    binaryBody: true,
+    credentials,
+  });
+  const dWait = node('Let LinkedIn process the document', 'n8n-nodes-base.wait', 1.1, [2080, dy], { amount: 10, unit: 'seconds' }, { webhookId: randomUUID() });
+  const images = ifNode('LinkedIn: images attached?', [1420, y], `${POST}.images.length > 0`);
   const { set, split } = splitImages('LinkedIn', [1420, y - 160], LINKEDIN_MAX_IMAGES);
   const register = httpNode('Register the image with LinkedIn', [1860, y - 160], {
     url: "'https://api.linkedin.com/rest/images?action=initializeUpload'",
@@ -256,18 +456,32 @@ function linkedinBranch(y, credentials) {
     url: "'https://api.linkedin.com/rest/posts'",
     auth,
     headers: LINKEDIN_HEADERS,
-    // `$json.ids` is there only when images were uploaded: one is `media`, several are `multiImage`
-    jsonBody: `{ author: ${LINKEDIN_AUTHOR}, commentary: ${POST}.caption${LINKEDIN_ESCAPE}, visibility: 'PUBLIC', distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] }, lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: false, ...(($json.ids ?? []).length === 1 ? { content: { media: { id: $json.ids[0] } } } : ($json.ids ?? []).length > 1 ? { content: { multiImage: { images: $json.ids.map((id) => ({ id })) } } } : {}) }`,
+    // A document is `media` with a title; `$json.ids` is there only when images were uploaded: one is
+    // `media`, several are `multiImage`
+    jsonBody: `{ author: ${LINKEDIN_AUTHOR}, commentary: ${POST}.caption${LINKEDIN_ESCAPE}, visibility: 'PUBLIC', distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] }, lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: false, ...(${POST}.document ? { content: { media: { title: ${POST}.document.title, id: $('Register the document with LinkedIn').first().json.value.document } } } : ($json.ids ?? []).length === 1 ? { content: { media: { id: $json.ids[0] } } } : ($json.ids ?? []).length > 1 ? { content: { multiImage: { images: $json.ids.map((id) => ({ id })) } } } : {}) }`,
     fullResponse: true,
     credentials,
   });
   const ok = answer('Answer: LinkedIn', [3640, y], `{ "ok": true, "externalId": $json.headers['x-restli-id'], "url": "https://www.linkedin.com/feed/update/" + $json.headers['x-restli-id'] }`);
   const no = answer('LinkedIn refused it', [3640, y + 160], refusal('LinkedIn'));
   return {
-    nodes: [video, refuse, images, set, split, register, download, upload, imageId, gather, all, half, wait, post, ok, no],
+    nodes: [video, vRegister, vDownload, vParts, vUpload, vEtags, vFinalize, vWait, vId, isDocument, dRegister, dDownload, dUpload, dWait, images, set, split, register, download, upload, imageId, gather, all, half, wait, post, ok, no],
     first: video.name,
     connections: {
-      [video.name]: { main: [[to(refuse.name)], [to(images.name)]] },
+      [video.name]: { main: [[to(vRegister.name)], [to(isDocument.name)]] },
+      [isDocument.name]: { main: [[to(dRegister.name)], [to(images.name)]] },
+      [dRegister.name]: { main: [[to(dDownload.name)], [to(no.name)]] },
+      [dDownload.name]: { main: [[to(dUpload.name)], [to(no.name)]] },
+      [dUpload.name]: { main: [[to(dWait.name)], [to(no.name)]] },
+      [dWait.name]: { main: [[to(post.name)]] },
+      [vRegister.name]: { main: [[to(vDownload.name)], [to(no.name)]] },
+      [vDownload.name]: { main: [[to(vParts.name)], [to(no.name)]] },
+      [vParts.name]: { main: [[to(vUpload.name)], [to(no.name)]] },
+      [vUpload.name]: { main: [[to(vEtags.name)], [to(no.name)]] },
+      [vEtags.name]: { main: [[to(vFinalize.name)], [to(no.name)]] },
+      [vFinalize.name]: { main: [[to(vWait.name)], [to(no.name)]] },
+      [vWait.name]: { main: [[to(vId.name)]] },
+      [vId.name]: { main: [[to(post.name)]] },
       [images.name]: { main: [[to(set.name)], [to(post.name)]] },
       [set.name]: { main: [[to(split.name)]] },
       [split.name]: { main: [[to(register.name)]] },
@@ -320,15 +534,34 @@ function youtubeChain(suffix, x, y, credentials) {
     binaryBody: true,
     credentials,
   });
-  const ok = answer(`Answer: YouTube${suffix}`, [x + 720, y - 40], `{ "ok": true, "externalId": $json.id, "url": "https://youtu.be/" + $json.id }`);
-  const no = answer(`YouTube refused it${suffix}`, [x + 720, y + 100], refusal('YouTube'));
+  // The custom thumbnail (a long video's; YouTube allows it only on a phone-verified channel). The video is
+  // up by now, so a refused thumbnail is a warning on a published post, not a failure
+  const uploaded = `$(${JSON.stringify(`Upload to YouTube${suffix}`)}).first().json.id`;
+  const hasThumbnail = ifNode(`YouTube: a thumbnail?${suffix}`, [x + 720, y - 40], `Boolean(${POST}.thumbnail)`);
+  const getThumbnail = httpNode(`Download the thumbnail${suffix}`, [x + 960, y - 120], { method: 'GET', url: `${POST}.thumbnail`, auth: 'none', file: true });
+  const setThumbnail = httpNode(`Set the YouTube thumbnail${suffix}`, [x + 1200, y - 120], {
+    url: `'https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=' + ${uploaded}`,
+    auth,
+    binaryBody: true,
+    credentials,
+  });
+  const ok = answer(`Answer: YouTube${suffix}`, [x + 1440, y - 40], `{ "ok": true, "externalId": ${uploaded}, "url": "https://youtu.be/" + ${uploaded} }`);
+  const okWithout = answer(
+    `Answer: YouTube, no thumbnail${suffix}`,
+    [x + 1440, y + 100],
+    `{ "ok": true, "externalId": ${uploaded}, "url": "https://youtu.be/" + ${uploaded}, "warning": "YouTube did not take the thumbnail (custom thumbnails need a phone-verified channel): " + ($json.error?.message ?? $json.message ?? 'refused') }`,
+  );
+  const no = answer(`YouTube refused it${suffix}`, [x + 720, y + 160], refusal('YouTube'));
   return {
-    nodes: [begin, download, upload, ok, no],
+    nodes: [begin, download, upload, hasThumbnail, getThumbnail, setThumbnail, ok, okWithout, no],
     first: begin.name,
     connections: {
       [begin.name]: { main: [[to(download.name)], [to(no.name)]] },
       [download.name]: { main: [[to(upload.name)], [to(no.name)]] },
-      [upload.name]: { main: [[to(ok.name)], [to(no.name)]] },
+      [upload.name]: { main: [[to(hasThumbnail.name)], [to(no.name)]] },
+      [hasThumbnail.name]: { main: [[to(getThumbnail.name)], [to(ok.name)]] },
+      [getThumbnail.name]: { main: [[to(setThumbnail.name)], [to(okWithout.name)]] },
+      [setThumbnail.name]: { main: [[to(ok.name)], [to(okWithout.name)]] },
     },
   };
 }
@@ -360,7 +593,27 @@ function perAccount(platform, accounts, y, makeChain) {
   };
 }
 
-/** A platform without a ready-built branch (Google Business Profile): one answer per account. */
+/** The post's location: `accounts/1/locations/2` as registered, or the short `1:2`. */
+const GBP_LOCATION_PATH = `(String(${POST}.account?.targetId ?? '').startsWith('accounts/') ? ${POST}.account.targetId : 'accounts/' + String(${POST}.account?.targetId ?? '').replace(':', '/locations/'))`;
+
+/**
+ * Google Business Profile: one "Google Business Profile OAuth2" sign-in manages every location it can
+ * see; each post names its location. A standard update: the text, one photo (Google fetches it by link)
+ * and the button. Google's Business Profile APIs must be enabled for the Google Cloud project first.
+ */
+function googleBusinessBranch(y, credentials) {
+  const post = httpNode('Post to Google Business Profile', [960, y], {
+    url: `'https://mybusiness.googleapis.com/v4/' + ${GBP_LOCATION_PATH} + '/localPosts'`,
+    auth: { predefined: 'googleBusinessProfileOAuth2Api' },
+    jsonBody: `{ languageCode: 'en', topicType: 'STANDARD', summary: String(${POST}.caption).slice(0, 1500), ...(${POST}.button ? { callToAction: ${POST}.button === 'CALL' ? { actionType: 'CALL' } : { actionType: ${POST}.button, url: ${POST}.link } } : {}), ...(${POST}.images.length ? { media: [{ mediaFormat: 'PHOTO', sourceUrl: ${POST}.images[0].url }] } : {}) }`,
+    credentials,
+  });
+  const ok = answer('Answer: Google Business Profile', [1200, y - 40], '{ "ok": true, "externalId": $json.name, "url": $json.searchUrl ?? null }');
+  const no = answer('Google Business Profile refused it', [1200, y + 100], refusal('Google Business Profile'));
+  return { nodes: [post, ok, no], first: post.name, connections: { [post.name]: { main: [[to(ok.name)], [to(no.name)]] } } };
+}
+
+/** A platform without a ready-built branch: one answer per account. */
 function placeholderBranch(platform, accounts, y) {
   const label = N8N_PLATFORMS[platform];
   return perAccount(platform, accounts, y, (suffix, x, top) => {
@@ -368,6 +621,168 @@ function placeholderBranch(platform, accounts, y) {
     const entry = answer(`Answer: ${label}${suffix}`, [x, top], `{ "ok": false, "error": "Add the ${label} node for ${name.replace(/"/g, "'")} before this answer in n8n" }`);
     return { nodes: [entry], first: entry.name, connections: {} };
   });
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The metrics run: RankScope's daily `socialmetrics` task sends { event: 'metrics', accounts, posts };
+// this branch reads the numbers with the sign-ins the workflow already has and answers them at once.
+// Every read may fail on its own (continueRegularOutput), so one deleted post never loses the rest.
+
+/** Builds what to read, with each request's address. Runs in n8n's Code node. */
+export const METRICS_PLAN_CODE = `const body = $('RankScope sends a post').first().json.body;
+const ids = $('Your account IDs').first().json;
+const graph = 'https://graph.facebook.com/' + ids.graphVersion;
+const facebook = [];
+const instagram = [];
+for (const account of body.accounts ?? []) {
+  if (account.platform === 'facebook') facebook.push({ kind: 'account', id: account.targetId, page: account.targetId, url: graph + '/' + account.targetId + '?fields=followers_count,fan_count' });
+  if (account.platform === 'instagram') instagram.push({ kind: 'account', id: account.targetId, url: graph + '/' + account.targetId + '?fields=followers_count,media_count', extraUrl: graph + '/' + account.targetId + '?fields=id' });
+}
+for (const post of body.posts ?? []) {
+  if (post.platform === 'facebook') {
+    const page = post.account || String(post.externalId).split('_')[0];
+    // A Reel answers its video id (no underscore): a video has reactions and comments but no shares field
+    const video = !String(post.externalId).includes('_');
+    facebook.push({ kind: 'post', id: post.externalId, contentId: post.contentId, page, video, url: graph + '/' + post.externalId + '?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)' + (video ? '' : ',shares') });
+  }
+  if (post.platform === 'instagram') {
+    instagram.push({ kind: 'post', id: post.externalId, contentId: post.contentId, url: graph + '/' + post.externalId + '?fields=like_count,comments_count', extraUrl: graph + '/' + post.externalId + '/insights?metric=views,reach,shares,saved' });
+  }
+}
+const channel = (body.accounts ?? []).find((account) => account.platform === 'youtube')?.targetId ?? null;
+const videos = (body.posts ?? []).filter((post) => post.platform === 'youtube').slice(0, 50).map((post) => ({ id: post.externalId, contentId: post.contentId }));
+return [{ json: { facebook, instagram, youtube: { channel, videos } } }];`;
+
+/**
+ * Turns what came back into RankScope's metrics shape. Runs in n8n's Code node. String.raw: the code holds
+ * regular expressions whose backslashes must reach n8n as written.
+ */
+export const METRICS_ANSWER_CODE = String.raw`const all = (name) => { try { return $(name).all().map((item) => item.json); } catch (error) { return []; } };
+const plan = $('Metrics: what to measure').first().json;
+const accounts = [];
+const posts = [];
+const errors = [];
+// n8n wraps a platform's refusal as '400 - "{\"error\":{\"message\":…}}"': keep the platform's own words
+const reason = (data) => {
+  const raw = String(data?.error?.message ?? data?.error?.description ?? data?.message ?? 'failed');
+  if (/does not exist|cannot be loaded|not found/i.test(raw)) return 'not found (deleted?)';
+  const inner = raw.match(/message\\?"\s*:\s*\\?"([^"\\]+)/);
+  return (inner ? inner[1] : raw).slice(0, 160);
+};
+const fail = (label, data) => errors.push(label + ': ' + reason(data));
+const number = (value) => (value == null || value === '' ? null : Number(value));
+
+const facebook = all('Metrics: read Facebook');
+if (facebook.length) plan.facebook.forEach((request, index) => {
+  const data = facebook[index] ?? {};
+  if (data.error) return fail('Facebook ' + request.kind + ' ' + request.id, data);
+  if (request.kind === 'account') accounts.push({ platform: 'facebook', targetId: request.id, followers: number(data.followers_count ?? data.fan_count) });
+  else posts.push({ platform: 'facebook', externalId: request.id, contentId: request.contentId, likes: number(data.reactions?.summary?.total_count), comments: number(data.comments?.summary?.total_count), shares: request.video ? null : number(data.shares?.count ?? 0) });
+});
+
+const instagram = all('Metrics: read Instagram');
+const insights = all('Metrics: Instagram views');
+if (instagram.length) plan.instagram.forEach((request, index) => {
+  const data = instagram[index] ?? {};
+  if (data.error) return fail('Instagram ' + request.kind + ' ' + request.id, data);
+  if (request.kind === 'account') return accounts.push({ platform: 'instagram', targetId: request.id, followers: number(data.followers_count) });
+  const figures = {};
+  for (const metric of insights[index]?.data ?? []) figures[metric.name] = metric.values?.[0]?.value ?? metric.total_value?.value ?? null;
+  posts.push({ platform: 'instagram', externalId: request.id, contentId: request.contentId, likes: number(data.like_count), comments: number(data.comments_count), views: number(figures.views ?? figures.reach), shares: number(figures.shares) });
+});
+
+const channel = all('Metrics: read YouTube channel')[0];
+if (plan.youtube.channel) {
+  if (!channel || channel.error) fail('YouTube channel', channel);
+  else if (channel.items?.[0]) accounts.push({ platform: 'youtube', targetId: channel.items[0].id, followers: number(channel.items[0].statistics?.subscriberCount), views: number(channel.items[0].statistics?.viewCount) });
+}
+const videos = all('Metrics: read YouTube videos')[0];
+if (plan.youtube.videos.length) {
+  if (!videos || videos.error) fail('YouTube videos', videos);
+  else {
+    for (const video of videos.items ?? []) {
+      const asked = plan.youtube.videos.find((entry) => entry.id === video.id);
+      posts.push({ platform: 'youtube', externalId: video.id, contentId: asked?.contentId ?? null, views: number(video.statistics?.viewCount), likes: number(video.statistics?.likeCount), comments: number(video.statistics?.commentCount) });
+    }
+    // YouTube leaves out a video it cannot show rather than refusing it
+    for (const asked of plan.youtube.videos) if (!(videos.items ?? []).some((video) => video.id === asked.id)) errors.push('YouTube video ' + asked.id + ': not found (deleted?)');
+  }
+}
+return [{ json: { ok: true, accounts, posts, errors } }];`;
+
+const codeNode = (name, position, jsCode) => node(name, 'n8n-nodes-base.code', 2, position, { jsCode });
+
+/** A list from the plan, one item per entry: a Set node holding it, then a Split Out. */
+function planList(prefix, key, position) {
+  const set = node(`Metrics: ${prefix} list`, 'n8n-nodes-base.set', 3.4, position, {
+    assignments: { assignments: [{ id: randomUUID(), name: 'requests', value: `={{ $('Metrics: what to measure').first().json.${key} }}`, type: 'array' }] },
+    options: {},
+  });
+  const split = node(`Metrics: each ${prefix} item`, 'n8n-nodes-base.splitOut', 1, [position[0] + 220, position[1]], { fieldToSplitOut: 'requests', options: {} });
+  return { set, split };
+}
+
+const collapse = (name, position) => node(name, 'n8n-nodes-base.aggregate', 1, position, { aggregate: 'aggregateAllItemData', destinationFieldName: 'results', options: {} });
+
+function metricsBranch(credentials) {
+  const y = -900;
+  const plan = codeNode('Metrics: what to measure', [960, y], METRICS_PLAN_CODE);
+  const PLAN = "$('Metrics: what to measure').first().json";
+
+  const anyFacebook = ifNode('Metrics: any Facebook?', [1180, y], `${PLAN}.facebook.length > 0`);
+  const fb = planList('Facebook', 'facebook', [1400, y - 160]);
+  const pageToken = httpNode('Metrics: Page token', [1840, y - 160], { method: 'GET', url: `${GRAPH} + '/' + $json.page + '?fields=access_token'`, continueOnFail: true, credentials });
+  const readFacebook = httpNode('Metrics: read Facebook', [2060, y - 160], { method: 'GET', url: "$('Metrics: each Facebook item').item.json.url", auth: { queryToken: '$json.access_token' }, continueOnFail: true });
+  const facebookDone = collapse('Metrics: Facebook done', [2280, y - 160]);
+
+  const anyInstagram = ifNode('Metrics: any Instagram?', [2500, y], `${PLAN}.instagram.length > 0`);
+  const ig = planList('Instagram', 'instagram', [2720, y - 160]);
+  const readInstagram = httpNode('Metrics: read Instagram', [3160, y - 160], { method: 'GET', url: '$json.url', continueOnFail: true, credentials });
+  const igViews = httpNode('Metrics: Instagram views', [3380, y - 160], { method: 'GET', url: "$('Metrics: each Instagram item').item.json.extraUrl", continueOnFail: true, credentials });
+  const instagramDone = collapse('Metrics: Instagram done', [3600, y - 160]);
+
+  const anyYoutube = ifNode('Metrics: any YouTube?', [3820, y], `Boolean(${PLAN}.youtube.channel) || ${PLAN}.youtube.videos.length > 0`);
+  const youtube = { predefined: 'youTubeOAuth2Api' };
+  const readChannel = httpNode('Metrics: read YouTube channel', [4040, y - 160], {
+    method: 'GET',
+    url: `'https://www.googleapis.com/youtube/v3/channels?part=statistics&' + (${PLAN}.youtube.channel ? 'id=' + ${PLAN}.youtube.channel : 'mine=true')`,
+    auth: youtube,
+    continueOnFail: true,
+    credentials,
+  });
+  const readVideos = httpNode('Metrics: read YouTube videos', [4260, y - 160], {
+    method: 'GET',
+    url: `'https://www.googleapis.com/youtube/v3/videos?part=statistics&id=' + ${PLAN}.youtube.videos.map((video) => video.id).join(',')`,
+    auth: youtube,
+    continueOnFail: true,
+    credentials,
+  });
+
+  const result = codeNode('Metrics: the answer', [4480, y], METRICS_ANSWER_CODE);
+  const reply = answer('Answer: metrics', [4700, y], '$json');
+  return {
+    nodes: [plan, anyFacebook, fb.set, fb.split, pageToken, readFacebook, facebookDone, anyInstagram, ig.set, ig.split, readInstagram, igViews, instagramDone, anyYoutube, readChannel, readVideos, result, reply],
+    first: plan.name,
+    connections: {
+      [plan.name]: { main: [[to(anyFacebook.name)]] },
+      [anyFacebook.name]: { main: [[to(fb.set.name)], [to(anyInstagram.name)]] },
+      [fb.set.name]: { main: [[to(fb.split.name)]] },
+      [fb.split.name]: { main: [[to(pageToken.name)]] },
+      [pageToken.name]: { main: [[to(readFacebook.name)]] },
+      [readFacebook.name]: { main: [[to(facebookDone.name)]] },
+      [facebookDone.name]: { main: [[to(anyInstagram.name)]] },
+      [anyInstagram.name]: { main: [[to(ig.set.name)], [to(anyYoutube.name)]] },
+      [ig.set.name]: { main: [[to(ig.split.name)]] },
+      [ig.split.name]: { main: [[to(readInstagram.name)]] },
+      [readInstagram.name]: { main: [[to(igViews.name)]] },
+      [igViews.name]: { main: [[to(instagramDone.name)]] },
+      [instagramDone.name]: { main: [[to(anyYoutube.name)]] },
+      [anyYoutube.name]: { main: [[to(readChannel.name)], [to(result.name)]] },
+      [readChannel.name]: { main: [[to(readVideos.name)]] },
+      [readVideos.name]: { main: [[to(result.name)]] },
+      [result.name]: { main: [[to(reply.name)]] },
+    },
+  };
 }
 
 /** Rows of the "Your account IDs" node: fallbacks and versions, all editable, none secret. */
@@ -408,6 +823,8 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
     options: {},
   });
   const pong = answer('Answer the ping', [720, 40], '{ "ok": true }');
+  const isMetrics = ifNode('Is it a metrics run?', [720, -300], `${POST}.event === 'metrics'`);
+  const metrics = metricsBranch(credentials);
   const route = node('Which platform?', 'n8n-nodes-base.switch', 3, [720, 320], {
     rules: {
       values: chosen.map((platform) => ({
@@ -428,12 +845,13 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
     const top = y;
     const mine = accountsOn(platform);
     const perAccountRows = Math.max(1, mine.length);
-    y += { facebook: 520, instagram: 520, linkedin: 620 }[platform] ?? (perAccountRows > 1 ? perAccountRows * 300 + 120 : 380);
+    y += { facebook: 1200, instagram: 760, linkedin: 1400 }[platform] ?? (perAccountRows > 1 ? perAccountRows * 300 + 120 : 380);
     if (platform === 'facebook') return facebookBranch(top, credentials);
     if (platform === 'instagram') return instagramBranch(top, credentials);
     if (platform === 'linkedin') return linkedinBranch(top, credentials);
     if (platform === 'x') return perAccount('x', mine, top, (suffix, x, at) => xChain(suffix, x, at, credentials));
     if (platform === 'youtube') return perAccount('youtube', mine, top, (suffix, x, at) => youtubeChain(suffix, x, at, credentials));
+    if (platform === 'google_business') return googleBusinessBranch(top, credentials);
     return placeholderBranch(platform, mine, top);
   });
 
@@ -442,10 +860,11 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
     ...(meta
       ? ['**Meta** (Facebook, Instagram): a **Query Auth** credential "Meta access token", name `access_token`, value = a **system user token** (or your long-lived user token while testing). Select it on every Graph node that asks (Generic Auth Type → Query Auth). Not a Page token: the workflow fetches each Page\'s own.']
       : []),
-    ...(has('linkedin') ? ['**LinkedIn**: a "LinkedIn OAuth2 API" credential from your LinkedIn app (redirect URL: the one n8n shows). Posting as yourself needs `w_member_social` (Share on LinkedIn); posting as a page needs a second LinkedIn app with only the Community Management API: sign in with a **LinkedIn Community Management OAuth2 API** credential and switch the Credential Type of the three LinkedIn nodes to it (it posts as you and as your pages; a rebuild keeps it). Select it on "Register the image with LinkedIn", "Upload the image to LinkedIn" and "Post to LinkedIn". An account\'s ID in RankScope is `urn:li:organization:<id>` for a page or `urn:li:person:<id>` for a profile.'] : []),
+    ...(has('linkedin') ? ['**LinkedIn**: a "LinkedIn OAuth2 API" credential from your LinkedIn app (redirect URL: the one n8n shows), selected on every LinkedIn node (image and video steps too). Posting as yourself needs `w_member_social` (Share on LinkedIn); posting as a page needs a second LinkedIn app with only the Community Management API: sign in with a **LinkedIn Community Management OAuth2 API** credential and switch the Credential Type of the three LinkedIn nodes to it (it posts as you and as your pages; a rebuild keeps it). Select it on every LinkedIn node (image, video and document steps, and "Post to LinkedIn"); a rebuild carries it onto new ones. An account\'s ID in RankScope is `urn:li:organization:<id>` for a page or `urn:li:person:<id>` for a profile.'] : []),
     ...(has('x') ? ['**X**: an "X OAuth2 API" credential per account (scopes `tweet.write`, `users.read`, `offline.access`). Select each on its "Post to X" node.'] : []),
-    ...(has('youtube') ? ['**YouTube**: a "YouTube OAuth2 API" credential per channel (signed in to that channel). Select it on its "Start the YouTube upload" and "Upload to YouTube" nodes.'] : []),
-    ...(has('google_business') ? ['**Google Business Profile**: add its node before each of its Answer nodes, answering `{ "ok": true, "externalId", "url" }`.'] : []),
+    ...(has('youtube') ? ['**YouTube**: a "YouTube OAuth2 API" credential per channel (signed in to that channel). Select it on its "Start the YouTube upload", "Upload to YouTube" and "Set the YouTube thumbnail" nodes (custom thumbnails need the channel to be phone-verified).'] : []),
+    ...(has('google_business') ? ['**Google Business Profile**: in Google Cloud, enable the "My Business Business Information" and "Google My Business" APIs (Google approves Business Profile API access per project first). Then a "Google Business Profile OAuth2 API" credential, signed in with a manager of the profile, selected on "Post to Google Business Profile". An account\'s ID in RankScope is `accounts/<account id>/locations/<location id>`.'] : []),
+    '**Results** (the "Metrics:" nodes, top): Facebook and Instagram read with the Meta credential; select the YouTube credential on "Metrics: read YouTube channel" and "Metrics: read YouTube videos". RankScope asks for numbers once a day.',
     '**Save, then Publish** (top right). n8n runs only the *published* version. Then press **Connect** in RankScope.',
   ];
   const note = node('How to finish this workflow', 'n8n-nodes-base.stickyNote', 1, [-40, -560], {
@@ -468,14 +887,16 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
   const connections = {
     [webhook.name]: { main: [[to(ids.name)]] },
     [ids.name]: { main: [[to(isPing.name)]] },
-    [isPing.name]: { main: [[to(pong.name)], [to(route.name)]] },
+    [isPing.name]: { main: [[to(pong.name)], [to(isMetrics.name)]] },
+    [isMetrics.name]: { main: [[to(metrics.first)], [to(route.name)]] },
+    ...metrics.connections,
     [route.name]: { main: branches.map((branch) => [to(branch.first)]) },
     ...Object.assign({}, ...branches.map((branch) => branch.connections)),
   };
 
   return {
     name: `RankScope – publish (${siteName})`,
-    nodes: [note, webhook, ids, isPing, pong, route, ...branches.flatMap((branch) => branch.nodes)],
+    nodes: [note, webhook, ids, isPing, pong, isMetrics, ...metrics.nodes, route, ...branches.flatMap((branch) => branch.nodes)],
     connections,
     settings: { executionOrder: 'v1' },
     pinData: {},

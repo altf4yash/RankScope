@@ -96,6 +96,8 @@ export async function inspectDomain(input, { useAi = true } = {}) {
         system: SYSTEM,
         schema: SCHEMA,
         prompt: briefFor(base.evidence, domain),
+        // Before the site exists: kept in the ledger without a site
+        spend: { feature: 'site-inspect' },
       });
       result = mergeSuggestion(base, data);
       usedAi = true;

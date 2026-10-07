@@ -15,6 +15,7 @@ import { api } from '@/lib/api';
 import { useBlockedReason } from '@/lib/auth';
 import { formatNumber, timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * AI visibility: the questions customers ask answer engines, and whether the answer cites us.
@@ -393,7 +394,7 @@ function Questions({ data, siteId, onChange }) {
   );
 
   const remove = async (question) => {
-    if (!window.confirm(`Stop tracking "${question.query}"? Its past results are kept.`)) return;
+    if (!(await confirmAction({ title: `Stop tracking "${question.query}"?`, description: 'Its past results are kept.', confirmLabel: 'Stop tracking' }))) return;
     try {
       await api.removeVisibilityQuestion(siteId, question.id);
       onChange();

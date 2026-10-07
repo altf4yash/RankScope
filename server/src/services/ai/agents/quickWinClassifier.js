@@ -60,9 +60,10 @@ function resolve(entries, recommendations, taken) {
   return out;
 }
 
-export async function classifyQuickWins(recommendations) {
+export async function classifyQuickWins(recommendations, spend = null) {
   const { data, usage } = await generateJson({
     label: 'ai:classifier',
+    spend,
     system: SYSTEM,
     schema: SCHEMA,
     prompt: `Recommendations:\n${JSON.stringify(

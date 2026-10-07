@@ -23,6 +23,8 @@ import { publicationStore } from '../../store/publicationStore.js';
 import { isEngineConfigured } from '../visibility/engine.js';
 import { startSweep } from '../visibility/index.js';
 import { runAlerts } from '../alerts/index.js';
+import { collectBlocker, collectResults } from '../marketing/dashboard/collect.js';
+import { publishingStore } from '../../store/publishingStore.js';
 import { estimateMonthly, monthStart, planFor, taskById } from './schedule.js';
 
 /**
@@ -172,6 +174,13 @@ const RUNNERS = {
     const { raised, checked } = await runAlerts(site);
     if (!checked.gsc && !checked.visibility) return skip('no Search Console week or second visibility sweep to compare yet');
     return raised.length ? `raised ${raised.length} alert(s)` : 'nothing new';
+  },
+  socialmetrics: async (site) => {
+    const connection = (await publishingStore.connections.find({ siteId: site.id, connector: 'n8n' }))[0] ?? null;
+    const blocker = collectBlocker(connection);
+    if (blocker) return skip(blocker);
+    const result = await collectResults(site, agentActor('scheduler'));
+    return `${result.accounts} account figure(s), ${result.posts} post(s)${result.errors.length ? `, ${result.errors.length} could not be read` : ''}`;
   },
   marketingplan: async (site) => {
     // Next week only, and never over a plan that already exists: a person may be editing it

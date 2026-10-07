@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, open, rename, stat, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -20,14 +20,35 @@ import { imageInfo, videoInfo } from './media.js';
 export const MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_UPLOAD_VIDEO_BYTES = 1024 * 1024 * 1024;
 
-const EXTENSIONS = { png: 'png', jpg: 'jpg', gif: 'gif', webp: 'webp', mp4: 'mp4', mov: 'mov', webm: 'webm' };
+const EXTENSIONS = { png: 'png', jpg: 'jpg', gif: 'gif', webp: 'webp', mp4: 'mp4', mov: 'mov', webm: 'webm', pdf: 'pdf' };
 /** A stored file's name: 32 hex characters and a known extension. Anything else is not ours. */
-export const MEDIA_FILE = /^[0-9a-f]{32}\.(png|jpg|gif|webp|mp4|mov|webm)$/;
+export const MEDIA_FILE = /^[0-9a-f]{32}\.(png|jpg|gif|webp|mp4|mov|webm|pdf)$/;
 
 export const mediaDir = () => config.media.dir;
 
 /** The address a network or n8n fetches the file from: the public base when set, else this server. */
 export const mediaUrl = (file) => `${config.publicBaseUrl || config.n8n.appUrl || `http://localhost:${config.port}`}/api/public/media/${file}`;
+
+/**
+ * One of our media links at the server's current public address: a link stored while the app ran on a
+ * laptop (http://localhost:5173/…) or under an older domain still works once it is deployed. Links that
+ * are not ours are returned as they are.
+ */
+export function currentMediaUrl(url) {
+  const ours = String(url ?? '').match(/\/api\/public\/media\/([0-9a-f]{32}\.(?:png|jpg|gif|webp|mp4|mov|webm))$/);
+  return ours ? mediaUrl(ours[1]) : url;
+}
+
+/** Whether a link points at this computer or a private network, which the networks' servers cannot reach. Pure. */
+export function isPrivateLink(url) {
+  let host;
+  try {
+    host = new URL(String(url)).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0|\[?::1\]?$)/.test(host) || host.endsWith('.local') || host.endsWith('.localhost');
+}
 
 /** A file name from the browser, kept only as a label. Pure. */
 export function cleanFileName(raw) {
@@ -67,8 +88,11 @@ async function readHead(file, bytes) {
  * Stores an upload streamed in `stream`. `declaredType` (the request's Content-Type) only chooses the size
  * limit; what the file is comes from its bytes. Returns what a media item holds:
  * `{ kind, url, name, size, format, width?, height? }`.
+ *
+ * `toJpeg` (render.js `convertToJpeg`, passed by the caller so this module needs no browser): a PNG,
+ * WebP or GIF is kept as a JPEG of the same picture, because Instagram takes only JPEG.
  */
-export async function storeUpload(stream, { declaredType = '', name = null } = {}) {
+export async function storeUpload(stream, { declaredType = '', name = null, toJpeg = null } = {}) {
   const video = /^video\//i.test(declaredType);
   if (!video && !/^image\//i.test(declaredType)) throw new HttpError(415, 'Upload an image (JPEG, PNG, GIF, WebP) or a video (MP4, MOV, WebM).');
   const max = video ? MAX_UPLOAD_VIDEO_BYTES : MAX_UPLOAD_IMAGE_BYTES;
@@ -90,13 +114,21 @@ export async function storeUpload(stream, { declaredType = '', name = null } = {
     if (image && (!image.width || !image.height)) throw new HttpError(415, 'That image could not be measured. Save it again as JPEG or PNG.');
     if (image && size > MAX_UPLOAD_IMAGE_BYTES) throw new HttpError(413, 'Images can be at most 15 MB.');
 
+    const label = cleanFileName(name) ?? null;
+    if (image && image.format !== 'jpg' && toJpeg) {
+      const converted = await toJpeg(await readFile(part), { mime: `image/${image.format === 'jpg' ? 'jpeg' : image.format}`, width: image.width, height: image.height }).catch(() => {
+        throw new HttpError(415, 'That image could not be converted to JPEG. Save it as JPEG and upload it again.');
+      });
+      await unlink(part).catch(() => {});
+      return storeBuffer(converted.buffer, { name: label && label.replace(/.(png|webp|gif)$/i, '.jpg'), format: 'jpg', width: converted.width, height: converted.height });
+    }
+
     const format = (image ?? clip).format;
     const file = `${id}.${EXTENSIONS[format]}`;
     await rename(part, path.join(dir, file));
-    const label = cleanFileName(name) ?? file;
     return image
-      ? { kind: 'image', url: mediaUrl(file), name: label, size, format, width: image.width, height: image.height }
-      : { kind: 'video', url: mediaUrl(file), name: label, size, format };
+      ? { kind: 'image', url: mediaUrl(file), name: label ?? file, size, format, width: image.width, height: image.height }
+      : { kind: 'video', url: mediaUrl(file), name: label ?? file, size, format };
   } catch (err) {
     await unlink(part).catch(() => {});
     // A dropped connection is the person's, not a bug
@@ -104,6 +136,55 @@ export async function storeUpload(stream, { declaredType = '', name = null } = {
     if (err.code === 'ERR_STREAM_PREMATURE_CLOSE' || err.code === 'ECONNRESET' || err.code === 'ECONNABORTED') throw new HttpError(400, 'The upload was interrupted. Try again.');
     throw err;
   }
+}
+
+/**
+ * Stores an image this server made (a drawn slide, a converted upload, a downloaded stock photo). The
+ * caller knows what it is; the bytes are still checked to be that image.
+ */
+export async function storeBuffer(buffer, { name = null, format, width, height }) {
+  const info = imageInfo(buffer);
+  if (!info || info.format !== format) throw new HttpError(500, `The stored image is not a ${format}.`);
+  const dir = mediaDir();
+  await mkdir(dir, { recursive: true });
+  const file = `${randomBytes(16).toString('hex')}.${EXTENSIONS[format]}`;
+  await writeFile(path.join(dir, file), buffer, { flag: 'wx' });
+  return { kind: 'image', url: mediaUrl(file), name: cleanFileName(name) ?? file, size: buffer.length, format, width: width ?? info.width, height: height ?? info.height };
+}
+
+/**
+ * Keeps a video this server made (the video engine's finished MP4): checked to be an MP4, then moved into
+ * the media folder under a random name. `file` must be on the same disk (the engine works in MEDIA_DIR).
+ */
+export async function storeVideoFile(file, { name = null, width = null, height = null, seconds = null } = {}) {
+  const head = await readHead(file, 64 * 1024);
+  if (videoInfo(head)?.format !== 'mp4') throw new HttpError(500, 'The finished video is not an MP4.');
+  const { size } = await stat(file);
+  const stored = `${randomBytes(16).toString('hex')}.mp4`;
+  await rename(file, path.join(mediaDir(), stored));
+  return { kind: 'video', url: mediaUrl(stored), name: cleanFileName(name) ?? stored, size, format: 'mp4', width, height, seconds };
+}
+
+/**
+ * Keeps a PDF this server made (a LinkedIn carousel's slides). `key` (32 hex) names it: the same slides give
+ * the same file, so publishing again reuses it rather than writing another.
+ */
+export async function storePdf(buffer, { key, name = null, pages = null }) {
+  if (!/^[0-9a-f]{32}$/.test(key ?? '')) throw new HttpError(500, 'A stored PDF needs a 32-hex key.');
+  if (buffer.subarray(0, 5).toString('latin1') !== '%PDF-') throw new HttpError(500, 'The made document is not a PDF.');
+  const dir = mediaDir();
+  await mkdir(dir, { recursive: true });
+  const file = `${key}.pdf`;
+  await writeFile(path.join(dir, file), buffer, { flag: 'wx' }).catch((err) => {
+    if (err.code !== 'EEXIST') throw err;
+  });
+  return { kind: 'document', url: mediaUrl(file), name: cleanFileName(name) ?? file, size: buffer.length, format: 'pdf', pages };
+}
+
+/** The bytes of one of our stored files, from its public link; null when the link is not ours. */
+export async function readStored(url) {
+  const file = await mediaFile(String(url ?? '').split('/').pop());
+  return file ? readFile(file) : null;
 }
 
 /** The stored file for a public request, or null when the name is not one of ours or it is gone. */

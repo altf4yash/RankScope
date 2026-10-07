@@ -209,6 +209,7 @@ export async function suggestBrand(site) {
       system: SYSTEM,
       schema: SCHEMA,
       prompt: promptFor(site, pages),
+      spend: { siteId: site.id, feature: 'brand' },
     });
     const suggestion = cleanSuggestion(data, site);
     // Markup still fills what the model left empty

@@ -338,6 +338,16 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
   }
 
   const approver = content.approvedBy && `${content.approvedBy}${content.approvedAt ? ` · ${timeAgo(content.approvedAt)}` : ''}`;
+  // What one-click publishing needs first: a video piece its video, a carousel its slides, a Story its frames
+  const attached = (content.media ?? []).filter((item) => item.url);
+  const notReady =
+    (content.body?.scenes?.length || content.body?.chapters?.length) && !attached.some((item) => item.kind === 'video')
+      ? 'Make or attach the video first'
+      : content.format === 'carousel' && attached.filter((item) => item.kind !== 'video').length < 2
+        ? 'Draw or attach the slides first'
+        : content.format === 'story' && !attached.length
+          ? 'Draw the Story frames (or attach a vertical video) first'
+          : null;
   const deliveries = view.deliveries ?? [];
   const where =
     deliveries.length > 1
@@ -369,8 +379,31 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" needs="approve" disabled={Boolean(busy)} onClick={() => run('approve', () => api.approveContent(siteId, content.id, { expectedHash: view.hash }), 'Approved')}>
-                {busy === 'approve' ? <Loader2 className="animate-spin" /> : <Check />} Approve
+              <Button
+                size="sm"
+                needs="approve"
+                disabled={Boolean(busy) || Boolean(notReady)}
+                title={notReady ?? 'Approve this version and post it now to every connected account that can take it'}
+                onClick={() =>
+                  run('publish', async () => {
+                    // One click: the approval is bound to this exact version, then it goes to every account
+                    // that can take it now (the server re-checks the approval before sending)
+                    await api.approveContent(siteId, content.id, { expectedHash: view.hash });
+                    const { destinations } = await api.contentDestinations(siteId, content.id);
+                    const ready = destinations.filter((entry) => entry.ok && entry.channelId && entry.publishNow);
+                    if (!ready.length) {
+                      toast.message('Approved. No connected account can post it right now: choose where and when below.');
+                      return;
+                    }
+                    await api.publishContentNow(siteId, content.id, { channelIds: ready.map((entry) => entry.channelId) });
+                    toast.success(`Approved and sent to ${ready.length === 1 ? ready[0].name : `${ready.length} accounts`}`);
+                  })
+                }
+              >
+                {busy === 'publish' ? <Loader2 className="animate-spin" /> : <Send />} Approve &amp; publish now
+              </Button>
+              <Button size="sm" variant="outline" needs="approve" disabled={Boolean(busy)} onClick={() => run('approve', () => api.approveContent(siteId, content.id, { expectedHash: view.hash }), 'Approved')}>
+                {busy === 'approve' ? <Loader2 className="animate-spin" /> : <Check />} Approve only
               </Button>
               <Button size="sm" variant="outline" needs="approve" onClick={() => setRejecting(true)}>
                 <X /> Reject…
@@ -630,9 +663,13 @@ export function MediaList({ siteId, content, onChanged, allowAdd = true }) {
           {item.url ? (
             <div className="flex items-center gap-2">
               {item.kind === 'video' ? (
-                <span className="flex size-14 shrink-0 items-center justify-center rounded border bg-muted">
-                  <Film className="size-5 text-muted-foreground" />
-                </span>
+                item.format === 'mp4' ? (
+                  <video src={item.url} controls preload="metadata" playsInline className={cn('shrink-0 rounded border bg-black', item.height > item.width ? 'h-40 w-auto' : 'h-24 w-auto')} />
+                ) : (
+                  <span className="flex size-14 shrink-0 items-center justify-center rounded border bg-muted">
+                    <Film className="size-5 text-muted-foreground" />
+                  </span>
+                )
               ) : (
                 <img src={item.url} alt={item.altText || ''} className="size-14 shrink-0 rounded border object-cover" loading="lazy" />
               )}
@@ -642,7 +679,7 @@ export function MediaList({ siteId, content, onChanged, allowAdd = true }) {
                 </a>
                 <div>
                   {item.kind === 'video'
-                    ? `video · ${item.format}${item.size ? ` · ${(item.size / 1048576).toFixed(1)} MB` : ''}`
+                    ? `video · ${item.format}${item.seconds ? ` · ${Math.round(item.seconds)}s` : ''}${item.size ? ` · ${(item.size / 1048576).toFixed(1)} MB` : ''}`
                     : `${item.width}×${item.height} ${item.format}`}
                 </div>
               </div>
@@ -764,6 +801,8 @@ export function PublishingHistory({ view }) {
                   </span>
                 </div>
                 {attempt.error && <p className="mt-1 text-red-600 dark:text-red-400">{attempt.error}</p>}
+                {/* It went out, but a step after it did not (a YouTube thumbnail the channel may not set) */}
+                {attempt.response?.warning && <p className="mt-1 text-amber-700 dark:text-amber-400">{attempt.response.warning}</p>}
                 {attempt.retryable && attempt.result === 'error' && <p className="text-xs text-muted-foreground">A passing failure: the publishing task retries it, up to three times.</p>}
                 {attempt.externalUrl && (
                   <a href={attempt.externalUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">

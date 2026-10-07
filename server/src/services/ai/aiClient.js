@@ -1,6 +1,7 @@
 import { config } from '../../config/index.js';
 import { logger } from '../../utils/logger.js';
 import { AiProviderError, PROVIDERS, PROVIDER_NAMES } from './providers.js';
+import { costOf, recordAiSpend } from './spend.js';
 
 /**
  * Thin, provider-agnostic wrapper: timeout, bounded retries with jittered backoff, and JSON parsing.
@@ -107,10 +108,12 @@ export function aiDescription() {
  * @param {object} options.schema    JSON Schema the output must match
  * @param {string} [options.label]   what this call is, for log lines
  * @param {string} [options.provider] a provider name to use instead of AI_PROVIDER, for this call only
+ * @param {object} [options.spend]   `{ siteId, feature, entityType?, entityId? }` for the spend ledger; every
+ *                                    charged attempt is recorded, a retried unusable answer included
  * @returns {Promise<{ data: object, usage: object|null, model: string, provider: string }>}
  * @throws {AiProviderError} when unconfigured, out of retries, timed out, or the JSON is unusable
  */
-export async function generateJson({ system, prompt, schema, label = 'ai', provider = null }) {
+export async function generateJson({ system, prompt, schema, label = 'ai', provider = null, spend = null }) {
   const active = activeProvider(provider ?? config.ai.provider);
   if (!active) throw new AiProviderError(`No API key for AI provider "${provider ?? config.ai.provider}"`);
 
@@ -134,6 +137,8 @@ export async function generateJson({ system, prompt, schema, label = 'ai', provi
         schema,
         signal: controller.signal,
       });
+      // Charged once the provider answered, whether or not the answer is usable
+      await recordAiSpend({ ...spend, label, provider: active.name, model: active.model }, costOf(usage));
 
       let data;
       try {

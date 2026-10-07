@@ -11,6 +11,7 @@ import { PageTitle, Panel, PanelHeader } from '@/components/shell';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Marketing agent: the toolkit (Postroom's modules). Every tool is rendered from the spec the server
@@ -196,6 +197,7 @@ function SiteTools({ siteId, sites }) {
   };
 
   const remove = async (id) => {
+    if (!(await confirmAction({ title: 'Delete this result?', description: 'The tool\'s answer is removed. This cannot be undone.' }))) return;
     try {
       await api.deleteToolRun(siteId, id);
       if (id === runId) setParam({ run: null });

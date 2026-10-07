@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * App settings (admins): the keys and limits that used to live in server/.env. A value saved here wins
@@ -290,7 +291,7 @@ function GroupPanel({ group, settings, vault, ai, onSaved }) {
             opening={opening === setting.key}
             onEdit={() => edit(setting)}
             onCancel={() => cancel(setting)}
-            onRemove={() => save({ [setting.key]: null })}
+            onRemove={async () => (await confirmAction({ title: `Remove the saved ${setting.label}?`, description: `${fallbackWords(setting)}. Anything that uses it stops working until a value is set again.`, confirmLabel: 'Remove' })) && save({ [setting.key]: null })}
           />
         ))}
       </div>

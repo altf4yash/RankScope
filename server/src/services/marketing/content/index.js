@@ -1,3 +1,5 @@
+import { aiSpent } from '../../ai/spend.js';
+import { monthStart } from '../../automation/schedule.js';
 import { config } from '../../../config/index.js';
 import { contentStore, CONTENT_LIST_FIELDS } from '../../../store/contentStore.js';
 import { draftStore } from '../../../store/draftStore.js';
@@ -190,7 +192,7 @@ async function writeArticle(site, row, brand) {
     author: site.name,
     jobId: null,
     pageId: null,
-  });
+  }, { spend: { siteId: site.id, feature: 'content', entityType: 'marketing_content', entityId: row.id } });
 
   let content = applyFills(generated.content, brand.finishing.facts).content;
   // Disclaimers close the article, verbatim, like every other piece
@@ -237,7 +239,8 @@ async function writeArticle(site, row, brand) {
 
 async function writeSocial(site, row, spec, brand) {
   const grounded = isGrounded();
-  let attempt = await writePiece({ spec, brief: row.brief, digest: brand.digest, brand: brand.finishing });
+  const spend = { siteId: site.id, feature: 'content', entityType: 'marketing_content', entityId: row.id };
+  let attempt = await writePiece({ spec, brief: row.brief, digest: brand.digest, brand: brand.finishing, spend });
   let quality = reviewContent({ spec, body: attempt.body, profile: brand.profile, grounded });
   const costs = [attempt.costUsd];
   let reason = 'generated';
@@ -245,7 +248,7 @@ async function writeSocial(site, row, spec, brand) {
   // One rewrite, instructed with the review's own findings, kept only if it does better
   const notes = revisionNotesFor(quality);
   if (!quality.passed && notes.length) {
-    const second = await writePiece({ spec, brief: row.brief, digest: brand.digest, brand: brand.finishing, revision: { previous: attempt.body, notes } });
+    const second = await writePiece({ spec, brief: row.brief, digest: brand.digest, brand: brand.finishing, revision: { previous: attempt.body, notes }, spend });
     const secondQuality = reviewContent({ spec, body: second.body, profile: brand.profile, grounded });
     costs.push(second.costUsd);
     if ((secondQuality.passed && !quality.passed) || secondQuality.score > quality.score) {
@@ -317,7 +320,9 @@ async function runJob({ siteId, contentId, actor, previousStatus = null }) {
       summary: `Wrote "${result.title}" for ${spec.label} — ${result.quality.passed ? 'passed' : 'did not pass'} the AI review`,
       details: { quality: result.quality.score, issues: result.quality.issues.length, costUsd: result.costUsd, version },
     });
-    logger.info(`Content: ${site.domain} ${spec.label} "${result.title}" — quality ${result.quality.score}${result.costUsd ? `, $${result.costUsd.toFixed(4)}` : ''}`);
+    logger.info(`Content: ${site.domain} ${spec.label} "${result.title}" — quality ${result.quality.score}${result.costUsd ? `, ${result.costUsd.toFixed(4)}` : ''}`);
+    // The media agent makes its pictures or video next (loaded here: it builds on this module)
+    if (spec.route !== 'draft' && result.status === 'pending_approval') import('../media/auto.js').then(({ autoMedia }) => autoMedia(site, contentId)).catch(() => {});
   } catch (err) {
     const { message } = describeProviderError(err);
     await contentStore.items.update(siteId, contentId, {
@@ -790,6 +795,7 @@ export async function optimizeForReach(site, id, actor) {
       schema: reachSchema(spec),
       prompt: reachPrompt({ spec, body: row.body ?? {}, digest: brand.digest }),
       provider,
+      spend: { siteId: site.id, feature: 'content', entityType: 'marketing_content', entityId: row.id },
     });
   } catch (err) {
     throw new HttpError(502, `The final check could not run: ${describeProviderError(err).message}`);
@@ -851,7 +857,7 @@ export async function optimizeForReach(site, id, actor) {
   return { content: updated, reach };
 }
 
-const ATTACHMENT_KEYS = ['url', 'kind', 'width', 'height', 'size', 'format', 'name'];
+const ATTACHMENT_KEYS = ['url', 'kind', 'width', 'height', 'size', 'format', 'name', 'seconds', 'drawn', 'credit', 'aiGenerated'];
 
 /** Media items with the attached image of the item at the same position kept. Pure. */
 export function keepAttachments(next = [], previous = []) {
@@ -866,29 +872,18 @@ export function keepAttachments(next = [], previous = []) {
 const MAX_MEDIA_ITEMS = 20;
 
 /**
- * Attaches a real image or video to one of the media items the piece describes (or detaches it,
- * `url: null`). A link is fetched and measured first; an upload (`upload`, called once the piece and
- * position are known to be attachable) is stored on this server. It changes what would be published, so
- * a piece that was approved goes back for approval — the approver approves the post with its picture.
+ * Replaces a piece's media under the same rules wherever it changes: only while the piece can be edited,
+ * never on an article (its images belong to the content pipeline), and an approved piece goes back for
+ * approval, because the approver approves the post with its pictures. `build(row, spec)` returns the
+ * new media list (and may store files); `describe(media)` the audit summary and details.
  */
-export async function attachMedia(site, id, index, body = {}, actor, upload = null) {
+export async function setMedia(site, id, build, actor, { action, describe }) {
   const row = await findContent(site, id);
   enforce('edit', row);
   const spec = specFor(row.platform, row.format);
   if (spec.route === 'draft') throw new HttpError(409, 'Articles get their images in the content pipeline.');
-  const position = Number(index);
-  const count = (row.media ?? []).length;
-  // One past the end adds media the piece did not describe (a post sent from Tools describes none)
-  const adding = position === count && Boolean(upload || body.url);
-  if (!Number.isInteger(position) || position < 0 || (position >= count && !adding)) throw new HttpError(404, 'No such media item on this piece.');
-  if (adding && count >= MAX_MEDIA_ITEMS) throw new HttpError(409, `A piece can carry at most ${MAX_MEDIA_ITEMS} images or videos.`);
-
-  // An image is measured; a video is identified from its first bytes (Reels and YouTube need one)
-  const image = upload ? await upload() : body.url ? await inspectMedia(body.url) : null;
-  const strip = (item) => Object.fromEntries(Object.entries(item).filter(([key]) => !ATTACHMENT_KEYS.includes(key)));
-  const media = adding
-    ? [...(row.media ?? []), { type: image.kind, ...image }]
-    : row.media.map((item, i) => (i === position ? (image ? { ...strip(item), ...image } : strip(item)) : item));
+  const media = await build(row, spec);
+  if (media.length > MAX_MEDIA_ITEMS) throw new HttpError(409, `A piece can carry at most ${MAX_MEDIA_ITEMS} images or videos.`);
   const wasApproved = row.status === 'approved' || row.status === 'publish_failed';
   if (row.status === 'publish_failed') await cancelOpenDeliveries(site, id);
 
@@ -898,17 +893,81 @@ export async function attachMedia(site, id, index, body = {}, actor, upload = nu
     ...(wasApproved ? { status: 'pending_approval', approvalStatus: 'pending', ...CLEAR_APPROVAL } : {}),
     ...(row.status === 'publish_failed' ? { externalId: null, publishedUrl: null } : {}),
   });
+  const { summary, details } = describe(media, row);
   recordEvent({
     actor,
     siteId: site.id,
-    action: image ? 'marketing.content.attach' : 'marketing.content.detach',
+    action,
     entityType: 'marketing_content',
     entityId: id,
     platform: row.platform,
-    summary: `${image ? `${upload ? 'Uploaded' : 'Attached'} ${image.kind === 'video' ? `a ${image.format} video` : `a ${image.width}×${image.height} ${image.format}`} to` : 'Removed an attachment from'} "${row.title}"${wasApproved ? '; it needs approving again' : ''}`,
-    details: image ? { index: position, url: image.url, kind: image.kind, width: image.width ?? null, height: image.height ?? null } : { index: position },
+    summary: `${summary} "${row.title}"${wasApproved ? '; it needs approving again' : ''}`,
+    details,
   });
   return updated;
+}
+
+/**
+ * The piece, if its media may change now (checked before a long job starts; `setMedia` checks again when
+ * the job ends, since the piece may have been approved or locked meanwhile).
+ */
+export async function editableContent(site, id) {
+  const row = await findContent(site, id);
+  enforce('edit', row);
+  const spec = specFor(row.platform, row.format);
+  if (spec.route === 'draft') throw new HttpError(409, 'Articles get their images in the content pipeline.');
+  return { row, spec };
+}
+
+/** Attachment fields dropped from a media item, leaving what the piece described. Pure. */
+export const stripAttachment = (item) => Object.fromEntries(Object.entries(item).filter(([key]) => !ATTACHMENT_KEYS.includes(key)));
+
+/**
+ * Where an image goes: `index` when it names an item or one past the end (media the piece did not
+ * describe), else the first item with nothing attached, else the end. Throws for anything else. Pure.
+ */
+export function mediaPosition(media, index, { adding = true } = {}) {
+  const count = (media ?? []).length;
+  if (index === undefined || index === null || index === '') {
+    const free = (media ?? []).findIndex((item) => !item.url);
+    return free === -1 ? count : free;
+  }
+  const position = Number(index);
+  if (!Number.isInteger(position) || position < 0 || position > count || (position === count && !adding)) throw new HttpError(404, 'No such media item on this piece.');
+  return position;
+}
+
+/**
+ * Attaches a real image or video to one of the media items the piece describes (or detaches it,
+ * `url: null`). A link is fetched and measured first; an upload (`upload`, called once the piece and
+ * position are known to be attachable) is stored on this server.
+ */
+export async function attachMedia(site, id, index, body = {}, actor, upload = null) {
+  let image = null;
+  let position = null;
+  return setMedia(
+    site,
+    id,
+    async (row) => {
+      // One past the end adds media the piece did not describe (a post sent from Tools describes none)
+      position = mediaPosition(row.media, index, { adding: Boolean(upload || body.url) });
+      // An image is measured; a video is identified from its first bytes (Reels and YouTube need one)
+      image = upload ? await upload() : body.url ? await inspectMedia(body.url) : null;
+      return position === (row.media ?? []).length
+        ? [...(row.media ?? []), { type: image.kind, ...image }]
+        : row.media.map((item, i) => (i === position ? (image ? { ...stripAttachment(item), ...image } : stripAttachment(item)) : item));
+    },
+    actor,
+    {
+      action: upload || body.url ? 'marketing.content.attach' : 'marketing.content.detach',
+      describe: () => ({
+        summary: image
+          ? `${upload ? 'Uploaded' : 'Attached'} ${image.kind === 'video' ? `a ${image.format} video` : `a ${image.width}×${image.height} ${image.format}`} to`
+          : 'Removed an attachment from',
+        details: image ? { index: position, url: image.url, kind: image.kind, width: image.width ?? null, height: image.height ?? null } : { index: position },
+      }),
+    },
+  );
 }
 
 export async function removeContent(site, id, actor) {
@@ -931,6 +990,18 @@ async function settle(site, row) {
   const failed = { status: row.version ? 'draft' : 'failed', error: 'Writing was interrupted (the server restarted). Regenerate it.' };
   await contentStore.items.update(site.id, row.id, failed);
   return { ...row, ...failed };
+}
+
+/**
+ * What writing content has cost this site: every write, rewrite and final check, deleted pieces included
+ * (read from the AI spend ledger, never by adding up the pieces that are left).
+ */
+export async function contentSpend(site, now = new Date()) {
+  const [totalUsd, monthUsd] = await Promise.all([
+    aiSpent(site.id, { feature: 'content' }),
+    aiSpent(site.id, { feature: 'content', since: monthStart(now) }),
+  ]);
+  return { totalUsd, monthUsd };
 }
 
 export async function listContent(site, { status = null, platform = null, campaignId = null, planId = null } = {}) {

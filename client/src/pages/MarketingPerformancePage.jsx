@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ExternalLink, Gauge, Loader2, Pencil, Save, Target } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Gauge, Loader2, Pencil, RefreshCw, Save, Target } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -77,10 +77,57 @@ export function MarketingPerformancePage() {
   return <SitePerformance key={siteId} siteId={siteId} sites={sites} />;
 }
 
+/** Where the numbers come from: the daily collection from n8n, when it last ran, and what it could not read. */
+function CollectionLine({ collection }) {
+  const { blocker, last } = collection;
+  if (blocker) {
+    return (
+      <p className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+        <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+        <span>Numbers are not collected from the platforms yet: {blocker}. Until then, type them in with "Update numbers".</span>
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-1 text-xs text-muted-foreground">
+      <p>
+        Collected from Facebook, Instagram and YouTube through n8n once a day
+        {last ? ` · last ${timeAgo(last.collectedAt)}: ${last.accounts} account figure${last.accounts === 1 ? '' : 's'}, ${last.posts} post${last.posts === 1 ? '' : 's'}` : ' · not collected yet'}. LinkedIn follows when its page access is approved.
+      </p>
+      {last?.errors?.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-amber-700 dark:text-amber-400">{last.errors.length} could not be read</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {last.errors.map((error) => (
+              <li key={error}>{error}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function SitePerformance({ siteId, sites }) {
   const site = sites.find((entry) => entry.id === siteId);
   const [data, setData] = useState(null);
   const [editing, setEditing] = useState(null); // 'numbers' | 'targets'
+  const [collecting, setCollecting] = useState(false);
+
+  const collect = async () => {
+    setCollecting(true);
+    try {
+      const { collected, dashboard } = await api.collectMarketingResults(siteId);
+      setData(dashboard);
+      const read = `${collected.accounts} account figure${collected.accounts === 1 ? '' : 's'}, ${collected.posts} post${collected.posts === 1 ? '' : 's'}`;
+      if (collected.errors.length) toast.warning(`Collected ${read}; ${collected.errors.length} could not be read`);
+      else toast.success(`Collected ${read}`);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setCollecting(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -103,6 +150,17 @@ function SitePerformance({ siteId, sites }) {
         actions={
           <>
             <SiteSelect siteId={siteId} sites={sites} section="performance" />
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8"
+              needs="write"
+              onClick={collect}
+              disabled={!data || collecting || Boolean(data?.collection?.blocker)}
+              title={data?.collection?.blocker ? `Can't collect yet: ${data.collection.blocker}` : 'Ask n8n for the latest followers, views, likes and comments (it also runs daily on its own)'}
+            >
+              {collecting ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Collect now
+            </Button>
             <Button size="sm" variant="outline" className="h-8" needs="write" onClick={() => setEditing('targets')} disabled={!data}>
               <Target className="size-3.5" /> Targets
             </Button>
@@ -112,6 +170,8 @@ function SitePerformance({ siteId, sites }) {
           </>
         }
       />
+
+      {data?.collection && <CollectionLine collection={data.collection} />}
 
       {!data ? (
         <Skeleton className="h-96 rounded-lg" />
