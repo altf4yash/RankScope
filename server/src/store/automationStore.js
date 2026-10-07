@@ -137,40 +137,22 @@ class MySqlAutomationStore {
   /**
    * What this site has actually been charged since `from`, across every paid feature.
    *
-   * Two sources because there are two things that spend: writing drafts and running sweeps. Both
-   * record the provider's own reported cost, so this is measured rather than estimated.
+   * Two sources: the AI spend ledger (every model call, migration 020) and the visibility sweeps (they call
+   * Perplexity directly). Both hold the provider's own reported cost, and neither loses a row when the thing
+   * a call produced is deleted, so deleting a piece never gives budget back.
    */
   async spendSince(siteId, fromIso) {
     const from = toSql(fromIso);
-    const [[drafts], [sweeps], [research], [plans], [content], [campaigns], [tools]] = await Promise.all([
+    const [[ledger], [sweeps]] = await Promise.all([
+      // A missing table (a failed migration) counts as nothing spent rather than breaking the budget check
       this.#pool
-        .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM drafts WHERE site_id = ? AND created_at >= ?', [siteId, from])
-        .then(([rows]) => rows),
+        .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM ai_spend WHERE site_id = ? AND created_at >= ?', [siteId, from])
+        .then(([rows]) => rows, () => [{ total: 0 }]),
       this.#pool
         .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM visibility_sweeps WHERE site_id = ? AND started_at >= ?', [siteId, from])
         .then(([rows]) => rows),
-      // Marketing agent spend: trend research and AI planning. Missing tables (a failed migration)
-      // count as nothing spent rather than breaking the whole budget check
-      this.#pool
-        .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM marketing_research_runs WHERE site_id = ? AND created_at >= ?', [siteId, from])
-        .then(([rows]) => rows, () => [{ total: 0 }]),
-      this.#pool
-        .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM marketing_plans WHERE site_id = ? AND created_at >= ?', [siteId, from])
-        .then(([rows]) => rows, () => [{ total: 0 }]),
-      // Content writing is billed per piece; blog articles are counted once, through `drafts` above
-      this.#pool
-        .execute("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM marketing_content WHERE site_id = ? AND created_at >= ? AND draft_id IS NULL", [siteId, from])
-        .then(([rows]) => rows, () => [{ total: 0 }]),
-      // A campaign build's cost rides in its brief
-      this.#pool
-        .execute("SELECT COALESCE(SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(brief, '$.costUsd')) AS DECIMAL(10,5))), 0) AS total FROM marketing_campaigns WHERE site_id = ? AND created_at >= ? AND JSON_TYPE(JSON_EXTRACT(brief, '$.costUsd')) IN ('DOUBLE','INTEGER','DECIMAL')", [siteId, from])
-        .then(([rows]) => rows, () => [{ total: 0 }]),
-      // The marketing toolkit (Growth Planner and the phase 7 tools)
-      this.#pool
-        .execute('SELECT COALESCE(SUM(cost_usd), 0) AS total FROM marketing_tool_runs WHERE site_id = ? AND created_at >= ?', [siteId, from])
-        .then(([rows]) => rows, () => [{ total: 0 }]),
     ]);
-    return [drafts, sweeps, research, plans, content, campaigns, tools].reduce((sum, row) => sum + Number(row.total ?? 0), 0);
+    return [ledger, sweeps].reduce((sum, row) => sum + Number(row.total ?? 0), 0);
   }
 }
 

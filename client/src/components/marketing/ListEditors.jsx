@@ -6,6 +6,7 @@ import { Switch } from '@/components/ui/switch';
 import { Panel, PanelHeader, StateDot } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { AreaField, ChipGroup, SelectField, TextField, fromLines, toLines } from './fields';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Offerings and personas: short lists edited in place.
@@ -189,7 +190,7 @@ export function OfferingsPanel({ offerings, categories, suggestions = [], onCrea
               </div>
               <RowActions
                 onEdit={() => setEditing(offering.id)}
-                onRemove={() => attempt(() => onRemove(offering.id), `Removed "${offering.name}"`)}
+                onRemove={async () => (await confirmAction({ title: `Remove "${offering.name}"?`, description: 'The agents stop writing about it. This cannot be undone.', confirmLabel: 'Remove' })) && attempt(() => onRemove(offering.id), `Removed "${offering.name}"`)}
               />
             </li>
           ),
@@ -310,7 +311,7 @@ export function PersonasPanel({ personas, platforms, suggestions = [], onCreate,
               </div>
               <RowActions
                 onEdit={() => setEditing(persona.id)}
-                onRemove={() => attempt(() => onRemove(persona.id), `Removed "${persona.name}"`)}
+                onRemove={async () => (await confirmAction({ title: `Remove the persona "${persona.name}"?`, description: 'The agents stop writing for it. This cannot be undone.', confirmLabel: 'Remove' })) && attempt(() => onRemove(persona.id), `Removed "${persona.name}"`)}
               />
             </li>
           ),

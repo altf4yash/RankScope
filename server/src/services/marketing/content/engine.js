@@ -155,13 +155,14 @@ export const titleOf = (body, brief) => clean(body.title || body.titles?.[0] || 
  * One paid call: write the piece and finish it.
  * @returns {Promise<{ body, provider, model, costUsd }>}
  */
-export async function writePiece({ spec, brief, digest, brand, revision = null }) {
+export async function writePiece({ spec, brief, digest, brand, revision = null, spend = null }) {
   const grounded = isGrounded();
   const { data, usage, provider, model } = await generateJson({
     label: `marketing:${spec.platform}/${spec.format}`,
     system: systemFor(spec, { grounded }),
     schema: spec.schema,
     prompt: promptFor(brief, spec, { digest, revision }),
+    spend,
   });
   return {
     body: finishPiece(data, spec, brand),

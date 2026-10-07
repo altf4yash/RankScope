@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { BrandKitPanel } from '@/components/marketing/BrandKitPanel';
 import { BrandOverview, CompletenessPanel } from '@/components/marketing/BrandOverview';
 import { FactsPanel } from '@/components/marketing/FactsPanel';
 import { OfferingsPanel, PersonasPanel } from '@/components/marketing/ListEditors';
@@ -28,6 +29,7 @@ const TABS = [
   { id: 'offerings', label: 'Offerings' },
   { id: 'audience', label: 'Audience' },
   { id: 'facts', label: 'Facts' },
+  { id: 'kit', label: 'Brand kit' },
 ];
 
 /** Which tab fixes each completeness item. */
@@ -208,6 +210,7 @@ function SiteBrand({ siteId, sites }) {
           onRemove={mutate((id) => api.removePersona(siteId, id))}
         />
       )}
+      {tab === 'kit' && <BrandKitPanel siteId={siteId} />}
       {tab === 'facts' && (
         <FactsPanel
           facts={brand.facts}

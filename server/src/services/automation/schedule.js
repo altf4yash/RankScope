@@ -107,6 +107,15 @@ export const TASKS = [
     requires: null,
   },
   {
+    id: 'socialmetrics',
+    label: 'Collect social results',
+    description: 'Ask n8n for followers, and each recent post’s views, likes, comments and shares, on Facebook, Instagram and YouTube.',
+    recommended: 'daily',
+    why: 'Free: n8n reads the numbers with the sign-ins it already has. Performance and the agent report show them; posts are followed for 30 days.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
     id: 'marketingplan',
     label: 'Plan next week’s marketing',
     description: 'Research, then draft a content plan for next week, for a person to review and accept.',

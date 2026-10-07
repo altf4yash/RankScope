@@ -2,6 +2,7 @@ import { approve, reject, withdraw } from '../services/marketing/approval/index.
 import { check } from '../services/marketing/approval/rules.js';
 import { attachMedia, optimizeForReach } from '../services/marketing/content/index.js';
 import { storeUpload } from '../services/marketing/publishing/uploads.js';
+import { jpegForUploads } from '../services/marketing/media/index.js';
 import { getConnector } from '../integrations/index.js';
 import { manualConnector } from '../integrations/manual/index.js';
 import {
@@ -21,6 +22,7 @@ import { accountsOf } from '../integrations/n8n/shape.js';
 import { setupN8n } from '../integrations/n8n/setup.js';
 import { recentInbound } from '../services/marketing/inbound/index.js';
 import { getDashboard, saveNumbers, saveTargets } from '../services/marketing/dashboard/index.js';
+import { collectResults } from '../services/marketing/dashboard/collect.js';
 import { publishingStore } from '../store/publishingStore.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
@@ -66,7 +68,8 @@ export const marketingPublishingController = {
    */
   async uploadMedia(req, res) {
     const site = await findSite(req.params.id);
-    const upload = () => storeUpload(req, { declaredType: req.get('content-type') ?? '', name: req.get('x-file-name') });
+    // A PNG, WebP or GIF is kept as JPEG: Instagram takes only JPEG
+    const upload = () => storeUpload(req, { declaredType: req.get('content-type') ?? '', name: req.get('x-file-name'), toJpeg: jpegForUploads });
     res.json({ content: await attachMedia(site, req.params.contentId, req.params.index, {}, req.actor, upload) });
   },
 
@@ -185,6 +188,12 @@ export const marketingPublishingController = {
   async dashboard(req, res) {
     const site = await findSite(req.params.id);
     res.json(await getDashboard(site));
+  },
+
+  /** POST /dashboard/collect — ask n8n for the latest numbers now (the daily task does it on its own) */
+  async collect(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ collected: await collectResults(site, req.actor), dashboard: await getDashboard(site) });
   },
 
   /** PUT /dashboard/targets `{ followers?, viewsPerPost?, likesPerPost?, watchMinutesPerVideo? }` */

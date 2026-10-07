@@ -1,0 +1,86 @@
+import { agentActor } from '../../audit/index.js';
+import { logger } from '../../../utils/logger.js';
+import { contentStore } from '../../../store/contentStore.js';
+import { hasVideoScript } from '../video/plan.js';
+import { startVideo } from '../video/index.js';
+import { drawCard, drawSlides, drawStory, getKit, suggestPhotos } from './index.js';
+import { isPixabayConfigured } from './pixabay.js';
+
+/**
+ * The media agent: as soon as the content agent has written a piece that passed its review, it makes the
+ * piece's pictures or video, so the piece reaches the approval queue ready to publish in one click.
+ * Only the free paths (code-drawn images, stock photos and footage, the Google voice); the brand kit's
+ * "make media automatically" switch turns it off. Failures are logged, never thrown: the piece is still
+ * there to finish by hand.
+ *
+ *   a script (Reel, Short, YouTube)  → the video; a long YouTube video also gets its thumbnail (the title on a photo)
+ *   a carousel                       → its slides
+ *   a Story                          → its frames
+ *   a post that describes an image   → a card: a stock photo with the headline over it, or the bold style
+ */
+
+const ACTOR = agentActor('media-agent');
+const IMAGE_SLOT = /image|graphic|photo|thumbnail|slide/i;
+
+/** The opening line of a post, as a card headline. Pure. */
+export function cardHeadline(row) {
+  const body = row.body ?? {};
+  const text = body.hook || body.caption || body.text || body.body || row.title || '';
+  const first = String(text).split(/(?<=[.?!])\s|\n/)[0]?.trim() ?? '';
+  return (first.length > 120 ? `${first.slice(0, 117).replace(/\s+\S*$/, '')}…` : first) || String(row.title ?? '').slice(0, 120);
+}
+
+/** A long YouTube video's thumbnail words: its first title (YouTube shows the title beside it anyway). Pure. */
+export function thumbnailHeadline(row) {
+  const title = String(row.body?.titles?.[0] || row.title || '').trim();
+  return title.length > 70 ? `${title.slice(0, 67).replace(/\s+\S*$/, '')}…` : title;
+}
+
+/** Where a long YouTube video's thumbnail goes: its picture slot without one, else a new one. Pure. */
+export function thumbnailIndex(row) {
+  const media = row.media ?? [];
+  if (media.some((item) => item.url && item.kind !== 'video')) return null;
+  const slot = media.findIndex((item) => !item.url && /thumbnail/i.test(`${item.type} ${item.description}`));
+  return slot >= 0 ? slot : media.length;
+}
+
+/** What the media agent would make for a piece: 'video', 'slides', 'story', 'card' or null. Pure. */
+export function plannedMedia(row) {
+  if (hasVideoScript(row)) return 'video';
+  if (row.format === 'carousel' && (row.body?.slides ?? []).length >= 2) return 'slides';
+  if (row.format === 'story' && (row.body?.frames ?? []).some((frame) => String(frame?.text ?? '').trim())) return 'story';
+  if ((row.media ?? []).some((item) => !item.url && IMAGE_SLOT.test(item.type ?? ''))) return 'card';
+  return null;
+}
+
+export async function autoMedia(site, contentId) {
+  try {
+    const { kit } = await getKit(site);
+    if (kit.autoMedia === false) return null;
+    const row = await contentStore.items.get(site.id, contentId);
+    if (!row || row.status !== 'pending_approval') return null;
+    const kind = plannedMedia(row);
+    const firstPhoto = async (index) => (isPixabayConfigured() ? ((await suggestPhotos(site, contentId, { index }).catch(() => ({ photos: [] }))).photos[0]?.id ?? null) : null);
+    if (kind === 'video') {
+      // The thumbnail first: it is quick, and the video job reads the piece again when it ends
+      const index = row.platform === 'youtube' && row.format === 'video' ? thumbnailIndex(row) : null;
+      if (index !== null) {
+        const photoId = await firstPhoto(index);
+        await drawCard(site, contentId, { index, template: photoId ? 'photo' : 'bold', heading: thumbnailHeadline(row), body: '', photoId }, ACTOR).catch((err) => logger.warn(`media agent: thumbnail for ${contentId}: ${err.message}`));
+      }
+      return await startVideo(site, contentId, ACTOR);
+    }
+    if (kind === 'slides') return await drawSlides(site, contentId, {}, ACTOR);
+    if (kind === 'story') return await drawStory(site, contentId, { photoId: await firstPhoto(undefined) }, ACTOR);
+    if (kind === 'card') {
+      const index = row.media.findIndex((item) => !item.url && IMAGE_SLOT.test(item.type ?? ''));
+      // The photo a person would be offered first (the best tag match for what the slot describes)
+      const photoId = await firstPhoto(index);
+      return await drawCard(site, contentId, { index, template: photoId ? 'photo' : 'bold', heading: cardHeadline(row), body: '', photoId }, ACTOR);
+    }
+    return null;
+  } catch (err) {
+    logger.warn(`media agent: ${site.domain} piece ${contentId}: ${err.message}`);
+    return null;
+  }
+}

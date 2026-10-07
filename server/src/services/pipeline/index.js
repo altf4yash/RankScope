@@ -100,7 +100,7 @@ async function write(site, brief, { tone, length, revision = null }) {
     pageId: null,
     // Only set on a second pass, and it carries the first attempt and its faults
     revision,
-  });
+  }, { spend: { siteId: site.id, feature: 'draft' } });
 
   return {
     generated,

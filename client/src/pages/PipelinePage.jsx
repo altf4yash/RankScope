@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * The content pipeline: the agent picks a gap, writes against it, scores what it wrote, and leaves it
@@ -180,6 +181,7 @@ function SitePipeline({ siteId, sites }) {
   };
 
   const remove = async (draft) => {
+    if (!(await confirmAction({ title: `Delete the draft "${draft.title ?? 'untitled'}"?`, description: 'The draft and its reviews are removed. This cannot be undone.' }))) return;
     setBusy(`del:${draft.id}`);
     try {
       await api.deleteDraft(siteId, draft.id);

@@ -186,6 +186,7 @@ export async function researchTrends({ site, brand, market, from, days = 56, foc
       system: SYSTEM,
       schema: SCHEMA,
       prompt: promptFor({ site, brand, market, from, days, focus }),
+      spend: { siteId: site.id, feature: 'research' },
     });
     const verified = verifyTrends(data, retrievedHosts(sources), { from, days, categories: site.categories ?? [] });
     logger.info(

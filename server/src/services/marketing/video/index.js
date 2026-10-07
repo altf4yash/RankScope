@@ -1,0 +1,280 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { logger } from '../../../utils/logger.js';
+import { HttpError } from '../../../utils/errors.js';
+import { editableContent, mediaPosition, setMedia, stripAttachment } from '../content/index.js';
+import { assetsFor, getKit, tagFit } from '../media/index.js';
+import { downloadClip, searchClips } from '../media/pixabay.js';
+import { renderJpeg, renderPng } from '../media/render.js';
+import { cardHtml } from '../media/templates.js';
+import { mediaDir, storeVideoFile } from '../publishing/uploads.js';
+import { backgroundArgs, concatList, joinArgs, musicArgs, sceneArgs } from './compose.js';
+import { ffmpeg } from './ffmpeg.js';
+import { backdropHtml, captionHtml, sceneOverlayHtml } from './overlays.js';
+import { captionChunks, readingSeconds, videoPlan } from './plan.js';
+import { synthesize } from './tts.js';
+import { aiClip, clipDuration, isFalConfigured } from '../premium/fal.js';
+import { DEFAULT_ELEVEN_VOICE, elevenMusic, elevenSpeak, isElevenConfigured } from '../premium/eleven.js';
+import { assertBudget, estimateVideo, prices, recordSpend } from '../premium/index.js';
+import { config } from '../../../config/index.js';
+
+/**
+ * M8 video engine: a Reel, Short or YouTube video made from the approved script, for free.
+ *
+ *   1. each scene's words are spoken (Google Text-to-Speech) and the scene lasts as long as they take
+ *   2. stock footage for what the scene says is filmed (Pixabay; a new clip every ~7 seconds), or the
+ *      brand's backdrop when none is found
+ *   3. the logo, the scene's on-screen line and timed captions are drawn over it (the brand kit)
+ *   4. ffmpeg encodes each scene and joins them, with the end card (the call to action) last
+ *   5. the MP4 is kept with the piece (an approved piece goes back for approval)
+ *
+ * A render takes from under a minute (a Reel) to several (a long video), so it runs in the background,
+ * one at a time, and the screen polls its progress. Jobs live in memory: a restart forgets one in flight.
+ */
+
+const jobs = new Map(); // contentId -> job
+let queue = Promise.resolve();
+const CLIP_SECONDS = 7;
+const END_CARD_SECONDS = 2.5;
+
+const publicJob = (job) => (job ? { id: job.id, contentId: job.contentId, status: job.status, step: job.step, progress: job.progress, error: job.error, startedAt: job.startedAt, finishedAt: job.finishedAt, seconds: job.seconds ?? null, voice: job.voice, captions: job.captions, hook: job.hook, music: job.music, estimateUsd: job.estimateUsd ?? 0, spentUsd: job.spentUsd ?? 0 } : null);
+
+/** The latest video job for a piece, or null. */
+export const videoJob = (contentId) => publicJob(jobs.get(contentId));
+
+/** For tests: replace the voice and the footage search (no network, no spend). */
+let services = { synthesize, searchClips, downloadClip, elevenSpeak, aiClip, elevenMusic };
+export function _useVideoServices(overrides) {
+  services = { synthesize, searchClips, downloadClip, elevenSpeak, aiClip, elevenMusic, ...overrides };
+}
+
+/**
+ * Starts making the video for a piece. Returns the job at once; `videoJob` reports how it goes.
+ * `voice`: spoken or silent; `captions`: the script shown as captions or not; premium `hook` (an AI clip for
+ * the opening scene) and `music` (a background track). The brand kit's choices when not given; a premium
+ * default applies only when its service is set up. Premium is estimated and checked against the month's
+ * budget here, so an over-budget video is refused at once rather than failing half-way.
+ */
+export async function startVideo(site, contentId, actor, { voice, captions, hook, music } = {}) {
+  const { row } = await editableContent(site, contentId);
+  const plan = videoPlan(row, { categories: site.categories ?? [] });
+  const running = jobs.get(contentId);
+  if (running && ['queued', 'running'].includes(running.status)) return publicJob(running);
+  const { kit } = await getKit(site);
+  const withVoice = voice === undefined ? kit.videoVoice !== false : Boolean(voice);
+  const withCaptions = captions === undefined ? kit.videoCaptions !== false : Boolean(captions);
+  const withHook = hook === undefined ? Boolean(kit.videoHookClip) && isFalConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(hook);
+  const withMusic = music === undefined ? Boolean(kit.videoMusic) && isElevenConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(music);
+  const premiumVoice = withVoice && kit.voice?.provider === 'elevenlabs';
+  if (withHook && !isFalConfigured()) throw new HttpError(409, 'The AI opening clip needs the fal.ai API key (App settings → Media).');
+  if ((withMusic || premiumVoice) && !isElevenConfigured()) throw new HttpError(409, `${withMusic ? 'Background music' : 'The ElevenLabs voice'} needs the ElevenLabs API key (App settings → Media).`);
+  const plannedSeconds = plan.scenes.reduce((sum, scene) => sum + (withVoice ? Math.max(scene.seconds, scene.narration.length / 15) : readingSeconds(scene)), 0) + END_CARD_SECONDS;
+  const estimateUsd = estimateVideo({
+    hookSeconds: withHook ? Number.parseInt(clipDuration(plan.scenes[0]?.seconds ?? 4), 10) : 0,
+    musicSeconds: withMusic ? plannedSeconds : 0,
+    voiceCharacters: premiumVoice ? plan.scenes.reduce((sum, scene) => sum + scene.narration.length, 0) : 0,
+  });
+  if (estimateUsd > 0) await assertBudget(site, estimateUsd, 'This video\'s premium options');
+  const job = { id: randomUUID(), contentId, status: 'queued', step: 'Waiting for the video before it', progress: 0, error: null, startedAt: new Date().toISOString(), finishedAt: null, voice: withVoice, captions: withCaptions, hook: withHook, music: withMusic, estimateUsd, spentUsd: 0 };
+  jobs.set(contentId, job);
+  queue = queue.then(() => run(job, site, contentId, plan, actor)).catch(() => {});
+  return publicJob(job);
+}
+
+/** For tests: wait until every queued video is finished. */
+export const _videosSettled = () => queue;
+
+/**
+ * Clips for a search, best first: those whose Pixabay tags name more of the searched words (Pixabay's
+ * own order is popularity, which put a dentist's chair first for "dog veterinarian"), then those already
+ * the video's shape (no blurred fill needed), then longer ones. Pure.
+ */
+export function rankClips(clips, query, frame) {
+  const words = String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  const vertical = frame.height > frame.width;
+  const score = (clip) => {
+    const tags = clip.tags.toLowerCase();
+    return words.filter((word) => tags.includes(word)).length * 10 + (vertical === clip.height > clip.width ? 3 : 0) + Math.min(clip.seconds, 20) / 20;
+  };
+  return [...clips].sort((a, b) => score(b) - score(a));
+}
+
+/** Records a premium call against the site's budget, and on the job for the screen. */
+async function spend(job, site, contentId, actor, entry) {
+  await recordSpend(site, { contentId, ...entry }, actor);
+  job.spentUsd = Number(((job.spentUsd ?? 0) + entry.costUsd).toFixed(4));
+}
+
+function step(job, text, progress) {
+  job.step = text;
+  job.progress = Math.max(job.progress, Math.min(99, Math.round(progress)));
+}
+
+async function run(job, site, contentId, plan, actor) {
+  const work = path.join(mediaDir(), '.work', job.id);
+  job.status = 'running';
+  try {
+    await mkdir(work, { recursive: true });
+    const { kit } = await getKit(site);
+    const assets = await assetsFor(kit);
+    const frame = plan.frame;
+    const total = plan.scenes.length;
+    const usedClips = new Set();
+    const sceneFiles = [];
+    let characters = 0;
+    const clipIds = [];
+
+    for (const [index, scene] of plan.scenes.entries()) {
+      const share = (part) => 5 + ((index + part) / (total + 1)) * 85;
+      // 1. The words, and so the scene's length: as long as they take to say, or to read without a voice
+      step(job, `Scene ${index + 1} of ${total}: ${job.voice ? 'voiceover' : 'timing'}`, share(0));
+      let audio = null;
+      // Silent and uncaptioned, a scene runs for the length the script planned
+      let duration = job.voice ? scene.seconds : job.captions ? readingSeconds(scene) : scene.seconds;
+      if (job.voice && scene.narration) {
+        const premiumVoice = kit.voice?.provider === 'elevenlabs';
+        const spoken = premiumVoice ? await services.elevenSpeak(scene.narration, kit.voice.elevenVoiceId || DEFAULT_ELEVEN_VOICE) : await services.synthesize(scene.narration, kit.voice);
+        if (premiumVoice) await spend(job, site, contentId, actor, { kind: 'voice', provider: 'elevenlabs', model: 'eleven_multilingual_v2', units: spoken.characters, costUsd: (spoken.characters / 1000) * prices().voicePerThousandChars });
+        audio = path.join(work, `voice-${index}.wav`);
+        await writeFile(audio, spoken.wav);
+        duration = spoken.seconds + 0.4;
+        characters += spoken.characters;
+      }
+
+      // 2. The footage: a fresh clip about every CLIP_SECONDS, never one used earlier in this video
+      step(job, `Scene ${index + 1} of ${total}: footage`, share(0.25));
+      const wanted = Math.max(1, Math.ceil(duration / CLIP_SECONDS));
+      const picked = [];
+      for (const query of scene.queries) {
+        if (picked.length >= wanted) break;
+        const found = await services.searchClips(query).catch((err) => {
+          logger.warn(`video: footage search "${query}" failed: ${err.message}`);
+          return [];
+        });
+        for (const clip of rankClips(found, query, frame)) {
+          if (picked.length >= wanted) break;
+          // A clip whose tags name none of a several-word search is off-subject: try the next search
+          const offSubject = query.includes(' ') && tagFit(clip, query) === 0;
+          if (!usedClips.has(clip.id) && clip.seconds >= 3 && !offSubject) {
+            usedClips.add(clip.id);
+            picked.push(clip);
+          }
+        }
+      }
+      let clips;
+      if (job.hook && index === 0) {
+        // Premium: the opening scene's footage made by AI from what the scene says is filmed
+        step(job, 'Scene 1: the AI opening clip (can take a few minutes)', share(0.3));
+        const clipSeconds = Number.parseInt(clipDuration(duration), 10);
+        const cost = clipSeconds * prices().clipPerSecond;
+        await assertBudget(site, cost, 'The AI opening clip');
+        const made = await services.aiClip(scene.visual || scene.onScreen || plan.title, path.join(work, 'clip-ai.mp4'), { aspect: frame.aspect, seconds: duration, setting: kit.setting });
+        await spend(job, site, contentId, actor, { kind: 'clip', provider: 'fal', model: config.media.falVideoModel, units: made.seconds, costUsd: made.seconds * prices().clipPerSecond });
+        clips = [{ file: made.file, width: frame.width, height: frame.height, seconds: duration }];
+      } else if (picked.length) {
+        clips = [];
+        for (const [n, clip] of picked.entries()) {
+          const file = path.join(work, `clip-${index}-${n}.mp4`);
+          await services.downloadClip(clip, file);
+          clips.push({ file, width: clip.width, height: clip.height, seconds: duration / picked.length });
+          clipIds.push(clip.id);
+        }
+      } else {
+        const file = path.join(work, `backdrop-${index}.png`);
+        await writeFile(file, await renderPng(backdropHtml({ kit, frame, assets }), frame));
+        clips = [{ file, still: true, seconds: duration }];
+      }
+      const background = path.join(work, `bg-${index}.mp4`);
+      step(job, `Scene ${index + 1} of ${total}: framing`, share(0.45));
+      await ffmpeg(backgroundArgs({ clips, frame, out: background }));
+
+      // 3. What is drawn over it
+      step(job, `Scene ${index + 1} of ${total}: ${job.captions ? 'captions' : 'overlay'}`, share(0.6));
+      const overlay = path.join(work, `overlay-${index}.png`);
+      await writeFile(overlay, await renderPng(sceneOverlayHtml({ kit, frame, assets, onScreen: scene.onScreen, kind: scene.kind }), { ...frame, transparent: true }));
+      const captions = [];
+      for (const [n, chunk] of (job.captions ? captionChunks(scene.narration, duration - (job.voice ? 0.4 : 0.3)) : []).entries()) {
+        const file = path.join(work, `caption-${index}-${n}.png`);
+        await writeFile(file, await renderPng(captionHtml({ frame, assets, text: chunk.text }), { ...frame, transparent: true }));
+        captions.push({ file, start: chunk.start, end: chunk.end });
+      }
+
+      // 4. The scene
+      step(job, `Scene ${index + 1} of ${total}: encoding`, share(0.75));
+      const out = path.join(work, `scene-${index}.mp4`);
+      await ffmpeg(sceneArgs({ background, audio, overlays: [overlay], captions, duration, out }));
+      sceneFiles.push(out);
+      job.seconds = (job.seconds ?? 0) + duration;
+    }
+
+    // The end card: the call to action in the brand kit, silent
+    step(job, 'End card', 92);
+    const card = path.join(work, 'end.jpg');
+    await writeFile(card, await renderJpeg(cardHtml({ kit, template: 'bold', heading: plan.cta || plan.title, body: '', size: frame, assets }), frame));
+    const endBackground = path.join(work, 'bg-end.mp4');
+    await ffmpeg(backgroundArgs({ clips: [{ file: card, still: true, seconds: END_CARD_SECONDS }], frame, out: endBackground }));
+    const end = path.join(work, 'scene-end.mp4');
+    await ffmpeg(sceneArgs({ background: endBackground, audio: null, duration: END_CARD_SECONDS, out: end }));
+    sceneFiles.push(end);
+    job.seconds = (job.seconds ?? 0) + END_CARD_SECONDS;
+
+    step(job, 'Joining the scenes', 95);
+    const list = path.join(work, 'scenes.txt');
+    await writeFile(list, concatList(sceneFiles));
+    let finished = path.join(work, 'video.mp4');
+    await ffmpeg(joinArgs({ list, out: finished }));
+
+    // Premium: an original instrumental track under the whole video
+    if (job.music) {
+      step(job, 'Background music', 96);
+      const cost = (Math.max(10, job.seconds) / 60) * prices().musicPerMinute;
+      await assertBudget(site, cost, 'Background music');
+      const track = path.join(work, 'music.mp3');
+      const prompt = `Instrumental background music for a short social media video by ${site.name || site.domain}: warm, hopeful, light and modern, a steady gentle rhythm, no vocals, nothing distracting under a voice.`;
+      await writeFile(track, await services.elevenMusic(prompt, job.seconds));
+      await spend(job, site, contentId, actor, { kind: 'music', provider: 'elevenlabs', model: 'music', units: job.seconds, costUsd: cost });
+      const mixed = path.join(work, 'video-music.mp4');
+      await ffmpeg(musicArgs({ video: finished, music: track, duration: job.seconds, voiced: job.voice, out: mixed }));
+      finished = mixed;
+    }
+
+    step(job, 'Saving', 98);
+    const stored = await storeVideoFile(finished, { name: `${plan.title || 'video'}.mp4`.slice(0, 120), ...frame, seconds: Number(job.seconds.toFixed(1)) });
+    let position = null;
+    await setMedia(
+      site,
+      contentId,
+      async (row) => {
+        const media = row.media ?? [];
+        // The slot the script described for the video, else the first empty one, else a new one
+        const slot = media.findIndex((item) => !item.url && /video|reel|short/i.test(`${item.type} ${item.description}`));
+        position = slot === -1 ? mediaPosition(media, undefined) : slot;
+        const base = media[position] ?? { type: 'video', description: '', aspectRatio: frame.aspect, altText: '' };
+        const item = {
+          ...stripAttachment(base),
+          type: base.type || 'video',
+          aspectRatio: frame.aspect,
+          ...stored,
+          drawn: { template: 'video', scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, captions: job.captions, characters, clips: clipIds, ...(job.hook || job.music || job.spentUsd ? { premium: { hook: job.hook, music: job.music, costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
+          // An AI-made clip is marked: Meta and YouTube ask for realistic AI media to be labelled
+          ...(job.hook ? { aiGenerated: true } : {}),
+          ...(clipIds.length ? { credit: { source: 'Pixabay' } } : {}),
+        };
+        return position === media.length ? [...media, item] : media.map((entry, i) => (i === position ? item : entry));
+      },
+      actor,
+      { action: 'marketing.content.video', describe: () => ({ summary: `Made a ${Math.round(stored.seconds)}-second video for`, details: { scenes: plan.scenes.length, characters, clips: clipIds.length } }) },
+    );
+    job.status = 'done';
+    job.progress = 100;
+    job.step = 'Done';
+  } catch (err) {
+    job.status = 'failed';
+    job.error = err instanceof HttpError ? err.message : `The video could not be made: ${err.message}`;
+    logger.warn(`video ${job.id} for ${contentId} failed: ${err.message}`);
+  } finally {
+    job.finishedAt = new Date().toISOString();
+    await rm(work, { recursive: true, force: true }).catch(() => {});
+  }
+}

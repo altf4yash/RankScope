@@ -143,12 +143,13 @@ const slugify = (value) =>
     .replace(/-+$/g, '');
 
 /** `options.pageType` selects the per-type rules; anything unknown falls back to a generic page. */
-export async function generatePage(options) {
+export async function generatePage(options, { spend = null } = {}) {
   const typeRules = TYPE_RULES[options.pageType] ?? ['Write a clear, complete page on the topic.'];
   const rules = [BASE_RULES, '', `This page's type is "${options.pageType ?? 'general'}":`, ...typeRules.map((line) => `- ${line}`)].join('\n');
 
   const { data, usage, sources, model, provider } = await generateJson({
     label: `content:page:${options.pageType ?? 'general'}`,
+    spend,
     system: systemFor(rules, { grounded: isGrounded() }),
     schema: SCHEMA,
     prompt: [

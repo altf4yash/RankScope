@@ -163,7 +163,7 @@ export async function generatePlan(site, body = {}, actor = null) {
     if (isAiConfigured()) {
       try {
         const digest = brandDigest(await buildBrandContext(site));
-        proposal = await planWithAi({ ...ctx, digest });
+        proposal = await planWithAi({ ...ctx, digest, spend: { siteId: site.id, feature: 'plan' } });
         source = 'ai';
       } catch (err) {
         const { message } = describeProviderError(err);

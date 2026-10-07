@@ -429,6 +429,16 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**M8 media studio, step 1 done (2026-10-07), not committed.** The agent draws carousel slides and post cards in each
+site's brand kit, with Pixabay photos. **Results back from the platforms done too** (daily, through n8n).
+**The video engine, the media agent and Approve & publish are built too**, and premium media (fal.ai, ElevenLabs), the AI
+spend ledger, Facebook Reels as Reels, Instagram/Facebook Stories, LinkedIn PDF carousels, YouTube thumbnails and Google
+Business Profile posts. **Next:** (1) rebuild the n8n workflow (Publishing → Set up n8n) so the new steps exist, then test a
+Story, a Facebook Reel, a LinkedIn carousel and a YouTube thumbnail live; (2) Google Business Profile: API access request,
+then its sign-in in n8n; (3) turn on Cloud Text-to-Speech and add the fal.ai/ElevenLabs keys (the card); (4) deploy
+(`apt install ffmpeg`; Facebook/Instagram/Google need the public address for media). Waiting on others: LinkedIn Community
+Management approval, YouTube API audit, Google Business Profile API access.
+
 **Plan changed on 2026-10-03** (meeting with the senior): build to parity with **Postroom**, the senior's reference
 Claude artifact, for a demo; WhatsApp/SMS/RCS messaging is out of scope. See [ROADMAP.md](ROADMAP.md) for M5–M10.
 
@@ -1036,3 +1046,57 @@ proposed and not built.
   **Uploads from the computer** (Content → a piece → Media: Upload from computer, with progress; or add media a piece did
   not describe), kept in MEDIA_DIR and served at /api/public/media. Pixabay key in App settings → Media. Live: LinkedIn
   personal posting works; Page posting waits for LinkedIn's Community Management approval; YouTube audit to apply for.
+
+- **2026-10-07 (session 12, M8 media studio step 1):** Brand → **Brand kit** (logo upload, four colours with a contrast
+  check, heading/body font from three bundled OFL fonts, footer line, handle; live preview drawn by the server from the
+  unsaved kit). On a piece: **Draw slides** (a carousel's slides, one 4:5/1:1 JPEG each, cover photo optional) and **Make a
+  card** (photo with headline, bold colour, light, or the stock photo alone; headline starts from the piece's opening),
+  with **Pixabay** search (cached 24h; only the chosen photo is downloaded and kept). Drawn by code from HTML in the
+  crawler's Chrome, so the words are exact; free. Uploads of PNG/WebP/GIF are kept as JPEG (Instagram). Migration 018.
+  The TommyAndFurry kit was set from its website's design tokens and logo. 506 tests (10 new); browser check at 1440/390
+  (found and fixed: the logo dropped on read-back, a short hex code expanded mid-typing, a card drawn with the previous
+  piece's headline); live Pixabay search and download with the real key.
+
+- **2026-10-07 (session 12, results back from the platforms):** branch `feature/marketing-m8`. A daily `socialmetrics` task (free)
+  and Performance → **Collect now** ask the site's n8n workflow for numbers over the signed publish webhook
+  (`event: 'metrics'`, the accounts and the posts published in the last 30 days, at most 60); the workflow's new
+  "Metrics:" branch reads Facebook (Page followers; a post's reactions, comments, shares, with the Page's own token),
+  Instagram (followers; likes, comments, views, shares) and YouTube (subscribers, channel views; each video's views,
+  likes, comments) and answers at once. Only a workflow RankScope built is asked (`features: ['metrics']`). Errors come
+  back in words ("not found (deleted?)"). Live: the TommyAndFurry workflow was rebuilt (sign-ins kept) and collected
+  Facebook 23 followers, Instagram 304, YouTube 45 subscribers and 1,940 views; the three test posts read as deleted.
+  514 tests (8 new); browser check of Performance at 1440/390.
+
+- **2026-10-07 (session 12, the video engine and one-click publishing):** `services/marketing/video`: a Reel, Short or
+  YouTube video made from the approved script, free. Each scene is spoken (Google Text-to-Speech through the service
+  account; Google's most natural voice for the brand kit's language and gender), lasts as long as its words, gets Pixabay
+  footage searched from what it says is filmed (a new clip every ~7s, ranked by tag matches; the brand backdrop when none),
+  the logo, its on-screen line and timed captions (drawn in Chrome, transparent PNGs), then ffmpeg encodes and joins the
+  scenes and the end card (H.264 1080×1920 or 1920×1080, 30 fps, AAC). Background jobs with progress on the piece
+  (**Make the video**); the MP4 attaches to the piece's video slot. **The media agent** (`media/auto.js`) makes each newly
+  written piece's video, slides or card (stock photo + headline) at once (brand kit switch, on). **Approve & publish now**
+  on a piece: approve this version and send it to every account that can take it. ffmpeg 9.0.2 installed on this PC
+  (winget). A sample 14-second Reel with three Pixabay clips rendered in 44 seconds. 525 tests (11 new, one a real ffmpeg
+  render). **Waiting:** the Cloud Text-to-Speech API is not on yet in project 243951631364 (ai-agent-509805).
+
+- **2026-10-07 (session 12, afternoon):** voice and captions optional per video (brand kit defaults); photos suggested
+  for a card without typing (the slot's brief, direction words dropped, the writer's new `search` words first, accepted
+  only when Pixabay tags match, fallbacks from the categories the piece is about) and shown via Pixabay's CDN thumbnails;
+  Facebook/Instagram refused in words for media on this computer, and our media links rewritten to the current public
+  address at publish time; LinkedIn video (register → parts → finalize → post), Google Business Profile and LinkedIn
+  articles refused up front (audit of every format against the workflow). **Premium media** (`services/marketing/premium`,
+  migration 019): fal.ai AI photos (Seedream 5.0 Lite) and AI opening clips (Veo 3.1 Fast), ElevenLabs voice and
+  background music, all within the brand kit's monthly budget (0 = off), estimated and checked before spending, recorded
+  after. 536 tests; browser checks at 1440/390. Waiting on the card: Text-to-Speech, fal.ai and ElevenLabs keys.
+- **2026-10-07 (session 12, evening):** every delete/remove asks first (`components/confirm.jsx`, one popup, no
+  `window.confirm`). **AI spend ledger** (`ai_spend`, migration 020): "Spent" and the monthly budget were sums of the
+  rows still there, so deleting pieces lowered them ($0.31 shown as $0.09). `generateJson` now records every charged call
+  with its site and feature; `spendSince` and the Content card ("Spent on writing", all time + this month) read the
+  ledger; the migration backfilled from existing rows and the audit trail. 541 tests.
+- **2026-10-07 (session 12, night):** the five formats that went by hand now post through n8n. Facebook Reels through the
+  Reels upload; Instagram and Facebook Stories from drawn 9:16 frames (`drawStory`, the media agent draws them) or a video,
+  every frame created before any is posted; LinkedIn carousels as a PDF document made from the slides at publish time
+  (`media/pdf.js`, `storePdf`); a long YouTube video's custom thumbnail (drawn by the media agent from the first title, set
+  after the upload, a refusal is a warning); Google Business Profile posts (text, photo, button) on its own sign-in.
+  `supports()` updated, the format audit re-run (only LinkedIn articles and X media are refused), sign-ins carried onto the
+  new steps on rebuild, Reels measured without `shares`, Stories not measured. 552 tests; browser check of Story drawing.

@@ -29,6 +29,7 @@ import { useSite, useSites } from '@/hooks/useSites';
 import { useJobs } from '@/hooks/useJobs';
 import { useBlockedReason } from '@/lib/auth';
 import { formatNumber, timeAgo } from '@/lib/format';
+import { confirmAction } from '@/components/confirm';
 
 const STATUS_TONE = {
   completed: 'success',
@@ -114,7 +115,7 @@ export function SiteDetailPage() {
               needs="admin"
               onClick={async () => {
                 // Crawls survive; the foreign key nulls their site_id rather than cascading
-                if (!window.confirm(`Remove ${site.name}? Its crawls are kept but will no longer be grouped here.`)) return;
+                if (!(await confirmAction({ title: `Remove ${site.name}?`, description: 'Its crawls are kept but no longer grouped here.', confirmLabel: 'Remove' }))) return;
                 await remove(site.id);
                 toast.success('Site removed');
                 navigate('/sites');

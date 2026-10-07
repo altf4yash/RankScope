@@ -104,9 +104,10 @@ const slugify = (value) =>
     .slice(0, 60)
     .replace(/-+$/g, '');
 
-export async function generateBlog(options) {
+export async function generateBlog(options, { spend = null } = {}) {
   const { data, usage, sources, model, provider } = await generateJson({
     label: 'content:blog',
+    spend,
     system: systemFor(RULES, { grounded: isGrounded() }),
     schema: SCHEMA,
     prompt: [

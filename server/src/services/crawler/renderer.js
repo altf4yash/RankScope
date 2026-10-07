@@ -6,8 +6,8 @@ const BLOCKED_RESOURCES = new Set(['image', 'media', 'font']);
 
 let browserPromise = null;
 
-/** Lazily launches one shared headless Chrome instance. */
-async function getBrowser() {
+/** Lazily launches one shared headless Chrome instance (the crawler's, and the media renderer's). */
+export async function getBrowser() {
   if (!browserPromise) {
     browserPromise = import('puppeteer')
       .then(({ default: puppeteer }) =>

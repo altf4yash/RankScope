@@ -116,12 +116,13 @@ export function buildPageBrief(page, analyses) {
   ].join('\n');
 }
 
-export async function generateOptimization(options, { page, analyses }) {
+export async function generateOptimization(options, { page, analyses, spend = null }) {
   const keyword = options.keywords[0] ?? options.topic ?? null;
   const brief = buildPageBrief(page, analyses);
 
   const { data, usage, sources, model, provider } = await generateJson({
     label: 'content:optimize',
+    spend,
     system: systemFor(RULES, { grounded: isGrounded() }),
     schema: SCHEMA,
     prompt: [

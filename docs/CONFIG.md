@@ -51,6 +51,9 @@ the same for another account (and makes it an admin); `-- --password=Temp-1234` 
 | n8n API key (for "Set up n8n") | `N8N_API_KEY` | none |
 | n8n editor address ("Open in n8n") | `N8N_EDITOR_URL` | `N8N_URL` |
 | Pixabay API key (stock photos and videos for the Media studio) | `PIXABAY_API_KEY` | none |
+| fal.ai API key (premium AI photos and opening clips) | `FAL_KEY` | none |
+| fal.ai photo model / video model (fal endpoint ids) | `FAL_IMAGE_MODEL`, `FAL_VIDEO_MODEL` | Seedream 5.0 Lite, Veo 3.1 Fast |
+| ElevenLabs API key (premium voice and background music) | `ELEVENLABS_API_KEY` | none |
 | Blog renderer ping address and token | `REVALIDATE_URL`, `REVALIDATE_TOKEN` | none (no ping) |
 | Most pages per crawl | `CRAWLER_MAX_PAGES_LIMIT` | 200 |
 | Pages fetched at once | `CRAWLER_CONCURRENCY` | 3 |
@@ -85,6 +88,7 @@ not research). Or provider **Anthropic** with a Perplexity key, if Claude should
 | `SECURE_COOKIES` | on when `PUBLIC_BASE_URL` is https | `app` mode: HTTPS-only session cookie. |
 | `N8N_APP_URL` | `http://localhost:PORT` | How n8n reaches the app to report back. Only needed when n8n runs on another machine. |
 | `MEDIA_DIR` | `server/uploads/media` | Where images and videos uploaded from a computer are kept (served at `/api/public/media/<random name>`). Back it up with the database. |
+| `FFMPEG_PATH` | `ffmpeg` on PATH | The ffmpeg the video engine runs. Linux: `apt install ffmpeg`. Windows: winget's Gyan.FFmpeg is found on its own. |
 | `PUBLIC_API_TOKEN` | none | Requires a bearer token on `/api/public/*` (the website's content feed). |
 | `CRAWLER_USER_AGENT` | `RankScopeBot/0.1 (…)` | The crawler's user agent. |
 | `CRAWLER_TIMEOUT_MS` | `15000` | Per-page fetch timeout. |

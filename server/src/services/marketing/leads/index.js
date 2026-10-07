@@ -212,7 +212,7 @@ export async function planFollowups(site, id, actor) {
 
   let generated;
   try {
-    generated = await generateJson({ label: 'marketing:lead:plan', system: 'You plan follow-ups for a small business\'s sales team. Be specific to this person; never invent facts.', schema: planSchema, prompt });
+    generated = await generateJson({ label: 'marketing:lead:plan', system: 'You plan follow-ups for a small business\'s sales team. Be specific to this person; never invent facts.', schema: planSchema, prompt, spend: { siteId: site.id, feature: 'lead', entityType: 'marketing_lead', entityId: id } });
   } catch (err) {
     const message = describeProviderError(err).message;
     logger.warn(`Leads: planning for ${site.domain} failed: ${err.message}`);

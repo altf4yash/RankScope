@@ -7,6 +7,7 @@ import { DataTable, Panel, PanelHeader, StateDot, Td, Th } from '@/components/sh
 import { EmptyState } from '@/components/shared';
 import { timeAgo } from '@/lib/format';
 import { TextField } from './fields';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Verified facts: what only the business can supply, and what an AI must never invent — a licence
@@ -103,6 +104,7 @@ export function FactsPanel({ facts, onSave, onRemove }) {
   const [editing, setEditing] = useState(null);
 
   const remove = async (fact) => {
+    if (!(await confirmAction({ title: `Remove "${fact.label}"?`, description: 'The agents stop using this fact. This cannot be undone.', confirmLabel: 'Remove' }))) return;
     try {
       await onRemove(fact.key);
       toast.success(`Removed "${fact.label}"`);

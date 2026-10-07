@@ -12,6 +12,7 @@ import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
 import { formatNumber, hostnameOf, timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/components/confirm';
 
 const STATUS_TONE = {
   completed: 'success',
@@ -61,7 +62,7 @@ export function HistoryPage() {
   }, [jobs, scope, search, siteName]);
 
   async function handleDelete(job) {
-    if (!window.confirm(`Delete the crawl of ${hostnameOf(job.url)}?`)) return;
+    if (!(await confirmAction({ title: `Delete the crawl of ${hostnameOf(job.url)}?`, description: 'Its pages and scores are removed. This cannot be undone.' }))) return;
     try {
       await api.deleteJob(job.id);
       toast.success('Crawl deleted');

@@ -1,3 +1,4 @@
+import { currentMediaUrl } from './uploads.js';
 import { createHash } from 'node:crypto';
 import { config } from '../../../config/index.js';
 import { contentStore, CONTENT_LIST_FIELDS } from '../../../store/contentStore.js';
@@ -111,7 +112,8 @@ function postFrom(row, channel, key, publishAt) {
     // slides, which live on the images. `checkText` is the spec's posted caption (what the review measures)
     caption: spec?.checkText ? spec.checkText(row.body ?? {}) : row.text ?? '',
     body: row.body ?? {},
-    media: row.media ?? [],
+    // Our own media at today's public address (a link made on a laptop, or under an older domain, still works)
+    media: (row.media ?? []).map((item) => (item.url ? { ...item, url: currentMediaUrl(item.url) } : item)),
     hashtags: row.hashtags ?? [],
     publishAt: publishAt ?? row.publishAt,
     channel: channel && { externalId: channel.externalId, name: channel.name, network: channel.network, details: channel.details },

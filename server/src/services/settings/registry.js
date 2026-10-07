@@ -18,7 +18,7 @@ export const GROUPS = [
   { id: 'ai', label: 'AI', description: 'Which AI writes, and the keys it uses. Perplexity is also used for trends and AI visibility whatever the provider.' },
   { id: 'google', label: 'Google', description: 'Search Console and PageSpeed.' },
   { id: 'n8n', label: 'n8n', description: 'The n8n address itself is a server setting (N8N_URL); these are optional.' },
-  { id: 'media', label: 'Media', description: 'Stock photos and videos for the images, carousels and Reels the marketing agent makes.' },
+  { id: 'media', label: 'Media', description: 'Stock photos and videos (free), and the premium AI services for photos, video clips, voice and music (paid, within each site\'s monthly budget in its brand kit).' },
   { id: 'website', label: 'Website', description: 'The blog renderer is pinged when an article is published or withdrawn, so it shows at once.' },
   { id: 'crawler', label: 'Crawler', description: 'Limits for every crawl, including scheduled and competitor crawls.' },
   { id: 'visibility', label: 'AI visibility', description: 'Perplexity questions asked in each sweep.' },
@@ -51,6 +51,10 @@ export const SETTINGS = [
   { key: 'n8n.editorUrl', group: 'n8n', label: 'n8n editor address', type: 'url', env: 'N8N_EDITOR_URL', hint: 'Where people open n8n, e.g. https://n8n.regtechapi.in. Used for "Open in n8n" links.' },
 
   { key: 'media.pixabayApiKey', group: 'media', label: 'Pixabay API key', type: 'secret', env: 'PIXABAY_API_KEY', hint: 'Free: sign in at pixabay.com, then open pixabay.com/api/docs; the key is under Parameters.' },
+  { key: 'media.falApiKey', group: 'media', label: 'fal.ai API key', type: 'secret', env: 'FAL_KEY', hint: 'Premium AI photos and video clips. fal.ai → Dashboard → Keys. Pay as you go.' },
+  { key: 'media.falImageModel', group: 'media', label: 'fal.ai photo model', type: 'model', env: 'FAL_IMAGE_MODEL', hint: 'The fal endpoint id. Seedream 5.0 Lite (about $0.035 a photo) unless changed.' },
+  { key: 'media.falVideoModel', group: 'media', label: 'fal.ai video model', type: 'model', env: 'FAL_VIDEO_MODEL', hint: 'The fal endpoint id for the AI opening clip. Veo 3.1 Fast unless changed.' },
+  { key: 'media.elevenLabsApiKey', group: 'media', label: 'ElevenLabs API key', type: 'secret', env: 'ELEVENLABS_API_KEY', hint: 'Premium voice and background music. elevenlabs.io → Developers → API keys.' },
 
   { key: 'revalidate.url', group: 'website', label: 'Blog renderer ping address', type: 'url', env: 'REVALIDATE_URL', hint: 'Empty: no ping; a new article shows within the renderer\'s own refresh (about a minute).' },
   { key: 'revalidate.token', group: 'website', label: 'Blog renderer ping token', type: 'secret', env: 'REVALIDATE_TOKEN' },

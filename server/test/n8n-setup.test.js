@@ -176,6 +176,15 @@ describe('one-click n8n setup (stand-in n8n, memory stores)', () => {
     // The old single YouTube node's sign-in reaches both of the channel's new steps
     const ytHttp = (name) => ({ name, type: 'n8n-nodes-base.httpRequest', parameters: { nodeCredentialType: 'youTubeOAuth2Api' } });
     assert.deepEqual(keepSignIns([ytHttp('Start the YouTube upload · A'), ytHttp('Upload to YouTube · A'), ytHttp('Start the YouTube upload · B')], previous).map((entry) => entry.credentials ?? null), [{ youTubeOAuth2Api: { id: 'yt-a' } }, { youTubeOAuth2Api: { id: 'yt-a' } }, null]);
+    // The new thumbnail step takes its channel's sign-in
+    assert.deepEqual(keepSignIns([ytHttp('Set the YouTube thumbnail · A')], previous)[0].credentials, { youTubeOAuth2Api: { id: 'yt-a' } });
+  });
+
+  test('keepSignIns: the Google Business Profile sign-in is kept on its posting step', () => {
+    const gbp = (credentials) => ({ name: 'Post to Google Business Profile', type: 'n8n-nodes-base.httpRequest', parameters: { nodeCredentialType: 'googleBusinessProfileOAuth2Api' }, ...(credentials ? { credentials } : {}) });
+    const signedIn = { googleBusinessProfileOAuth2Api: { id: 'g1', name: 'Google Business · TF' } };
+    assert.deepEqual(keepSignIns([gbp()], [gbp(signedIn)])[0].credentials, signedIn);
+    assert.equal(keepSignIns([gbp()], [])[0].credentials, undefined, 'nothing to carry before anyone signs in');
   });
 
   test('a failed connect leaves nothing behind in n8n', async () => {

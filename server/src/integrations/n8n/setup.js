@@ -89,7 +89,8 @@ export const workflowBody = (workflow) => ({ name: workflow.name, nodes: workflo
  */
 const LINKEDIN_TYPES = ['linkedInOAuth2Api', 'linkedInCommunityManagementOAuth2Api'];
 /** Sign-ins a person chooses in n8n's editor; RankScope never holds them, so a rebuild must carry them over. */
-const SIGN_IN_TYPES = [...LINKEDIN_TYPES, 'twitterOAuth2Api', 'youTubeOAuth2Api'];
+const GBP_TYPE = 'googleBusinessProfileOAuth2Api';
+const SIGN_IN_TYPES = [...LINKEDIN_TYPES, 'twitterOAuth2Api', 'youTubeOAuth2Api', GBP_TYPE];
 
 const signInTypeOf = (entry) => entry.parameters?.nodeCredentialType ?? (entry.type === 'n8n-nodes-base.youTube' ? 'youTubeOAuth2Api' : null);
 
@@ -107,6 +108,10 @@ export function keepSignIns(nodes, previousNodes = []) {
     chosen(previousNodes.find((entry) => entry.name === 'Post to LinkedIn') ?? {}).find(([type]) => LINKEDIN_TYPES.includes(type)) ??
     previousNodes.flatMap(chosen).find(([type]) => LINKEDIN_TYPES.includes(type)) ??
     null;
+  // One Google Business Profile sign-in serves every location
+  const googleBusiness = previousNodes.flatMap(chosen).find(([type]) => type === GBP_TYPE)?.[1] ?? null;
+  const youtubeSignIns = [...new Map(previousNodes.flatMap(chosen).filter(([type]) => type === 'youTubeOAuth2Api').map(([, value]) => [value.id, value])).values()];
+  const onlyYoutube = youtubeSignIns.length === 1 ? youtubeSignIns[0] : null;
   return nodes.map((entry) => {
     const type = signInTypeOf(entry);
     if (!SIGN_IN_TYPES.includes(type) || entry.credentials?.[type]) return entry;
@@ -115,8 +120,13 @@ export function keepSignIns(nodes, previousNodes = []) {
       const [linkedinType, credential] = linkedin;
       return { ...entry, parameters: { ...entry.parameters, nodeCredentialType: linkedinType }, credentials: { ...(entry.credentials ?? {}), [linkedinType]: credential } };
     }
-    // A channel's two YouTube steps share its sign-in (the start step is new next to an older single node)
-    const carried = byName.get(entry.name)?.[type] ?? byName.get(entry.name.replace(/^Start the YouTube upload/, 'Upload to YouTube'))?.[type];
+    if (type === GBP_TYPE) return googleBusiness ? { ...entry, credentials: { ...(entry.credentials ?? {}), [type]: googleBusiness } } : entry;
+    // A channel's YouTube steps share its sign-in (the start and thumbnail steps are new next to an older node);
+    // the metrics reads take the channel's sign-in when there is exactly one channel to take it from
+    const carried =
+      byName.get(entry.name)?.[type] ??
+      byName.get(entry.name.replace(/^(Start the YouTube upload|Set the YouTube thumbnail)/, 'Upload to YouTube'))?.[type] ??
+      (entry.name.startsWith('Metrics:') && type === 'youTubeOAuth2Api' ? onlyYoutube : null);
     return carried ? { ...entry, credentials: { ...(entry.credentials ?? {}), [type]: carried } } : entry;
   });
 }
@@ -228,6 +238,8 @@ export async function setupN8n(site, body = {}, actor) {
   }
   const ids = {
     managed: true,
+    // What this workflow answers besides posts: RankScope asks only a workflow that has the branch
+    features: ['metrics'],
     workflowId,
     secretCredentialId: secretCredential.id,
     secretCredentialName: secretCredential.name,

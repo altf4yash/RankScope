@@ -54,6 +54,12 @@ export const config = {
   media: {
     // Free stock photos and videos for the visuals the marketing agent makes (Media studio, M8)
     pixabayApiKey: (process.env.PIXABAY_API_KEY || '').trim(),
+    // Premium media (paid, behind each site's monthly budget): fal.ai for AI photos and video clips,
+    // ElevenLabs for the voice and background music
+    falApiKey: (process.env.FAL_KEY || '').trim(),
+    falImageModel: 'fal-ai/bytedance/seedream/v5/lite/text-to-image',
+    falVideoModel: 'fal-ai/veo3.1/fast',
+    elevenLabsApiKey: (process.env.ELEVENLABS_API_KEY || '').trim(),
     // Uploaded images and videos (served at /api/public/media). Back it up with the database.
     dir: process.env.MEDIA_DIR ? path.resolve(process.env.MEDIA_DIR) : fileURLToPath(new URL('../../uploads/media/', import.meta.url)),
   },

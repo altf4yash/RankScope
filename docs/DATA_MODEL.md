@@ -672,6 +672,36 @@ Webhook request: `POST <url>` with `{ event: 'publish' | 'withdraw' | 'test', si
 `X-RankScope-Event`, `X-RankScope-Timestamp`, `X-RankScope-Signature: sha256=HMAC_SHA256(secret, "<timestamp>.<body>")`.
 Any 2xx is success; a JSON `{ url }` in the answer is kept.
 
+## Media studio (M8, migration 018)
+
+```js
+// marketing_brand_kits: one per site
+{ id, siteId, kit: { colors: { primary, accent, dark, light } /* #rrggbb */, fonts: { heading, body } /* keys of FONTS */,
+  footer, handle, logo: { url, width, height, name } | null /* a stored upload */ }, updatedBy, createdAt, updatedAt }
+// A media item on a piece, once it has a picture (attached, uploaded or drawn)
+{ type, description, aspectRatio, altText,               // what the piece described
+  kind: 'image' | 'video', url, name, size, format, width, height,
+  drawn?: { template: 'slide' | 'photo' | 'bold' | 'light' | 'plain', index?, heading?, body?, photo? /* Pixabay id */ },
+  credit?: { source: 'Pixabay', user, pageUrl } }
+```
+
+Uploaded and drawn files live in `MEDIA_DIR` (default `server/uploads/media`) as `<32 hex>.<ext>`, served at
+`/api/public/media/<name>` (public: Meta and n8n fetch them by link).
+
+## Spend ledgers (migrations 019, 020)
+
+```js
+// marketing_media_spend: premium media (fal.ai, ElevenLabs), checked against the brand kit's premiumMonthlyUsd
+{ id, siteId, contentId, kind: 'photo' | 'clip' | 'voice' | 'music', provider, model, units, costUsd, createdBy, createdAt }
+// ai_spend: every charged AI text call, written by generateJson; never deleted
+{ id, siteId /* null before a site exists */, feature: 'content' | 'draft' | 'plan' | 'research' | 'campaign' | 'tool' |
+  'lead' | 'brand' | 'visibility' | 'insights' | 'content-studio' | 'site-inspect', provider, model, label,
+  entityType, entityId, costUsd, source: 'call' | 'backfill', createdAt }
+```
+
+The monthly AI budget (`automationStore.spendSince`) is `ai_spend` plus `visibility_sweeps`. `GET …/marketing/content`
+returns `spent: { totalUsd, monthUsd }` (feature `content`, deleted pieces included).
+
 ## Socket.io events
 
 Client → server: `crawl:subscribe` (jobId), `crawl:unsubscribe` (jobId). Room = `job:<id>`.

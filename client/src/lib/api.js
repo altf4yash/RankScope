@@ -220,6 +220,11 @@ export const api = {
     const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
     return request(`/sites/${id}/marketing/content${query ? `?${query}` : ''}`).then((data) => data.content);
   },
+  /** The list plus what writing has cost (`spent: { totalUsd, monthUsd }`, deleted pieces included). */
+  marketingContentList: (id, filters = {}) => {
+    const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+    return request(`/sites/${id}/marketing/content${query ? `?${query}` : ''}`);
+  },
   writeContentPiece: (id, body) => request(`/sites/${id}/marketing/content`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content),
   repurposeContent: (id, body) => request(`/sites/${id}/marketing/content/repurpose`, { method: 'POST', body: JSON.stringify(body) }),
   contentPiece: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}`),
@@ -238,6 +243,25 @@ export const api = {
   optimizeContent: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/optimize`, { method: 'POST' }),
   attachContentImage: (id, contentId, index, url) =>
     request(`/sites/${id}/marketing/content/${contentId}/media/${index}`, { method: 'PUT', body: JSON.stringify({ url }) }).then((data) => data.content),
+  // M8 media studio
+  brandKit: (id) => request(`/sites/${id}/marketing/brand-kit`),
+  saveBrandKit: (id, kit) => request(`/sites/${id}/marketing/brand-kit`, { method: 'PUT', body: JSON.stringify(kit) }),
+  uploadBrandLogo: (id, file, onProgress) => uploadFile(`/sites/${id}/marketing/brand-kit/logo`, file, onProgress),
+  /** A sample card in the (unsaved) kit, as an object URL to show in an <img>; revoke it when done. */
+  previewBrandKit: async (id, body) => {
+    const res = await fetch(`/api/sites/${id}/marketing/brand-kit/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Preview failed (${res.status})`);
+    return URL.createObjectURL(await res.blob());
+  },
+  /** Stock photos suggested for a piece's picture: `{ query, orientation, photos }` */
+  suggestPhotos: (id, contentId, index) => request(`/sites/${id}/marketing/content/${contentId}/photos${index === undefined || index === '' ? '' : `?index=${index}`}`),
+  searchPhotos: (id, q, orientation = 'all') => request(`/sites/${id}/marketing/media/photos?${new URLSearchParams({ q, orientation })}`),
+  premium: (id) => request(`/sites/${id}/marketing/premium`),
+  premiumVoices: (id) => request(`/sites/${id}/marketing/premium/voices`),
+  startVideo: (id, contentId, body = {}) => request(`/sites/${id}/marketing/content/${contentId}/video`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.job),
+  /** `{ job, defaults: { voice } }` */
+  videoJob: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/video`),
+  drawVisuals: (id, contentId, body) => request(`/sites/${id}/marketing/content/${contentId}/visuals`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content),
   uploadContentMedia: (id, contentId, index, file, onProgress) =>
     uploadFile(`/sites/${id}/marketing/content/${contentId}/media/${index}/upload`, file, onProgress).then((data) => data.content),
   importContent: (id, body) => request(`/sites/${id}/marketing/content/import`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content),
@@ -272,6 +296,7 @@ export const api = {
   checkLink: (id, linkId) => request(`/sites/${id}/marketing/links/${linkId}/check`, { method: 'POST' }).then((data) => data.link),
   marketingDashboard: (id) => request(`/sites/${id}/marketing/dashboard`),
   saveMarketingTargets: (id, body) => request(`/sites/${id}/marketing/dashboard/targets`, { method: 'PUT', body: JSON.stringify(body) }).then((data) => data.targets),
+  collectMarketingResults: (id) => request(`/sites/${id}/marketing/dashboard/collect`, { method: 'POST' }),
   saveMarketingNumbers: (id, body) => request(`/sites/${id}/marketing/dashboard/numbers`, { method: 'POST', body: JSON.stringify(body) }),
   publishingQueue: (id) => request(`/sites/${id}/marketing/publishing`).then((data) => data.items),
   connections: (id) => request(`/sites/${id}/marketing/connections`),

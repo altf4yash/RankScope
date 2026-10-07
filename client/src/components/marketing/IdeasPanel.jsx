@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { AreaField, SelectField, TextField, humanize } from './fields';
 import { PlatformBadge } from './PlanCalendar';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Every idea, wherever it is: in the backlog waiting for a plan, scheduled in one, rejected, or done.
@@ -126,6 +127,7 @@ export function IdeasPanel({ siteId, ideas, platforms, onChanged }) {
   const shown = ideas.filter((idea) => filter === 'all' || idea.status === filter);
 
   const act = async (idea, action) => {
+    if (action === 'delete' && !(await confirmAction({ title: 'Delete this idea?', description: `"${idea.title}" is removed for good. To keep it out of plans instead, reject it.` }))) return;
     setBusy(idea.id);
     try {
       if (action === 'delete') await api.removeMarketingIdea(siteId, idea.id);

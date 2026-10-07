@@ -18,7 +18,7 @@ async function findPageContext(jobId, pageId) {
   const page = job.pages.find((candidate) => candidate.id === pageId);
   if (!page) throw new HttpError(404, 'Page not found in this crawl');
   if (page.error || !page.meta) throw new HttpError(422, 'That page failed to load during the crawl, so there is nothing to optimize');
-  return { page, analyses: pageAnalyses(job.analysis, pageId) };
+  return { page, analyses: pageAnalyses(job.analysis, pageId), siteId: job.siteId ?? null };
 }
 
 export const contentController = {
@@ -26,6 +26,6 @@ export const contentController = {
   async optimize(req, res) {
     const options = parseContentOptions('optimize', req.body);
     const context = await findPageContext(options.jobId, options.pageId);
-    res.status(201).json(await generateContent(options, context));
+    res.status(201).json(await generateContent(options, { ...context, spend: { siteId: context.siteId, feature: 'content-studio' } }));
   },
 };

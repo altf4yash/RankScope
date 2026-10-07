@@ -30,7 +30,7 @@ export function toMarkdown(format, content) {
 
 /**
  * @param {object} options parsed by `parseContentOptions`
- * @param {object} [context] `{ page, analyses }`, required by the `optimize` format
+ * @param {object} [context] `{ page, analyses }`, required by the `optimize` format; `spend` for the AI spend ledger
  * @returns {Promise<object>} `{ format, options, content, markdown, keywordReport, provider, model, usage, generatedAt }`
  */
 export async function generateContent(options, context = {}) {

@@ -126,6 +126,7 @@ export async function runTool(site, toolId, body = {}, actor) {
       // Every tool that writes copy carries the house style; planning tools do not need it
       prompt: tool.writes ? `${tool.prompt(values, context)}\n\n${HUMAN_STYLE}` : tool.prompt(values, context),
       provider,
+      spend: { siteId: site.id, feature: 'tool' },
     });
     const output = tool.finish ? tool.finish(generated.data ?? {}, values, context) : generated.data;
     const run = await metricsStore.toolRuns.insert({

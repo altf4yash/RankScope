@@ -127,7 +127,8 @@ client/src/pages/MarketingContentPage.jsx /marketing/:siteId/content (list + Con
   services/marketing/inbound/    M6: n8n → app hooks (authenticate, receive: result/metrics/lead/comment)
   routes/hookRoutes.js     /api/hooks/n8n/:siteId/:kind (secret header, not the proxy login)
   store/metricsStore.js    marketing_inbound, marketing_metrics, marketing_post_metrics (010), marketing_targets (011)
-  services/marketing/dashboard/  M6: metrics.js (pure: targets, latest per platform, monetisation, posts vs target)
+  services/marketing/dashboard/  M6: metrics.js (pure: targets, latest per platform, monetisation, posts vs target);
+                           M8: collect.js (ask n8n for results: the daily `socialmetrics` task and Performance → Collect now)
   services/marketing/tools/      M6/M7 toolkit: fields.js (input validation), index.js (registry + runner + actions),
                            growth.js (Growth Planner spec); runs in marketing_tool_runs (012). M7: style.js (house style +
                            humanTells), sections.js (shared answer shape), create/engage/plan/grow/search/rewrite.js (18 specs)
@@ -144,6 +145,19 @@ client/src/pages/MarketingContentPage.jsx /marketing/:siteId/content (list + Con
 client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/AuthScreens.jsx (gate, sign-in, choose
                            your password, /join, /reset-password, change password); pages/UsersPage.jsx (/users),
                            pages/AppSettingsPage.jsx (/app-settings, admins in app mode)
+  services/marketing/media/       M8 media studio: kit.js (pure: brand kit, fonts, contrast ink, sizes), templates.js (pure HTML for
+                           slides and cards), render.js (HTML → JPEG in the crawler's Chrome; convertToJpeg), pixabay.js (search,
+                           download one), index.js (kit, logo, preview, drawSlides, drawCard); store/brandKitStore.js (018);
+                           controllers/marketingMediaController.js; server/assets/fonts (OFL fonts bundled for drawing)
+  services/marketing/video/       M8 video engine: plan.js (pure: scenes, footage searches, caption timing), tts.js (Google
+                           Text-to-Speech via the service account; voice choice, WAV), compose.js (pure ffmpeg arguments),
+                           ffmpeg.js (find + run), overlays.js (pure HTML: logo, on-screen line, captions, backdrop),
+                           index.js (background jobs, one at a time); media/auto.js (the media agent after a piece is written)
+  services/marketing/premium/     paid media: fal.js (fal.ai queue: AI photos, AI opening clips), eleven.js (ElevenLabs voice,
+                           music, voices), index.js (prices, the brand kit's monthly budget, assertBudget, recordSpend);
+                           store/mediaSpendStore.js (019)
+client/src/components/marketing/BrandKitPanel.jsx (Brand → Brand kit), VisualsPanel.jsx (a piece: draw slides / make a card),
+                           VideoMaker.jsx (a piece: make the video, with progress)
 client/src/pages/MarketingToolsPage.jsx /marketing/:siteId/tools; components/marketing/ToolResults.jsx (renderers)
 client/src/pages/MarketingPerformancePage.jsx /marketing/:siteId/performance (the marketing dashboard)
 client/src/pages/MarketingLeadsPage.jsx, MarketingLinksPage.jsx   /marketing/:siteId/{leads,links};
@@ -314,8 +328,16 @@ client/src/
   import: importing never builds the routers, so a missing handler only fails when the app starts.
 - **Marketing content: one engine, a registry, code-side compliance.** A new platform/format is an entry in
   `content/platforms.js` (a test checks every format the planner schedules has one). Disclaimers are appended in code,
-  verbatim; never rely on the model to include them. Content is written from accepted plans only. Spend lands in
-  `marketing_content.cost_usd` and campaign `brief.costUsd`, both counted by `spendSince`.
+  verbatim; never rely on the model to include them. Content is written from accepted plans only. A piece's
+  `cost_usd` is its own history only; **spend is read from the `ai_spend` ledger** (below).
+- **AI spend is a ledger, never a sum of rows that can be deleted** (`ai_spend`, migration 020, `services/ai/spend.js`).
+  `generateJson` records every charged attempt (an unusable answer that is retried was paid for too) when the call
+  passes `spend: { siteId, feature }`; a new AI call must pass it. `spendSince` (the monthly budget) reads the ledger plus
+  `visibility_sweeps`, and the Content "Spent on writing" card reads feature `content`. Until 2026-10-07 both summed the
+  pieces still there, so deleting 9 pieces dropped "Spent" from $0.31 to $0.09 and handed the budget back. The migration
+  backfilled from the rows that exist plus the audit trail (`details.costUsd`) for deleted ones.
+- **`$$` in a `String.replace` replacement is one `$`**: a patch script that replaced in `` `$${cost}` `` wrote `` `${cost}` ``
+  and the card lost its dollar sign. Use `split(a).join(b)` or the Edit tool for text with `$`.
 - **A dialog is a CSS grid with a max height.** A child that clips its own overflow (`overflow-x-auto`, a scrolling tab
   row) can be squeezed to zero height when the content outgrows a phone screen. Give it `min-h-*`/`shrink-0`. Screenshot
   dialogs at 390px with real, long content.
@@ -370,6 +392,10 @@ client/src/
   is the exception (the site pulls, so the record comes first). A refused withdraw leaves it live here, which is true.
 - **The scheduler logs every run** (`logRun` in `automation/index.js`, as the "scheduler" agent, with the task's
   `why`), except the every-15-minutes publishing check. The agent report reads those rows; keep a new task's `why` honest.
+- **Anything that deletes, removes or cannot be undone asks first**: `if (!(await confirmAction({ title, description })) ) return;`
+  (`components/confirm.jsx`, one popup for the app, mounted in main.jsx; never `window.confirm`). Say what is lost and what is kept
+  (a published post stays on the platform). Found missing on 2026-10-07 on content, campaigns, ideas, plans, tool runs,
+  drafts, offerings, personas, facts, competitors, App settings keys and the logo.
 - **Every control that changes something declares its level on screen too**: `<Button needs="write" | "approve" |
   "admin">` (disabled with the reason on hover when the role lacks it; links via `asChild` swallow the click), and
   `useBlockedReason(level)` from `lib/auth.jsx` for a switch/select/checkbox that saves on change. The level is the
@@ -399,6 +425,61 @@ client/src/
   never the browser's type) and served at `/api/public/media/<32 hex>.<ext>` before the public token check, because
   Meta and n8n fetch it by link. The link uses PUBLIC_BASE_URL, so Facebook/Instagram can only fetch uploads on the
   server; locally only n8n (YouTube, LinkedIn) can. `attachMedia` takes one past the end to add undescribed media.
+- **Pictures with words are drawn by code, never by an AI model** (`services/marketing/media`): the approved words and any
+  disclaimer must come out exactly. A template is a pure function returning HTML whose fonts, logo and photo are data URIs;
+  the renderer refuses every network request but data:. Text fits by shrinking until the text's own box (`.inner`) fits the
+  room it has; comparing the container's scroll size made a 9px layout rounding shrink a headline to its floor. A piece's
+  media changes only through `setMedia` (approval cleared, audited). The logo is set only by an upload; `cleanKit` drops a
+  logo that is not one of our stored files. Pixabay: cache searches 24h, download only the chosen photo, keep it ourselves.
+- **A dialog that switches between rows reuses its children's state**: key per-row panels by the row id (`key={content.id}`),
+  or one piece's typed headline is drawn onto the next. A hex box applies a colour only at six digits: "#0a7" is itself a
+  valid short colour and was expanded mid-typing.
+- **Results come back by asking, not by n8n pushing on a timer**: RankScope sends `{ event: 'metrics', accounts, posts }` over
+  the same signed publish webhook (`requestMetrics`), and the workflow's "Metrics:" branch reads Facebook/Instagram/YouTube and
+  answers at once; the one scheduler (`socialmetrics`, daily, free) decides when. Only a workflow built with the branch
+  (`settings.n8n.features` has 'metrics', set by one-click setup) is asked: an older one would fall into its publishing
+  switch. Metrics reads use `continueRegularOutput` so one deleted post never loses the run; the Code nodes are
+  `String.raw` because their regexes must reach n8n with their backslashes. Accounts are summed per platform (the
+  dashboard keeps one row per platform and day). LinkedIn waits for the Community Management API.
+- **Videos are made by our own engine, not a paid service**: Google voice (the service account's project needs the Cloud
+  Text-to-Speech API on), Pixabay footage, overlays drawn in Chrome as transparent PNGs, ffmpeg to encode (every scene with the
+  same settings so the join is a copy). A landscape clip in a vertical video sits over a blurred copy of itself: a cropped
+  16:9 clip blown up to 9:16 is too soft. Clips are ranked by how many searched words their tags name (Pixabay's order is
+  popularity: a dentist's chair came first for "dog veterinarian"). Jobs run one at a time and live in memory; work files
+  sit in `MEDIA_DIR/.work` (same disk, so the finished MP4 is a rename) and are removed. ffmpeg: `apt install ffmpeg`, or
+  winget's Gyan.FFmpeg (found in its package folder when PATH predates the install), or `FFMPEG_PATH`.
+  Voice and captions are each optional (brand kit defaults `videoVoice`/`videoCaptions`, overridable per video): silent with
+  captions, a scene lasts long enough to read (`readingSeconds`); silent and uncaptioned, the script's own lengths.
+- **The media agent** (`media/auto.js`) runs after the content agent writes a piece that passed review: video for a
+  script, slides for a carousel, a card (stock photo + headline) for a post with an image slot. Free paths only; the brand
+  kit's `autoMedia` switch turns it off. **Approve & publish now** approves the exact version, then sends it to every
+  account that can take it now; it is disabled until a video piece has its video and a carousel its slides.
+- **Facebook/Instagram download media from the internet**: a stored link to this computer (`http://localhost:5173/...`)
+  failed on Meta's side as "Video download failed with: HTTP error code 403". `supports()` now refuses it in words
+  (`isPrivateLink`), and `postFrom` rewrites our own media links to the current public address (`currentMediaUrl`),
+  so media made before deploy or a domain change still posts.
+- **Check every content format against the workflow when either changes**: `supports()` must refuse what the workflow has
+  no step for (at scheduling, in words), and a format the workflow can post must not be refused. Missed until 2026-10-07:
+  LinkedIn video (refused though LinkedIn takes video; now register → parts → finalize), Google Business Profile and
+  LinkedIn articles (accepted though nothing could post them; now refused). Loop over `listSpecs()` × `supports()` to audit.
+- **Stories, Reels, documents, thumbnails, Google Business (2026-10-07)**: a Facebook Reel goes through `/video_reels`
+  (start → `rupload.facebook.com` with `file_url` and `Authorization: OAuth <page token>` → finish), never `/videos` (that
+  is an ordinary video). Stories are drawn frames (`drawStory`, `storyHtml`: words kept out of the top 250px and bottom
+  330px the apps cover; the footnote = the disclaimer, verbatim, on the last frame) or one video; every frame is
+  uploaded/created before any is posted, then they post in order. The sticker cannot go through any API. A LinkedIn
+  carousel goes as a PDF made **at publish time** in the connector (`media/pdf.js` `carouselDocument`, named from the
+  slide links so a retry reuses it; null → falls back to images), never stored in the piece's media. A long YouTube
+  video's thumbnail is its first picture (`publishEvent.thumbnail`; not Shorts); a refused thumbnail answers
+  `ok` with `warning` (needs a phone-verified channel), shown amber in the attempts. Google Business Profile posts with
+  an HTTP node on `googleBusinessProfileOAuth2Api` to `/v4/accounts/…/locations/…/localPosts` (a GBP account id is that
+  path, so `parseAccounts` allows `/` for it only); Google downloads the photo, so local links are refused like Meta's.
+  A Reel's id is a video id (no `_`): the metrics read leaves out `shares` for it; Stories are not measured.
+- **Premium media never spends without a budget**: each site's brand kit has `premiumMonthlyUsd` (0 = off). Every paid call
+  (fal.ai photo or clip, ElevenLabs voice or music) is estimated with `prices()`, checked with `assertBudget` (a video's
+  total is checked in `startVideo`, before the job starts) and recorded in `marketing_media_spend`. The model ids are App
+  settings (fal endpoint ids), so a better model is a setting change. AI pictures never carry text: our headline is drawn on
+  top, and the prompt forbids text and logos. AI-made media is marked `aiGenerated` (Meta/YouTube ask for a label). Tests
+  stub fetch for both providers: no test spends.
 - **An `HttpError` message is shown to the person even for 5xx** (`errorHandler`); anything else is a bug and shows a plain 500.
 - **Credentials never leave `connectionContext()`**: lists read `CONNECTION_PUBLIC_FIELDS`, never `credentials`.
 - **A piece's publishing state lives in its deliveries** (`marketing_deliveries`, one per destination). Never set a

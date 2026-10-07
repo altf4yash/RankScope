@@ -166,6 +166,7 @@ export async function suggestQuestions(site, { count = 20 } = {}) {
       alreadyTracked: existing,
     }),
     schema: SUGGEST_SCHEMA,
+    spend: { siteId: site.id, feature: 'visibility' },
   });
 
   const seen = new Set(existing.map((q) => q.toLowerCase()));

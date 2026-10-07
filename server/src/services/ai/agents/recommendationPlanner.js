@@ -45,9 +45,10 @@ const SCHEMA = {
   required: ['recommendations'],
 };
 
-export async function planRecommendations(digest) {
+export async function planRecommendations(digest, spend = null) {
   const { data, usage } = await generateJson({
     label: 'ai:planner',
+    spend,
     system: SYSTEM,
     schema: SCHEMA,
     prompt: `Audit results:\n${JSON.stringify(digest, null, 2)}`,

@@ -16,6 +16,9 @@ import { humanize } from './fields';
 import { formatName } from './FormatPicker';
 import { PlatformBadge } from './PlanCalendar';
 import { LOCKED_STATUSES, MediaList, PublishingHistory, ReachSection, WorkflowPanel } from './PublishPanel';
+import { VisualsPanel } from './VisualsPanel';
+import { hasVideoScript, VideoMaker } from './VideoMaker';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * One content item: preview, edit, the AI review, and its history.
@@ -130,6 +133,8 @@ function Preview({ content, draft, siteId, onChanged }) {
       {(content.media?.length > 0 || (!draft && !LOCKED_STATUSES.has(content.status) && content.status !== 'generating')) && (
         <div className="space-y-1.5">
           <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{LOCKED_STATUSES.has(content.status) ? 'Media' : 'Media · upload or link the real image or video to publish it'}</div>
+          {!draft && !LOCKED_STATUSES.has(content.status) && content.status !== 'generating' && hasVideoScript(content) && <VideoMaker key={`video-${content.id}`} siteId={siteId} content={content} onChanged={onChanged} />}
+          {!draft && !LOCKED_STATUSES.has(content.status) && content.status !== 'generating' && <VisualsPanel key={content.id} siteId={siteId} content={content} onChanged={onChanged} />}
           <MediaList siteId={siteId} content={content} onChanged={onChanged} allowAdd={!draft} />
         </div>
       )}
@@ -461,9 +466,16 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                     needs="write"
                     disabled={Boolean(busy) || content.status === 'scheduled' || content.status === 'publishing'}
                     title={content.status === 'scheduled' ? 'Unschedule it first' : undefined}
-                    onClick={() =>
-                      act('delete', () => api.removeContentPiece(siteId, content.id), 'Deleted').then(onClose)
-                    }
+                    onClick={async () => {
+                      const live = ['published', 'partially_published'].includes(content.status);
+                      const ok = await confirmAction({
+                        title: `Delete "${content.title}"?`,
+                        description: live
+                          ? 'It stays on the platform where it was posted (delete it there too if you want it gone); here its versions, approvals and numbers are removed. This cannot be undone.'
+                          : 'Its versions, review and approvals are removed. This cannot be undone.',
+                      });
+                      if (ok) act('delete', () => api.removeContentPiece(siteId, content.id), 'Deleted').then(onClose);
+                    }}
                   >
                     <Trash2 /> Delete
                   </Button>

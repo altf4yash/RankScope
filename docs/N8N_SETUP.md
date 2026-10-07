@@ -172,13 +172,17 @@ Facebook Pages, Instagram accounts and LinkedIn pages can be added under **Accou
 7. **LinkedIn, X, YouTube** (ready-built too, each needs its sign-in):
    - **LinkedIn:** a "LinkedIn OAuth2 API" credential from your LinkedIn app, with Organization Support on and the
      scopes `w_member_social` and `w_organization_social`; select it on **Post to LinkedIn**. An account's ID in
-     RankScope is `urn:li:organization:<number>` for a company page or `urn:li:person:<id>` for a profile. Text
-     and links only: a post with an image goes by hand.
+     RankScope is `urn:li:organization:<number>` for a company page or `urn:li:person:<id>` for a profile. Select
+     it on every LinkedIn node (image, video and document steps too); a rebuild carries it onto new ones.
    - **X:** an "X OAuth2 API" credential **per account** (scopes `tweet.write`, `users.read`, `offline.access`),
      on that account's **Post to X** node. Single text posts; threads and images go by hand.
    - **YouTube:** a "YouTube OAuth2 API" credential **per channel**, on its **Upload to YouTube** node (check the
      region and category there). The video is downloaded from its link and uploaded.
-   - **Google Business Profile:** add its node before each of its Answer nodes.
+   - **Google Business Profile:** Google approves Business Profile API access per Cloud project first (request it
+     at developers.google.com/my-business, "Request access"; until then every call answers a 0 quota). Then enable
+     the "My Business Business Information API" and "Google My Business API" in that project, make a **Google Business
+     Profile OAuth2 API** credential signed in as a manager of the profile, and select it on **Post to Google Business
+     Profile**. An account's ID in RankScope is `accounts/<account id>/locations/<location id>` (or `<account>:<location>`).
 8. **Save, then Publish** (top right). n8n only listens on `/webhook/…` once the workflow is published, and it
    runs the **published** version: every later change (an ID, a credential, a node) needs Save **and** Publish.
 9. Back in RankScope, press **Connect**: it sends a ping; "n8n connected" means it works.
@@ -186,10 +190,19 @@ Facebook Pages, Instagram accounts and LinkedIn pages can be added under **Accou
     **Save accounts**. Facebook Page IDs: Graph API Explorer → `me/accounts`. An Instagram account's ID:
     `{page-id}?fields=instagram_business_account`.
 
-**What the workflow posts:** Facebook text, one photo, several photos (as one post) or a video; Instagram one
-image, a carousel of 2–10, or a Reel; LinkedIn text, one image or up to 20 (video by hand for now); X single text
-posts; YouTube videos. Stories go by hand. A post with several images goes out only if every image uploaded.
-Rebuilding the workflow (Set up n8n again) keeps the LinkedIn, X and YouTube sign-ins chosen on its nodes.
+**What the workflow posts:** Facebook text, one photo, several photos (as one post), a video, a **Reel** (the Reels
+upload, so it shows as a Reel) or a **Story** (photo frames or a video); Instagram one image, a carousel of 2–10, a
+Reel or a **Story** (every frame created before any is published); LinkedIn text, one image or up to 20, a video, or
+a carousel as a **PDF document** (RankScope makes the PDF from the slides when it publishes); X single text posts;
+YouTube videos and Shorts, a long video with its **custom thumbnail** (the channel must be phone-verified; a refused
+thumbnail is a warning on the published post); **Google Business Profile** posts (text, a photo and a button). A
+Story's sticker (poll, question) cannot be added through the APIs. A post with several images goes out only if
+every image uploaded. Rebuilding the workflow (Set up n8n again) keeps the LinkedIn, X, YouTube and Google Business
+Profile sign-ins chosen on its nodes, and puts them on the new steps.
+**Results:** the workflow also answers RankScope's daily metrics run (the "Metrics:" nodes at the top): followers, and
+each recent post's likes, comments, shares and views, read from Facebook and Instagram with the Meta credential and from
+YouTube with the channel's sign-in (a rebuild puts it on those nodes when there is one channel). Performance → Collect now
+runs it at once. A workflow set up by hand does not have the branch: let RankScope build it to get results.
 YouTube uploads are plain requests ("Start the YouTube upload" → "Download the video" → "Upload to YouTube"); select the
 channel's "YouTube OAuth2 API" credential on the first and the last. Until Google audits the Cloud project, YouTube keeps
 every API upload Private. RankScope refuses at scheduling time anything a destination cannot take, with the reason.

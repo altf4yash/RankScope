@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { BuildCampaignDialog } from './BuildCampaignDialog';
 import { AreaField, Field, SelectField, TextField, humanize } from './fields';
+import { confirmAction } from '@/components/confirm';
 
 /** Campaigns group ideas around one objective. The planner proposes them; people can add their own. */
 
@@ -142,6 +143,7 @@ export function CampaignsPanel({ siteId, campaigns, onChanged }) {
   };
 
   const remove = async (campaign) => {
+    if (!(await confirmAction({ title: `Delete the campaign "${campaign.name}"?`, description: 'Its ideas and any content already written are kept. This cannot be undone.' }))) return;
     try {
       await api.removeCampaign(siteId, campaign.id);
       toast.success('Campaign deleted; its ideas are kept');
