@@ -93,14 +93,20 @@ export function VideoMaker({ siteId, content, onChanged }) {
   const musicCost = premium ? (Math.max(10, plannedSeconds) / 60) * premium.prices.musicPerMinute : 0;
   const hookBlocked = premiumBlocker(premium, 'fal');
   const musicBlocked = premiumBlocker(premium, 'elevenlabs');
-  const chosenCost = (hook ? hookCost : 0) + (music ? musicCost : 0);
+  // A paid voice (Sarvam, ElevenLabs) is priced by the characters it says; Google's is free
+  const voiceProvider = premium?.voiceProvider ?? 'google';
+  const voiceRate = premium ? (voiceProvider === 'sarvam' ? premium.prices.sarvamPerThousandChars ?? 0.04 : voiceProvider === 'elevenlabs' ? premium.prices.voicePerThousandChars : 0) : 0;
+  const spokenCharacters = [...(content.body?.scenes ?? []).map((scene) => scene.voiceover ?? ''), ...(content.body?.chapters ?? []).map((chapter) => chapter.script ?? ''), content.body?.hook ?? ''].join(' ').length;
+  const voiceCost = voice !== false ? (spokenCharacters / 1000) * voiceRate : 0;
+  const voiceLabel = { sarvam: 'Sarvam', elevenlabs: 'ElevenLabs' }[voiceProvider];
+  const chosenCost = (hook ? hookCost : 0) + (music ? musicCost : 0) + voiceCost;
   return (
     <div className="space-y-2 rounded-md border bg-card p-2.5 text-[13px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="font-medium">Make the video</div>
           <p className="text-xs text-muted-foreground">
-            {describe(voice !== false, captions !== false)}, your logo and the end card. Free; {long ? 'a few minutes' : 'about a minute'}.
+            {describe(voice !== false, captions !== false)}, your logo and the end card. {voiceCost > 0 ? `The ${voiceLabel} voice is paid` : 'Free'}; {long ? 'a few minutes' : 'about a minute'}.
           </p>
         </div>
         <Button size="sm" needs="write" disabled={running || starting} onClick={start}>
@@ -110,7 +116,7 @@ export function VideoMaker({ siteId, content, onChanged }) {
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <label className="flex cursor-pointer items-center gap-2 text-xs">
           <input type="checkbox" className="size-3.5 accent-primary" checked={voice !== false} disabled={running} onChange={(event) => setVoice(event.target.checked)} />
-          Voiceover
+          Voiceover{voiceLabel ? <span className="text-muted-foreground"> ({voiceLabel} ~{usd((spokenCharacters / 1000) * voiceRate)})</span> : null}
         </label>
         <label className="flex cursor-pointer items-center gap-2 text-xs">
           <input type="checkbox" className="size-3.5 accent-primary" checked={captions !== false} disabled={running} onChange={(event) => setCaptions(event.target.checked)} />

@@ -82,6 +82,7 @@ export const SETTINGS = [
   { key: 'media.falApiKey', group: 'media', label: 'fal.ai API key', type: 'secret', env: 'FAL_KEY', hint: 'Premium AI photos and video clips. fal.ai → Dashboard → Keys. Pay as you go.' },
   { key: 'media.falImageModel', group: 'media', label: 'fal.ai photo model', type: 'model', env: 'FAL_IMAGE_MODEL', hint: 'The fal endpoint id. Seedream 5.0 Lite (about $0.035 a photo) unless changed.' },
   { key: 'media.falVideoModel', group: 'media', label: 'fal.ai video model', type: 'model', env: 'FAL_VIDEO_MODEL', hint: 'The fal endpoint id for the AI opening clip. Veo 3.1 Fast unless changed.' },
+  { key: 'media.sarvamApiKey', group: 'media', label: 'Sarvam AI API key', type: 'secret', env: 'SARVAM_API_KEY', hint: 'Indian voices for videos (English, Hindi, Marathi and more), about ₹2 a Reel. dashboard.sarvam.ai → API keys.' },
   { key: 'media.elevenLabsApiKey', group: 'media', label: 'ElevenLabs API key', type: 'secret', env: 'ELEVENLABS_API_KEY', hint: 'Premium voice and background music. elevenlabs.io → Developers → API keys.' },
 
   { key: 'revalidate.url', group: 'website', label: 'Blog renderer ping address', type: 'url', env: 'REVALIDATE_URL', hint: 'Empty: no ping; a new article shows within the renderer\'s own refresh (about a minute).' },

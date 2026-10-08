@@ -104,6 +104,50 @@ export function normalizeHashtags(list, { max = 30, brand = [] } = {}) {
   return capped;
 }
 
+const TAG_LINE = /^(?:#[\p{L}\p{N}_]+[^\S\n]*)+$/u;
+// Fields that are never followed by the call to action, so are left alone
+const NOT_BEFORE_CTA = new Set(['cta', 'title', 'button', 'hook', 'metaDescription']);
+
+/**
+ * Takes out what the model repeated inside the copy although it has a field of its own (found live: a
+ * LinkedIn body ending with its call to action and its hashtags, both then shown again after it). Pure.
+ * Hashtag-only lines at the end of a text field move into `hashtags`; a text that ends with the `cta`
+ * loses that ending. A field that would be left empty is kept as written.
+ */
+export function tidyRepeats(body) {
+  const out = { ...body };
+  const found = [];
+  const cta = String(out.cta ?? '').trim().replace(/[.!?]+$/, '');
+  for (const [key, value] of Object.entries(out)) {
+    if (NOT_BEFORE_CTA.has(key) || typeof value !== 'string') continue;
+    const withoutTags = (text) => {
+      if (!('hashtags' in out)) return text;
+      const lines = text.replace(/\r\n/g, '\n').split('\n');
+      const tagged = [];
+      while (lines.length && (!lines.at(-1).trim() || TAG_LINE.test(lines.at(-1).trim()))) {
+        const line = lines.pop().trim();
+        if (line) tagged.unshift(...line.split(/\s+/));
+      }
+      if (!tagged.length || !lines.join('').trim()) return text;
+      found.push(...tagged);
+      return lines.join('\n').trimEnd();
+    };
+    const withoutCta = (text) => {
+      if (!cta) return text;
+      const at = text.toLowerCase().lastIndexOf(cta.toLowerCase());
+      const before = text.slice(0, at).trimEnd();
+      const endsWithIt = at >= 0 && /^[\s.!?]*$/.test(text.slice(at + cta.length));
+      // Only a whole sentence: "…so speak with an advisor" is not the call to action repeated
+      const ownSentence = /[.!?:]$/.test(before) || /\n\s*$/.test(text.slice(0, at));
+      return endsWithIt && before && ownSentence ? before : text;
+    };
+    // Either order: "…cta #tags" or "…#tags cta"
+    out[key] = withoutTags(withoutCta(withoutTags(value)));
+  }
+  if (found.length) out.hashtags = [...(Array.isArray(out.hashtags) ? out.hashtags : []), ...found];
+  return out;
+}
+
 /**
  * Appends any required disclaimer the copy does not already carry, verbatim. Pure.
  * The field is the spec's `disclaimerField`; a list field (an X thread) gets them as its last entry.
@@ -130,7 +174,7 @@ export function ensureDisclaimers(body, spec, disclaimers = []) {
 export function finishPiece(data, spec, { disclaimers = [], facts = {}, hashtags = [] } = {}) {
   // A grounded writer leaves footnote markers ("…covered.[1]") that point at a sources list a post does
   // not have; on a social network they are noise
-  let body = stripCitationMarkers({ ...data });
+  let body = tidyRepeats(stripCitationMarkers({ ...data }));
   if ('hashtags' in body || spec.limits?.hashtags) {
     body.hashtags = normalizeHashtags(body.hashtags, { max: spec.limits?.hashtags?.[1] ?? 30, brand: hashtags });
   }

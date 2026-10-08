@@ -54,6 +54,7 @@ the same for another account (and makes it an admin); `-- --password=Temp-1234` 
 | Bing Webmaster Tools API key (Off-page SEO: the pages linking to the site; free) | `BING_WEBMASTER_API_KEY` | none |
 | Open PageRank API key (Off-page SEO: how strong a linking site is, 0–10; free, 30,000 domains a month) | `OPEN_PAGERANK_API_KEY` | none |
 | fal.ai API key (premium AI photos and opening clips) | `FAL_KEY` | none |
+| Sarvam AI API key (Indian voices for videos, paid per character within the premium budget) | `SARVAM_API_KEY` | none |
 | fal.ai photo model / video model (fal endpoint ids) | `FAL_IMAGE_MODEL`, `FAL_VIDEO_MODEL` | Seedream 5.0 Lite, Veo 3.1 Fast |
 | ElevenLabs API key (premium voice and background music) | `ELEVENLABS_API_KEY` | none |
 | Blog renderer ping address and token | `REVALIDATE_URL`, `REVALIDATE_TOKEN` | none (no ping) |

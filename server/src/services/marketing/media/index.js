@@ -6,7 +6,7 @@ import { brandKitStore } from '../../../store/brandKitStore.js';
 import { setMedia, stripAttachment, mediaPosition } from '../content/index.js';
 import { imageInfo } from '../publishing/media.js';
 import { readStored, storeBuffer, storeUpload } from '../publishing/uploads.js';
-import { cleanKit, defaultKit, FONTS, kitWarnings, sizeFor, SIZES, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
+import { CAPTION_STYLES, cleanKit, defaultKit, FONTS, kitWarnings, SARVAM_SPEAKERS, sizeFor, SIZES, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
 import { config } from '../../../config/index.js';
 import { downloadPhoto, isPixabayConfigured, searchPhotos } from './pixabay.js';
 import { assertBudget, prices, recordSpend } from '../premium/index.js';
@@ -71,7 +71,13 @@ export async function getKit(site) {
     updatedAt: row?.updatedAt ?? null,
     warnings: kitWarnings(kit),
     fonts: Object.entries(FONTS).map(([id, font]) => ({ id, label: font.label })),
-    voices: { languages: Object.entries(VOICE_LANGUAGES).map(([id, label]) => ({ id, label })), genders: Object.entries(VOICE_GENDERS).map(([id, label]) => ({ id, label })), providers: Object.entries(VOICE_PROVIDERS).map(([id, label]) => ({ id, label })) },
+    voices: {
+      languages: Object.entries(VOICE_LANGUAGES).map(([id, label]) => ({ id, label })),
+      genders: Object.entries(VOICE_GENDERS).map(([id, label]) => ({ id, label })),
+      providers: Object.entries(VOICE_PROVIDERS).map(([id, label]) => ({ id, label })),
+      sarvamSpeakers: Object.fromEntries(Object.entries(SARVAM_SPEAKERS).map(([gender, names]) => [gender, names.map((id) => ({ id, label: id[0].toUpperCase() + id.slice(1) }))])),
+    },
+    captionStyles: Object.entries(CAPTION_STYLES).map(([id, label]) => ({ id, label })),
     templates: Object.entries(CARD_TEMPLATES).map(([id, label]) => ({ id, label })),
     pixabay: isPixabayConfigured(),
   };

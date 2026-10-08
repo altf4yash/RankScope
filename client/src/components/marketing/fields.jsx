@@ -69,7 +69,8 @@ export function SelectField({ id, label, hint, suggested, value, onChange, optio
         onChange={(event) => onChange(event.target.value || null)}
         className="h-9 w-full rounded-md border border-input bg-transparent px-2.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
-        <option value="">{empty}</option>
+        {/* empty={null}: a field that always has a value, so no blank choice (it read as the default twice) */}
+        {empty !== null && <option value="">{empty}</option>}
         {options.map((option) => (
           <option key={option} value={option}>
             {humanize(option)}

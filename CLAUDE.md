@@ -333,7 +333,8 @@ client/src/
   import: importing never builds the routers, so a missing handler only fails when the app starts.
 - **Marketing content: one engine, a registry, code-side compliance.** A new platform/format is an entry in
   `content/platforms.js` (a test checks every format the planner schedules has one). Disclaimers are appended in code,
-  verbatim; never rely on the model to include them. Content is written from accepted plans only. A piece's
+  verbatim; never rely on the model to include them. The model also repeats its `cta` and hashtags inside the body
+  despite the rule saying not to; `tidyRepeats` (in `finishPiece`) removes them in code. Content is written from accepted plans only. A piece's
   `cost_usd` is its own history only; **spend is read from the `ai_spend` ledger** (below).
 - **AI spend is a ledger, never a sum of rows that can be deleted** (`ai_spend`, migration 020, `services/ai/spend.js`).
   `generateJson` records every charged attempt (an unusable answer that is retried was paid for too) when the call
@@ -502,6 +503,14 @@ client/src/
   `section`; messages that send people to a key name the section ("Settings → Marketing → Media"), not "App settings".
 - **Shell patches lose backslashes here, `\b` included** (it became a real backspace byte): write patch scripts with the Write
   tool and run them with node; never put a regex or an escape in a Bash heredoc or a sed replacement.
+- **Kinetic captions and the Sarvam voice (2026-10-08)**: vertical videos draw each caption chunk once per word with the spoken
+  word on the accent colour (`kineticFrames` in `video/plan.js`: a word's time is its share of the chunk by length + 2;
+  `kineticCaptionHtml`: white words, a thick dark outline via `-webkit-text-stroke` + `paint-order`, no box). The brand kit's
+  `videoCaptionStyle` ('kinetic' default | 'box'); landscape chapters and scenes over `KINETIC_MAX_FRAMES` keep the box, since
+  every frame is one looped image input to ffmpeg. Sarvam AI (`premium/sarvam.js`, Bulbul v3, `api-subscription-key`,
+  `target_language_code`, ≤2,500 characters a request, WAV back, checked to be 24 kHz mono 16-bit so it joins like Google's) is a
+  third voice provider; paid, so it needs the brand kit's premium budget like ElevenLabs (`voicePrice`: $0.04 per 1,000 characters).
+  Voice languages now include eight more Indian languages (Google speaks them too).
 - **Premium media never spends without a budget**: each site's brand kit has `premiumMonthlyUsd` (0 = off). Every paid call
   (fal.ai photo or clip, ElevenLabs voice or music) is estimated with `prices()`, checked with `assertBudget` (a video's
   total is checked in `startVideo`, before the job starts) and recorded in `marketing_media_spend`. The model ids are App

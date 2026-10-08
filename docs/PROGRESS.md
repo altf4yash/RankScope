@@ -429,10 +429,13 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
-**M9 Off-page SEO built (2026-10-08), not committed.** Next: add the Bing Webmaster Tools and Open PageRank keys (Settings →
-SEO), press Collect & check on /offpage, and review the real backlinks; GA4 referral traffic if the site uses GA4.
-Economical media (Google voice, Sarvam, Cloudflare photos, cheap clip models, free music; fal.ai/ElevenLabs judged too
-costly by the senior) is parked on the roadmap. M8 is merged (PR #7).
+**M9 Off-page SEO, kinetic captions and the Sarvam voice (2026-10-08), pushed on `feature/offpage-m9`.** The app now runs
+on the production server (seo-ai.regtechapi.in). Next: (1) try a Sarvam Reel (key in Settings → Marketing → Media, a premium
+budget, voice "Sarvam AI"); (2) sign in to LinkedIn in the production n8n (personal profile now; the page after Community
+Management approval); (3) Google Business Profile API access was requested for project 243951631364: after approval,
+enable the APIs, add the location `accounts/…/locations/…` and its n8n sign-in; remove the duplicate profile in the account;
+(4) optional: a rendered backlink check (JavaScript-built links, e.g. Tumblr), free music, GA4 referral visits. Also fixed:
+the model's repeated CTA/hashtags inside a body (`tidyRepeats`), and a doubled default in three status selects. M8 is merged (PR #7).
 
 **M8 media studio (2026-10-07), merged.** The agent draws carousel slides and post cards in each
 site's brand kit, with Pixabay photos. **Results back from the platforms done too** (daily, through n8n).
@@ -1119,3 +1122,8 @@ proposed and not built.
   with no link data yet. Off-page now works on the brand's whole domain (links to any *.tommyandfurry.com count; Bing read for
   every brand site in the account). Directory listings checked for the same name, address and phone as Brand → Facts (tracker
   check + Off-page → Listings, "Check listings"). Settings tab row no longer shows a scrollbar. 568 tests.
+
+- **2026-10-08 (session 13, evening):** M9 committed (f72ffc1, not pushed). TommyAndFurry facts saved (registered address,
+  phone); the Search Console export gave 14 linking pages from 6 sites: 3 live (tracxn, indianstartupmap, pinterest), 2 sites
+  block automated visits, 9 Tumblr tag pages build their links with JavaScript. Kinetic captions (word by word, the spoken word
+  highlighted, brand kit style choice) and the Sarvam voice (Bulbul v3, eleven Indian languages, budget-checked) built.

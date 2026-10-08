@@ -11,12 +11,13 @@ import { cardHtml } from '../media/templates.js';
 import { mediaDir, storeVideoFile } from '../publishing/uploads.js';
 import { backgroundArgs, concatList, joinArgs, musicArgs, sceneArgs } from './compose.js';
 import { ffmpeg } from './ffmpeg.js';
-import { backdropHtml, captionHtml, sceneOverlayHtml } from './overlays.js';
-import { captionChunks, readingSeconds, videoPlan } from './plan.js';
+import { backdropHtml, captionHtml, kineticCaptionHtml, sceneOverlayHtml } from './overlays.js';
+import { captionChunks, KINETIC_MAX_FRAMES, kineticFrames, readingSeconds, videoPlan } from './plan.js';
 import { synthesize } from './tts.js';
 import { aiClip, clipDuration, isFalConfigured } from '../premium/fal.js';
 import { DEFAULT_ELEVEN_VOICE, elevenMusic, elevenSpeak, isElevenConfigured } from '../premium/eleven.js';
-import { assertBudget, estimateVideo, prices, recordSpend } from '../premium/index.js';
+import { assertBudget, estimateVideo, prices, recordSpend, voicePrice } from '../premium/index.js';
+import { isSarvamConfigured, SARVAM_MODEL, sarvamSpeak } from '../premium/sarvam.js';
 import { config } from '../../../config/index.js';
 
 /**
@@ -44,9 +45,9 @@ const publicJob = (job) => (job ? { id: job.id, contentId: job.contentId, status
 export const videoJob = (contentId) => publicJob(jobs.get(contentId));
 
 /** For tests: replace the voice and the footage search (no network, no spend). */
-let services = { synthesize, searchClips, downloadClip, elevenSpeak, aiClip, elevenMusic };
+let services = { synthesize, searchClips, downloadClip, elevenSpeak, sarvamSpeak, aiClip, elevenMusic };
 export function _useVideoServices(overrides) {
-  services = { synthesize, searchClips, downloadClip, elevenSpeak, aiClip, elevenMusic, ...overrides };
+  services = { synthesize, searchClips, downloadClip, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, ...overrides };
 }
 
 /**
@@ -66,15 +67,18 @@ export async function startVideo(site, contentId, actor, { voice, captions, hook
   const withCaptions = captions === undefined ? kit.videoCaptions !== false : Boolean(captions);
   const withHook = hook === undefined ? Boolean(kit.videoHookClip) && isFalConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(hook);
   const withMusic = music === undefined ? Boolean(kit.videoMusic) && isElevenConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(music);
-  const premiumVoice = withVoice && kit.voice?.provider === 'elevenlabs';
+  // A paid voice (ElevenLabs, Sarvam) counts against the month's premium budget; Google's is free
+  const voiceProvider = withVoice ? kit.voice?.provider ?? 'google' : null;
+  const premiumVoice = voiceProvider === 'elevenlabs' || voiceProvider === 'sarvam';
   if (withHook && !isFalConfigured()) throw new HttpError(409, 'The AI opening clip needs the fal.ai API key (Settings → Marketing → Media).');
-  if ((withMusic || premiumVoice) && !isElevenConfigured()) throw new HttpError(409, `${withMusic ? 'Background music' : 'The ElevenLabs voice'} needs the ElevenLabs API key (Settings → Marketing → Media).`);
+  if ((withMusic || voiceProvider === 'elevenlabs') && !isElevenConfigured()) throw new HttpError(409, `${withMusic ? 'Background music' : 'The ElevenLabs voice'} needs the ElevenLabs API key (Settings → Marketing → Media).`);
+  if (voiceProvider === 'sarvam' && !isSarvamConfigured()) throw new HttpError(409, 'The Sarvam voice needs the Sarvam AI API key (Settings → Marketing → Media).');
   const plannedSeconds = plan.scenes.reduce((sum, scene) => sum + (withVoice ? Math.max(scene.seconds, scene.narration.length / 15) : readingSeconds(scene)), 0) + END_CARD_SECONDS;
   const estimateUsd = estimateVideo({
     hookSeconds: withHook ? Number.parseInt(clipDuration(plan.scenes[0]?.seconds ?? 4), 10) : 0,
     musicSeconds: withMusic ? plannedSeconds : 0,
     voiceCharacters: premiumVoice ? plan.scenes.reduce((sum, scene) => sum + scene.narration.length, 0) : 0,
-  });
+  }, { ...prices(), voicePerThousandChars: voicePrice(voiceProvider) });
   if (estimateUsd > 0) await assertBudget(site, estimateUsd, 'This video\'s premium options');
   const job = { id: randomUUID(), contentId, status: 'queued', step: 'Waiting for the video before it', progress: 0, error: null, startedAt: new Date().toISOString(), finishedAt: null, voice: withVoice, captions: withCaptions, hook: withHook, music: withMusic, estimateUsd, spentUsd: 0 };
   jobs.set(contentId, job);
@@ -133,9 +137,16 @@ async function run(job, site, contentId, plan, actor) {
       // Silent and uncaptioned, a scene runs for the length the script planned
       let duration = job.voice ? scene.seconds : job.captions ? readingSeconds(scene) : scene.seconds;
       if (job.voice && scene.narration) {
-        const premiumVoice = kit.voice?.provider === 'elevenlabs';
-        const spoken = premiumVoice ? await services.elevenSpeak(scene.narration, kit.voice.elevenVoiceId || DEFAULT_ELEVEN_VOICE) : await services.synthesize(scene.narration, kit.voice);
-        if (premiumVoice) await spend(job, site, contentId, actor, { kind: 'voice', provider: 'elevenlabs', model: 'eleven_multilingual_v2', units: spoken.characters, costUsd: (spoken.characters / 1000) * prices().voicePerThousandChars });
+        const provider = kit.voice?.provider ?? 'google';
+        const spoken =
+          provider === 'elevenlabs'
+            ? await services.elevenSpeak(scene.narration, kit.voice.elevenVoiceId || DEFAULT_ELEVEN_VOICE)
+            : provider === 'sarvam'
+              ? await services.sarvamSpeak(scene.narration, kit.voice)
+              : await services.synthesize(scene.narration, kit.voice);
+        if (provider === 'elevenlabs' || provider === 'sarvam') {
+          await spend(job, site, contentId, actor, { kind: 'voice', provider, model: provider === 'sarvam' ? SARVAM_MODEL : 'eleven_multilingual_v2', units: spoken.characters, costUsd: (spoken.characters / 1000) * voicePrice(provider) });
+        }
         audio = path.join(work, `voice-${index}.wav`);
         await writeFile(audio, spoken.wav);
         duration = spoken.seconds + 0.4;
@@ -194,10 +205,24 @@ async function run(job, site, contentId, plan, actor) {
       const overlay = path.join(work, `overlay-${index}.png`);
       await writeFile(overlay, await renderPng(sceneOverlayHtml({ kit, frame, assets, onScreen: scene.onScreen, kind: scene.kind }), { ...frame, transparent: true }));
       const captions = [];
-      for (const [n, chunk] of (job.captions ? captionChunks(scene.narration, duration - (job.voice ? 0.4 : 0.3)) : []).entries()) {
-        const file = path.join(work, `caption-${index}-${n}.png`);
-        await writeFile(file, await renderPng(captionHtml({ frame, assets, text: chunk.text }), { ...frame, transparent: true }));
-        captions.push({ file, start: chunk.start, end: chunk.end });
+      const spokenFor = duration - (job.voice ? 0.4 : 0.3);
+      // Vertical videos: word by word with the spoken word highlighted (kinetic), unless the kit chose the
+      // box. Long landscape chapters keep the box: hundreds of word pictures per scene would be slow to encode
+      const kinetic = job.captions && kit.videoCaptionStyle !== 'box' && frame.height > frame.width;
+      const chunks = job.captions ? captionChunks(scene.narration, spokenFor, kinetic ? { maxWords: 4, maxChars: 26 } : {}) : [];
+      const frames = kinetic ? kineticFrames(chunks) : [];
+      if (kinetic && frames.length <= KINETIC_MAX_FRAMES) {
+        for (const [n, word] of frames.entries()) {
+          const file = path.join(work, `caption-${index}-${n}.png`);
+          await writeFile(file, await renderPng(kineticCaptionHtml({ kit, frame, assets, words: word.words, active: word.active }), { ...frame, transparent: true }));
+          captions.push({ file, start: word.start, end: word.end });
+        }
+      } else {
+        for (const [n, chunk] of chunks.entries()) {
+          const file = path.join(work, `caption-${index}-${n}.png`);
+          await writeFile(file, await renderPng(captionHtml({ frame, assets, text: chunk.text }), { ...frame, transparent: true }));
+          captions.push({ file, start: chunk.start, end: chunk.end });
+        }
       }
 
       // 4. The scene

@@ -76,7 +76,27 @@ export function PremiumKitSection({ siteId, draft, setDraft, blocked, voices }) 
             ))}
           </select>
           {draft.voice?.provider === 'elevenlabs' && status && !status.elevenlabs && <span className="block text-xs text-amber-700 dark:text-amber-400">Add the ElevenLabs API key in Settings → Marketing → Media.</span>}
+          {draft.voice?.provider === 'sarvam' && status && !status.sarvam && <span className="block text-xs text-amber-700 dark:text-amber-400">Add the Sarvam AI API key in Settings → Marketing → Media.</span>}
+          {['sarvam', 'elevenlabs'].includes(draft.voice?.provider) && !budget && <span className="block text-xs text-amber-700 dark:text-amber-400">A paid voice needs a monthly premium budget above 0.</span>}
         </label>
+        {draft.voice?.provider === 'sarvam' && (
+          <label className="min-w-0 space-y-1">
+            <span className="text-[13px] font-medium">Sarvam voice</span>
+            <select value={draft.voice?.sarvamSpeaker ?? ''} disabled={Boolean(blocked)} onChange={(event) => setVoice({ sarvamSpeaker: event.target.value })} className={field}>
+              <option value="">Default {draft.voice?.gender === 'MALE' ? 'male' : 'female'} voice</option>
+              {[['FEMALE', 'Female'], ['MALE', 'Male']].map(([gender, label]) => (
+                <optgroup key={gender} label={label}>
+                  {(voices.sarvamSpeakers?.[gender] ?? []).map((speaker) => (
+                    <option key={speaker.id} value={speaker.id}>
+                      {speaker.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <span className="block text-xs text-muted-foreground">Speaks the voice language chosen above (English, Hindi, Marathi and eight more). About {status ? usd(status.prices.sarvamPerThousandChars ?? 0.04) : '$0.04'} per 1,000 characters, roughly ₹2 for a Reel.</span>
+          </label>
+        )}
         {draft.voice?.provider === 'elevenlabs' && (
           <label className="min-w-0 space-y-1">
             <span className="text-[13px] font-medium">ElevenLabs voice</span>

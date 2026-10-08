@@ -80,6 +80,31 @@ export function captionHtml({ frame, assets, text }) {
   });
 }
 
+/**
+ * One kinetic caption frame: the chunk's words in bold white with a dark outline (readable on any footage,
+ * no box), the word being said on the brand's accent colour and a touch larger.
+ */
+export function kineticCaptionHtml({ kit, frame, assets, words, active }) {
+  const vertical = frame.height > frame.width;
+  const u = (n) => `${Math.round((n * frame.width) / (vertical ? 1080 : 1920))}px`;
+  const { accent, dark } = kit.colors;
+  const pillInk = inkOn(accent, dark);
+  const spans = words
+    .map((word, index) =>
+      index === active
+        ? `<span style="display:inline-block;background:${accent};color:${pillInk};-webkit-text-stroke:0;padding:0 ${u(14)};border-radius:${u(14)};transform:scale(1.08);box-shadow:0 ${u(6)} ${u(18)} rgba(0,0,0,.35)">${escape(word)}</span>`
+        : `<span>${escape(word)}</span>`,
+    )
+    .join(' ');
+  return page({
+    frame,
+    assets,
+    body: `<div style="position:absolute;left:${u(60)};right:${u(60)};${vertical ? 'top:63%' : `bottom:${u(90)}`};display:flex;justify-content:center">
+  <div class="heading" style="color:#fff;font-weight:800;font-size:${u(vertical ? 78 : 56)};line-height:1.25;text-align:center;-webkit-text-stroke:${u(12)} rgba(0,0,0,.9);paint-order:stroke fill;text-shadow:0 ${u(6)} ${u(18)} rgba(0,0,0,.6);word-spacing:${u(22)}">${spans}</div>
+</div>`,
+  });
+}
+
 /** A scene's background when no footage was found: the brand's colours, opaque. */
 export function backdropHtml({ kit, frame, assets }) {
   const { primary, dark, accent } = kit.colors;

@@ -60,6 +60,8 @@ export const config = {
     falImageModel: 'fal-ai/bytedance/seedream/v5/lite/text-to-image',
     falVideoModel: 'fal-ai/veo3.1/fast',
     elevenLabsApiKey: (process.env.ELEVENLABS_API_KEY || '').trim(),
+    // Sarvam AI: Indian voices (English and ten Indian languages), paid per character in rupees
+    sarvamApiKey: (process.env.SARVAM_API_KEY || '').trim(),
     // Uploaded images and videos (served at /api/public/media). Back it up with the database.
     dir: process.env.MEDIA_DIR ? path.resolve(process.env.MEDIA_DIR) : fileURLToPath(new URL('../../uploads/media/', import.meta.url)),
   },
