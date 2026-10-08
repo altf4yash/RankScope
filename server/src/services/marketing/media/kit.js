@@ -28,19 +28,34 @@ const WHITE = '#ffffff';
 export const VOICE_LANGUAGES = {
   'en-IN': 'English (India)',
   'hi-IN': 'Hindi',
+  'mr-IN': 'Marathi',
+  'gu-IN': 'Gujarati',
+  'bn-IN': 'Bengali',
+  'ta-IN': 'Tamil',
+  'te-IN': 'Telugu',
+  'kn-IN': 'Kannada',
+  'ml-IN': 'Malayalam',
+  'pa-IN': 'Punjabi',
   'en-US': 'English (US)',
   'en-GB': 'English (UK)',
 };
 export const VOICE_GENDERS = { FEMALE: 'Female', MALE: 'Male' };
-/** Who speaks the videos: Google (free tier) or ElevenLabs (premium, more natural). */
-export const VOICE_PROVIDERS = { google: 'Google (free)', elevenlabs: 'ElevenLabs (premium)' };
+/** Who speaks the videos: Google (free tier), Sarvam (Indian voices) or ElevenLabs (premium, most natural). */
+export const VOICE_PROVIDERS = { google: 'Google (free)', sarvam: 'Sarvam AI (Indian voices, about ₹2 a Reel)', elevenlabs: 'ElevenLabs (premium)' };
+/** Sarvam's Bulbul v3 speakers, by voice. The first of each is the default. */
+export const SARVAM_SPEAKERS = {
+  FEMALE: ['priya', 'ritu', 'neha', 'pooja', 'simran', 'kavya', 'ishita', 'shreya', 'roopa', 'tanya', 'shruti', 'suhani', 'kavitha', 'rupali'],
+  MALE: ['shubh', 'aditya', 'rahul', 'rohan', 'amit', 'dev', 'ratan', 'varun', 'manan', 'sumit', 'kabir', 'aayan', 'ashutosh', 'advait', 'anand', 'tarun', 'sunny', 'mani', 'gokul', 'vijay', 'mohit', 'rehan', 'soham'],
+};
+/** How captions look: word by word with the spoken word highlighted, or a few words at a time in a box. */
+export const CAPTION_STYLES = { kinetic: 'Word by word (the spoken word highlighted)', box: 'A few words at a time, in a box' };
 const COUNTRY_NAMES = { IN: 'India', US: 'the United States', GB: 'the United Kingdom', AE: 'the United Arab Emirates', SG: 'Singapore', AU: 'Australia', CA: 'Canada' };
 
 export function defaultKit(site = {}) {
   return {
     colors: { primary: '#4f46e5', accent: '#f59e0b', dark: '#111827', light: '#f5f7fb' },
     fonts: { heading: 'outfit', body: 'plus-jakarta-sans' },
-    voice: { language: 'en-IN', gender: 'FEMALE', provider: 'google', elevenVoiceId: '' },
+    voice: { language: 'en-IN', gender: 'FEMALE', provider: 'google', elevenVoiceId: '', sarvamSpeaker: '' },
     // Premium (paid): the monthly budget (0 = off), and what videos get by default when it allows
     premiumMonthlyUsd: 0,
     videoMusic: false,
@@ -53,6 +68,8 @@ export function defaultKit(site = {}) {
     videoVoice: true,
     // ...and captioned by default; off leaves the footage, the logo and each scene's on-screen line
     videoCaptions: true,
+    // Vertical videos show captions word by word (kinetic); long landscape videos always use the box
+    videoCaptionStyle: 'kinetic',
     footer: site.domain ? String(site.domain).replace(/^www\./, '') : '',
     handle: '',
     logo: null,
@@ -97,8 +114,13 @@ export function cleanKit(input = {}, current = defaultKit()) {
     voice.gender = input.voice.gender;
   }
   if (input.voice?.provider !== undefined) {
-    if (!VOICE_PROVIDERS[input.voice.provider]) throw new HttpError(400, 'Choose Google or ElevenLabs for the voice.');
+    if (!VOICE_PROVIDERS[input.voice.provider]) throw new HttpError(400, 'Choose Google, Sarvam or ElevenLabs for the voice.');
     voice.provider = input.voice.provider;
+  }
+  if (input.voice?.sarvamSpeaker !== undefined) {
+    const speaker = String(input.voice.sarvamSpeaker ?? '').trim().toLowerCase();
+    if (speaker && ![...SARVAM_SPEAKERS.FEMALE, ...SARVAM_SPEAKERS.MALE].includes(speaker)) throw new HttpError(400, 'Choose a Sarvam voice from the list.');
+    voice.sarvamSpeaker = speaker;
   }
   if (input.voice?.elevenVoiceId !== undefined) {
     const id = String(input.voice.elevenVoiceId ?? '').trim();
@@ -119,7 +141,12 @@ export function cleanKit(input = {}, current = defaultKit()) {
   const autoMedia = input.autoMedia === undefined ? current.autoMedia !== false : Boolean(input.autoMedia);
   const videoVoice = input.videoVoice === undefined ? current.videoVoice !== false : Boolean(input.videoVoice);
   const videoCaptions = input.videoCaptions === undefined ? current.videoCaptions !== false : Boolean(input.videoCaptions);
-  return { colors, fonts, voice, autoMedia, videoVoice, videoCaptions, premiumMonthlyUsd, videoMusic, videoHookClip, setting, footer, handle, logo: input.logo === undefined ? current.logo ?? null : cleanLogo(input.logo) };
+  let videoCaptionStyle = CAPTION_STYLES[current.videoCaptionStyle] ? current.videoCaptionStyle : 'kinetic';
+  if (input.videoCaptionStyle !== undefined) {
+    if (!CAPTION_STYLES[input.videoCaptionStyle]) throw new HttpError(400, 'Choose word-by-word or boxed captions.');
+    videoCaptionStyle = input.videoCaptionStyle;
+  }
+  return { colors, fonts, voice, autoMedia, videoVoice, videoCaptions, videoCaptionStyle, premiumMonthlyUsd, videoMusic, videoHookClip, setting, footer, handle, logo: input.logo === undefined ? current.logo ?? null : cleanLogo(input.logo) };
 }
 
 /** A stored logo (one of our own uploads), or null. Pure. */

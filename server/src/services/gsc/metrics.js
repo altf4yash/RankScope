@@ -119,6 +119,18 @@ export function registrableLabel(domain) {
 }
 
 /**
+ * The brand's whole domain: `tommyandfurry.com` for `new.tommyandfurry.com`, `acme.co.in` for `www.acme.co.in`.
+ * Pure. Off-page SEO counts a link to any subdomain of it as the brand's.
+ */
+export function registrableDomain(domain) {
+  const labels = String(domain ?? '').toLowerCase().replace(/^www\./, '').split('.').filter(Boolean);
+  if (labels.length < 2) return labels[0] ?? '';
+  let end = labels.length - 1;
+  if (labels.length >= 3 && labels[end].length === 2 && SECOND_LEVEL.has(labels[end - 1])) end -= 1;
+  return labels.slice(end - 1).join('.');
+}
+
+/**
  * Brand spellings for a site, squashed to letters and digits so "Tommy & Furry", "tommy and furry"
  * and "tommyandfurry" all compare equal to something.
  */

@@ -2,14 +2,13 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { AuthGate, JoinPage, ResetPasswordPage } from '@/components/auth/AuthScreens';
-import { UsersPage } from '@/pages/UsersPage';
-import { AppSettingsPage } from '@/pages/AppSettingsPage';
 import { AgentReportPage } from '@/pages/AgentReportPage';
 import { EmptyState } from '@/components/shared';
 import { AiInsightsPage } from '@/pages/AiInsightsPage';
 import { AeoGeoAuditPage, SeoAuditPage } from '@/pages/AuditPage';
 import { ComingSoonPage } from '@/pages/ComingSoonPage';
 import { CompetitorsPage } from '@/pages/CompetitorsPage';
+import { OffPagePage } from '@/pages/OffPagePage';
 import { CrawlDetailPage } from '@/pages/CrawlDetailPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { DraftDetailPage } from '@/pages/DraftDetailPage';
@@ -58,8 +57,9 @@ export default function App() {
           </AuthGate>
         }
       >
-        <Route path="users" element={<UsersPage />} />
-        <Route path="app-settings" element={<AppSettingsPage />} />
+        {/* Users and App settings are sections of the one Settings screen now */}
+        <Route path="users" element={<Navigate to="/settings?section=users" replace />} />
+        <Route path="app-settings" element={<Navigate to="/settings?section=seo" replace />} />
         <Route index element={<DashboardPage />} />
         <Route path="crawl/new" element={<NewCrawlPage />} />
         <Route path="sites" element={<SitesPage />} />
@@ -95,6 +95,8 @@ export default function App() {
         <Route path="marketing/:siteId/links" element={<MarketingLinksPage />} />
         <Route path="competitors" element={<CompetitorsPage />} />
         <Route path="competitors/:siteId" element={<CompetitorsPage />} />
+        <Route path="offpage" element={<OffPagePage />} />
+        <Route path="offpage/:siteId" element={<OffPagePage />} />
         <Route path="crawls" element={<HistoryPage />} />
         <Route path="crawls/:jobId" element={<CrawlDetailPage />} />
         <Route path="crawls/:jobId/pages/:pageId" element={<PageDetailPage />} />

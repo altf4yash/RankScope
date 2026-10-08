@@ -4,7 +4,7 @@ import { HttpError } from '../../../utils/errors.js';
 
 /**
  * fal.ai: AI photos and video clips (premium, paid per use). One key reaches many models; the model is a
- * setting (App settings → Media), so a better or cheaper one is a setting change, not new code.
+ * setting (Settings → Marketing → Media), so a better or cheaper one is a setting change, not new code.
  *
  * fal's queue API: POST https://queue.fal.run/{model} → { request_id, status_url, response_url }; the status
  * is polled until COMPLETED, then the response holds the file links (on fal's own media hosts). The
@@ -36,7 +36,7 @@ async function falFetch(url, { method = 'GET', body = null } = {}) {
     throw new HttpError(502, `fal.ai did not answer (${err.cause?.code ?? err.name}).`);
   }
   const json = await res.json().catch(() => ({}));
-  if (res.status === 401 || res.status === 403) throw new HttpError(502, 'fal.ai refused the API key. Check it in App settings → Media.');
+  if (res.status === 401 || res.status === 403) throw new HttpError(502, 'fal.ai refused the API key. Check it in Settings → Marketing → Media.');
   if (res.status === 402) throw new HttpError(402, 'fal.ai says the account has no credit left. Add credit at fal.ai.');
   if (!res.ok) throw new HttpError(502, `fal.ai: ${json.detail?.[0]?.msg ?? json.detail ?? json.message ?? `answered ${res.status}`}`);
   return json;
@@ -44,8 +44,8 @@ async function falFetch(url, { method = 'GET', body = null } = {}) {
 
 /** Runs one model and returns its result, or throws after `timeoutMs`. */
 export async function falRun(model, input, { timeoutMs = 6 * 60 * 1000 } = {}) {
-  if (!isFalConfigured()) throw new HttpError(409, 'Add the fal.ai API key in App settings → Media for AI photos and clips.');
-  if (!/^[a-z0-9][a-z0-9._/-]{2,150}$/i.test(String(model))) throw new HttpError(400, 'The fal.ai model id in App settings is not valid.');
+  if (!isFalConfigured()) throw new HttpError(409, 'Add the fal.ai API key in Settings → Marketing → Media for AI photos and clips.');
+  if (!/^[a-z0-9][a-z0-9._/-]{2,150}$/i.test(String(model))) throw new HttpError(400, 'The fal.ai model id in Settings → Marketing is not valid.');
   const queued = await falFetch(`${QUEUE}/${model}`, { method: 'POST', body: input });
   const statusUrl = queued.status_url ?? `${QUEUE}/${model}/requests/${queued.request_id}/status`;
   const responseUrl = queued.response_url ?? `${QUEUE}/${model}/requests/${queued.request_id}`;

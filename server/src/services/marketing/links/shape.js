@@ -21,6 +21,7 @@ export const LINK_TYPES = [
   'Community',
   'Resource page',
   'Unlinked mention',
+  'AI-cited source',
   'Original research',
   'Other',
 ];
@@ -54,6 +55,7 @@ export function linkType(value) {
   if (/communit|quora|reddit|forum/.test(text)) return 'Community';
   if (/resource/.test(text)) return 'Resource page';
   if (/mention/.test(text)) return 'Unlinked mention';
+  if (/\bai\b|cited|citation/.test(text)) return 'AI-cited source';
   if (/research|data|report/.test(text)) return 'Original research';
   return 'Other';
 }
@@ -72,7 +74,7 @@ const URL_TEXT = /^https?:\/\/\S{3,990}$/i;
  * @param {{ partial?: boolean }} [options] a patch validates only what it carries
  * @returns {{ link: object } | { error: string }}
  */
-export function parseLinkInput(body = {}, { partial = false } = {}) {
+export function parseLinkInput(body = {}, { partial = false, statusAsGiven = false } = {}) {
   const has = (key) => !partial || body[key] !== undefined;
   const link = {};
   if (has('siteName')) {
@@ -96,8 +98,16 @@ export function parseLinkInput(body = {}, { partial = false } = {}) {
     link.linkType = body.linkType ?? 'check';
   }
   if (has('notes')) link.notes = clean(body.notes, 4000);
-  // A live URL typed in means the link is up, unless the person said otherwise
-  if (!partial && link.url && (body.status === undefined || body.status === 'todo')) link.status = 'live';
+  // Outreach: who to write to (a name, an email or a profile link) and when to follow up
+  if (has('contact')) link.contact = clean(body.contact, 190);
+  if (has('followUpAt')) {
+    const date = clean(body.followUpAt, 10);
+    if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)))) return { error: 'The follow-up date is a date like 2026-10-20.' };
+    link.followUpAt = date;
+  }
+  // A live URL typed in means the link is up, unless the person said otherwise. A tool that adds an
+  // article to ask for a link (an unlinked mention) gives the status it means (`statusAsGiven`)
+  if (!partial && !statusAsGiven && link.url && (body.status === undefined || body.status === 'todo')) link.status = 'live';
   return { link };
 }
 

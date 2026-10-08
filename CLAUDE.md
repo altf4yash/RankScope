@@ -156,6 +156,11 @@ client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/Au
   services/marketing/premium/     paid media: fal.js (fal.ai queue: AI photos, AI opening clips), eleven.js (ElevenLabs voice,
                            music, voices), index.js (prices, the brand kit's monthly budget, assertBudget, recordSpend);
                            store/mediaSpendStore.js (019)
+  services/offpage/        M9 Off-page SEO: shape.js (pure: URL identity, Bing/Open PageRank/GDELT readers, Search Console
+                           export parser, anchor classes, buildProfile, lostLinkAlert), sources.js (the three free APIs),
+                           index.js (sync, import, crawler check + lost-link alerts, scores, AI-cited sources, news mentions,
+                           weekly `backlinks`/`mentions` tasks); store/offpageStore.js (021); controllers/offpageController.js
+                           (/api/sites/:id/offpage*); client pages/OffPagePage.jsx (/offpage/:siteId), components/sites/OffPageCard.jsx
 client/src/components/marketing/BrandKitPanel.jsx (Brand → Brand kit), VisualsPanel.jsx (a piece: draw slides / make a card),
                            VideoMaker.jsx (a piece: make the video, with progress)
 client/src/pages/MarketingToolsPage.jsx /marketing/:siteId/tools; components/marketing/ToolResults.jsx (renderers)
@@ -328,7 +333,8 @@ client/src/
   import: importing never builds the routers, so a missing handler only fails when the app starts.
 - **Marketing content: one engine, a registry, code-side compliance.** A new platform/format is an entry in
   `content/platforms.js` (a test checks every format the planner schedules has one). Disclaimers are appended in code,
-  verbatim; never rely on the model to include them. Content is written from accepted plans only. A piece's
+  verbatim; never rely on the model to include them. The model also repeats its `cta` and hashtags inside the body
+  despite the rule saying not to; `tidyRepeats` (in `finishPiece`) removes them in code. Content is written from accepted plans only. A piece's
   `cost_usd` is its own history only; **spend is read from the `ai_spend` ledger** (below).
 - **AI spend is a ledger, never a sum of rows that can be deleted** (`ai_spend`, migration 020, `services/ai/spend.js`).
   `generateJson` records every charged attempt (an unusable answer that is retried was paid for too) when the call
@@ -474,6 +480,37 @@ client/src/
   an HTTP node on `googleBusinessProfileOAuth2Api` to `/v4/accounts/…/locations/…/localPosts` (a GBP account id is that
   path, so `parseAccounts` allows `/` for it only); Google downloads the photo, so local links are refused like Meta's.
   A Reel's id is a video id (no `_`): the metrics read leaves out `shares` for it; Stories are not measured.
+- **Off-page SEO is free sources plus our own crawler (M9, 2026-10-08)**: Bing Webmaster Tools (GetLinkCounts → GetUrlLinks;
+  the site URL must match the one registered, so `bingSiteCandidates` tries https/http × www; GetUrlLinks' `link` is tried plain,
+  then JSON-quoted, as Bing's two sample formats differ), a Search Console Links export uploaded as text/csv (the report has no
+  API; "Top linking sites" rows have no page and are only counted), the tracker's live links, and GDELT news. A reported
+  link is never trusted: `checkBacklinks` opens the page (capped 25 per run) and a live link that goes away becomes `lost`
+  with `lostAt` and an alert (`raiseAlerts`, shared with the daily alerts task); a page that fails to open counts as lost
+  only after 3 checks in a row; a row is never deleted. Open PageRank: 100 domains a request, cached 30 days per site.
+  **GDELT answers a throttle as plain text** and throttles this network often: the `mentions` task records a throttled
+  run as a run, not a `skip` (a skip is due again in 15 minutes, which is what GDELT asked us not to do); likewise the
+  `backlinks` task skips only while nothing is set up. Unlinked mentions go to the tracker via `addLinks`, whose
+  `parseLinkInput(..., { statusAsGiven: true })` keeps `todo` although the article URL is set (a typed URL otherwise means live).
+- **Off-page works on the brand's whole domain** (`registrableDomain` in `gsc/metrics.js`): the TommyAndFurry site in RankScope is
+  `new.tommyandfurry.com`, but its backlinks point at `tommyandfurry.com` and other subdomains. A link to any `*.tommyandfurry.com`
+  page counts (crawler check, tracker check), a link between the brand's own subdomains is internal, and Bing is asked about every
+  verified site in the account under that domain (`GetUserSites` → `brandSitesIn`). Bing had all four TommyAndFurry sites verified
+  on 2026-10-08 but no link data yet (a newly added site takes days). **Directory listings** (tracker links of type Directory) are
+  also checked for the same name, address and phone as Brand → Facts (`listingCheck`: "&" = "and", phones by their last 10 digits,
+  an address by its PIN code and distinctive words); Brand → Facts had no address or phone for TommyAndFurry on 2026-10-08.
+- **One Settings screen** (`/settings`, sections by `?section=`): Automation (per site, `/settings/:siteId`), SEO, Marketing,
+  AI (the registry's `GROUPS[].section`) and Users. `/app-settings` and `/users` redirect there. A new key group needs a
+  `section`; messages that send people to a key name the section ("Settings → Marketing → Media"), not "App settings".
+- **Shell patches lose backslashes here, `\b` included** (it became a real backspace byte): write patch scripts with the Write
+  tool and run them with node; never put a regex or an escape in a Bash heredoc or a sed replacement.
+- **Kinetic captions and the Sarvam voice (2026-10-08)**: vertical videos draw each caption chunk once per word with the spoken
+  word on the accent colour (`kineticFrames` in `video/plan.js`: a word's time is its share of the chunk by length + 2;
+  `kineticCaptionHtml`: white words, a thick dark outline via `-webkit-text-stroke` + `paint-order`, no box). The brand kit's
+  `videoCaptionStyle` ('kinetic' default | 'box'); landscape chapters and scenes over `KINETIC_MAX_FRAMES` keep the box, since
+  every frame is one looped image input to ffmpeg. Sarvam AI (`premium/sarvam.js`, Bulbul v3, `api-subscription-key`,
+  `target_language_code`, ≤2,500 characters a request, WAV back, checked to be 24 kHz mono 16-bit so it joins like Google's) is a
+  third voice provider; paid, so it needs the brand kit's premium budget like ElevenLabs (`voicePrice`: $0.04 per 1,000 characters).
+  Voice languages now include eight more Indian languages (Google speaks them too).
 - **Premium media never spends without a budget**: each site's brand kit has `premiumMonthlyUsd` (0 = off). Every paid call
   (fal.ai photo or clip, ElevenLabs voice or music) is estimated with `prices()`, checked with `assertBudget` (a video's
   total is checked in `startVideo`, before the job starts) and recorded in `marketing_media_spend`. The model ids are App

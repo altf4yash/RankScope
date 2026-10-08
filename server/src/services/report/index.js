@@ -1,3 +1,4 @@
+import { offPageSummary } from '../offpage/index.js';
 import { auditStore } from '../../store/auditStore.js';
 import { automationStore } from '../../store/automationStore.js';
 import { contentStore } from '../../store/contentStore.js';
@@ -119,7 +120,7 @@ async function didOnItsOwn(site, since) {
 export async function buildAgentReport(site, { days = 7, now = new Date() } = {}) {
   const span = days === 30 ? 30 : 7;
   const since = new Date(now.getTime() - span * DAY_MS).toISOString();
-  const [did, out, search, scores, visibility, queue, alerts, spentUsd] = await Promise.all([
+  const [did, out, search, scores, visibility, queue, alerts, spentUsd, offPage] = await Promise.all([
     didOnItsOwn(site, since),
     published(site, since),
     searchMoved(site, span),
@@ -128,6 +129,8 @@ export async function buildAgentReport(site, { days = 7, now = new Date() } = {}
     waiting(site),
     listAlerts(site, { status: 'open', limit: 10 }),
     automationStore.spendSince(site.id, since),
+    // Off-page (M9): linking sites now, and what changed in the last 30 days
+    offPageSummary(site).catch(() => null),
   ]);
   return {
     site: { id: site.id, name: site.name, domain: site.domain },
@@ -135,7 +138,7 @@ export async function buildAgentReport(site, { days = 7, now = new Date() } = {}
     since,
     did,
     published: out,
-    moved: { search, scores, visibility },
+    moved: { search, scores, visibility, offPage },
     waiting: queue,
     alerts,
     spentUsd: Number(Number(spentUsd ?? 0).toFixed(4)),

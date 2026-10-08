@@ -208,7 +208,7 @@ export function AiInsights({ insights, loading, error, onGenerate }) {
           <AlertDescription>
             {insights.reason
               ? `These recommendations come straight from the rule engine because the AI call did not succeed: ${insights.reason}`
-              : 'These recommendations come straight from the rule engine. Add an AI API key in App settings for the AI-written version.'}
+              : 'These recommendations come straight from the rule engine. Add an AI API key in Settings → AI for the AI-written version.'}
           </AlertDescription>
         </Alert>
       )}

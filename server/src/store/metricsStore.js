@@ -136,6 +136,9 @@ const links = defineTable({
     target: { column: 'target' },
     linkType: { column: 'link_type' },
     notes: { column: 'notes' },
+    // Outreach (migration 021): who to write to, and when to follow up
+    contact: { column: 'contact' },
+    followUpAt: { column: 'follow_up_at', type: 'date' },
     source: { column: 'source' },
     checkResult: { column: 'check_result', type: 'json' },
     checkedAt: { column: 'checked_at', type: 'datetime' },

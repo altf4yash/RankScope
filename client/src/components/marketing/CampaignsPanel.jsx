@@ -57,7 +57,7 @@ function CampaignEditor({ siteId, campaign, onDone }) {
         <Field id="campaign-end" label="Ends">
           <Input id="campaign-end" type="date" value={form.endDate} onChange={(event) => set('endDate')(event.target.value)} />
         </Field>
-        <SelectField id="campaign-status" label="Status" value={form.status} onChange={(value) => set('status')(value ?? 'draft')} options={['draft', 'active', 'completed', 'archived']} empty="Draft" />
+        <SelectField id="campaign-status" label="Status" value={form.status} onChange={(value) => set('status')(value ?? 'draft')} options={['draft', 'active', 'completed', 'archived']} empty={null} />
       </div>
       <div className="flex gap-2">
         <Button type="submit" size="sm" needs="write" disabled={saving || !form.name.trim()}>

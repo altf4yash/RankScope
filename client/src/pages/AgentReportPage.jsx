@@ -190,11 +190,11 @@ function SiteReport({ siteId, sites }) {
 }
 
 function Moved({ report, span }) {
-  const { search, scores, visibility } = report.moved;
+  const { search, scores, visibility, offPage } = report.moved;
   const scoreChange = scores?.previous && scores.latest.overall != null && scores.previous.overall != null ? scores.latest.overall - scores.previous.overall : null;
   const shareChange = visibility?.previous && visibility.latest.share != null && visibility.previous.share != null ? visibility.latest.share - visibility.previous.share : null;
   return (
-    <MetricRow>
+    <MetricRow className="lg:grid-cols-5">
       <Metric
         label="Clicks from Google"
         value={search ? formatNumber(search.current.clicks) : '—'}
@@ -218,6 +218,12 @@ function Moved({ report, span }) {
         value={scores?.latest.overall ?? '—'}
         hint={scores ? (scoreChange != null ? `${scoreChange >= 0 ? '+' : ''}${scoreChange} since the crawl before` : `crawled ${timeAgo(scores.latest.at)}`) : 'not crawled yet'}
         tone={changeTone(scoreChange)}
+      />
+      <Metric
+        label="Sites linking here"
+        value={offPage?.total ? formatNumber(offPage.referringDomains) : '—'}
+        hint={offPage?.total ? `+${offPage.newDomains30} new · ${offPage.lost30} lost (30 days)` : 'no backlinks collected yet'}
+        tone={offPage?.lost30 ? 'text-red-600 dark:text-red-400' : offPage?.newDomains30 ? 'text-emerald-600 dark:text-emerald-400' : undefined}
       />
     </MetricRow>
   );

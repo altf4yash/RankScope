@@ -1,7 +1,8 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { automationController } from '../controllers/automationController.js';
 import { competitorController } from '../controllers/competitorController.js';
 import { gscController } from '../controllers/gscController.js';
+import { offpageController } from '../controllers/offpageController.js';
 import { pipelineController } from '../controllers/pipelineController.js';
 import { pagespeedController } from '../controllers/pagespeedController.js';
 import { siteController as controller } from '../controllers/siteController.js';
@@ -35,6 +36,17 @@ export function createSiteRouter() {
   router.get('/:id/visibility/suggestions', visibilityController.suggestions);
   router.post('/:id/visibility/sweep', visibilityController.sweep);
   router.get('/:id/visibility/checks/:checkId', visibilityController.check);
+
+  // M9 Off-page SEO. The import takes the CSV as text (an export can be over the 1 MB JSON limit)
+  router.get('/:id/offpage', offpageController.overview);
+  router.get('/:id/offpage/summary', offpageController.summary);
+  router.get('/:id/offpage/backlinks.csv', offpageController.csv);
+  router.post('/:id/offpage/sync', offpageController.sync);
+  router.post('/:id/offpage/check', offpageController.check);
+  router.post('/:id/offpage/import', express.text({ type: ['text/csv', 'text/plain', 'application/vnd.ms-excel'], limit: '5mb' }), offpageController.import);
+  router.post('/:id/offpage/mentions', offpageController.mentions);
+  router.post('/:id/offpage/listings/check', offpageController.checkListings);
+  router.post('/:id/offpage/track', offpageController.track);
 
   router.get('/:id/automation', automationController.report);
   router.put('/:id/automation', automationController.update);

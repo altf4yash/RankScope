@@ -12,7 +12,7 @@ import { HttpError } from '../utils/errors.js';
 export function createSettingsRouter() {
   const router = Router();
   router.use((_req, _res, next) => {
-    if (!isAppMode()) throw new HttpError(404, 'App settings need sign-in inside the app (IDENTITY_MODE=app in server/.env). Until then, keys stay in server/.env.');
+    if (!isAppMode()) throw new HttpError(404, 'Keys in Settings need sign-in inside the app (IDENTITY_MODE=app in server/.env). Until then, keys stay in server/.env.');
     next();
   });
   router.get('/', async (_req, res) => {

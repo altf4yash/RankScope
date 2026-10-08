@@ -4,6 +4,7 @@ import { HttpError } from '../../../utils/errors.js';
 import { getKit } from '../media/index.js';
 import { isElevenConfigured } from './eleven.js';
 import { isFalConfigured } from './fal.js';
+import { isSarvamConfigured } from './sarvam.js';
 
 /**
  * Premium media: what it costs, and each site's monthly budget for it (the brand kit's
@@ -23,9 +24,14 @@ export function prices() {
     photo: PHOTO_USD[config.media.falImageModel] ?? 0.06,
     clipPerSecond: CLIP_USD_PER_SECOND[config.media.falVideoModel] ?? 0.2,
     voicePerThousandChars: 0.15,
+    // Sarvam Bulbul v3: ₹30 per 10,000 characters, about $0.036 per thousand, rounded up
+    sarvamPerThousandChars: 0.04,
     musicPerMinute: 0.15,
   };
 }
+
+/** The price per thousand characters of the brand kit's voice: free for Google. Pure. */
+export const voicePrice = (provider, price = prices()) => (provider === 'elevenlabs' ? price.voicePerThousandChars : provider === 'sarvam' ? price.sarvamPerThousandChars : 0);
 
 /** The estimate for one video's premium parts. Pure. */
 export function estimateVideo({ hookSeconds = 0, musicSeconds = 0, voiceCharacters = 0 }, price = prices()) {
@@ -51,6 +57,7 @@ export async function premiumStatus(site) {
   return {
     fal: isFalConfigured(),
     elevenlabs: isElevenConfigured(),
+    sarvam: isSarvamConfigured(),
     budgetUsd: budget,
     spentUsd: spent,
     remainingUsd: Math.max(0, Number((budget - spent).toFixed(4))),

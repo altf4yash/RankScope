@@ -38,7 +38,7 @@ export const ADAPTERS = {
     pull: true,
     secretLabel: 'Ping token',
     fields: [
-      { key: 'pingUrl', label: 'Ping address', type: 'url', hint: 'The renderer\'s refresh endpoint. Empty: the App settings one, if any; with neither, the site refreshes on its own within a minute.' },
+      { key: 'pingUrl', label: 'Ping address', type: 'url', hint: 'The renderer\'s refresh endpoint. Empty: the one in Settings → Marketing, if any; with neither, the site refreshes on its own within a minute.' },
     ],
   },
   webhook: {

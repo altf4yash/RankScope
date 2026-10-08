@@ -66,7 +66,7 @@ export async function getAccessToken(scope) {
   if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
 
   const key = loadServiceAccount();
-  if (!key) throw new GoogleAuthError('Google is not configured: paste the service account key in App settings (or set GSC_KEY_FILE in server/.env)');
+  if (!key) throw new GoogleAuthError('Google is not configured: paste the service account key in Settings → SEO (or set GSC_KEY_FILE in server/.env)');
 
   const now = Math.floor(Date.now() / 1000);
   const unsigned = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64url(

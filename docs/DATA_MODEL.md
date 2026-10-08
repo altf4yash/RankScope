@@ -688,6 +688,28 @@ Any 2xx is success; a JSON `{ url }` in the answer is kept.
 Uploaded and drawn files live in `MEDIA_DIR` (default `server/uploads/media`) as `<32 hex>.<ext>`, served at
 `/api/public/media/<name>` (public: Meta and n8n fetch them by link).
 
+## Off-page SEO (M9, migration 021)
+
+```js
+// offpage_backlinks: one row per page that links (or linked) to the site; never deleted, a gone link is `lost`
+{ id, siteId, sourceHash /* sha256 of normalizeUrl(sourceUrl) */, sourceUrl, sourceDomain, targets: [ourUrl],
+  anchor, origin: 'bing' | 'gsc' | 'tracker' | 'news', status: 'unchecked' | 'live' | 'lost' | 'unreachable',
+  linkType: 'check' | 'dofollow' | 'nofollow' | 'none', checkResult: { ok, httpStatus, finalUrl, found, links, failures },
+  checkedAt, firstSeenAt, lastReportedAt, lostAt /* set only when a live link went away */, createdAt, updatedAt }
+// offpage_domains: Open PageRank per site and domain, refreshed after 30 days
+{ id, siteId, domain, pageRank /* 0–10 or null */, globalRank, referringDomains, checkedAt, createdAt, updatedAt }
+// marketing_links (the link tracker) gains outreach fields
+{ …, contact, followUpAt /* YYYY-MM-DD */ }
+```
+
+`GET /api/sites/:id/offpage` returns `{ setup: { bing, openPageRank }, profile, backlinks (≤500, with pageRank and band),
+total, cited: { sweeps, rows: [{ domain, kind, cited, retrieved, queries, linksHere, tracked, pageRank }] }, outreach:
+{ tracked, unlinkedMentions, followUpsDue }, listings: { nap: { name, address, phone }, rows: [{ id, siteName, url, status,
+linkType, nap: { name, phone, address: 'match'|'partial'|'missing', consistent } | null, checkedAt }] } }`. `profile` is `buildProfile()` in `services/offpage/shape.js`: referringDomains,
+followedDomains, liveLinks, nofollowLinks, unchecked, unreachable, lost30, newDomains30, averageStrength, bands, anchorKinds,
+topAnchors, topPages, months (new domains per month, 12), notes. POST `/sync`, `/check { ids? }`, `/import` (CSV as
+text/csv, 5 MB), `/mentions`, `/track { domains }`; GET `/summary`, `/backlinks.csv`.
+
 ## Spend ledgers (migrations 019, 020)
 
 ```js

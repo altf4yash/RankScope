@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Ban, Loader2, Play, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -7,15 +7,21 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Metric, MetricRow, Panel, PanelHeader, PageTitle } from '@/components/shell';
+import { Metric, MetricRow, Panel, PanelHeader } from '@/components/shell';
+import { SettingsHeader, SETTINGS_SECTIONS } from '@/components/settings/SettingsHeader';
+import { AppSettingsSection } from '@/pages/AppSettingsPage';
+import { UsersSection } from '@/pages/UsersPage';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
-import { useBlockedReason } from '@/lib/auth';
+import { useAuth, useBlockedReason } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 
 /**
- * Settings: what the agent does on its own, and what it may spend doing it.
+ * Settings, one screen in sections (`?section=`): Automation (per site, below), SEO, Marketing and AI
+ * (the App settings keys, admins only) and Users (admins only).
+ *
+ * Automation: what the agent does on its own, and what it may spend doing it.
  *
  * Every schedule here used to be an environment variable applied to every site at once, which meant
  * nobody could see what was scheduled without reading a deploy config. Two of these tasks cost money
@@ -34,6 +40,16 @@ const FREQUENCIES = [
 const usd = (value) => (value == null ? '—' : `$${value > 0 && value < 1 ? value.toFixed(3) : value.toFixed(2)}`);
 
 export function SettingsPage() {
+  const [params] = useSearchParams();
+  const { appMode, can } = useAuth();
+  const section = SETTINGS_SECTIONS.find((entry) => entry.id === params.get('section'))?.id ?? 'automation';
+  const admin = appMode && can('admin');
+  if (section === 'users' && admin) return <UsersSection />;
+  if (['seo', 'marketing', 'ai'].includes(section) && admin) return <AppSettingsSection section={section} />;
+  return <AutomationSettings />;
+}
+
+function AutomationSettings() {
   const { siteId } = useParams();
   const navigate = useNavigate();
   const { sites } = useSites();
@@ -46,7 +62,7 @@ export function SettingsPage() {
   if (sites && !sites.length) {
     return (
       <>
-        <PageTitle title="Settings" />
+        <SettingsHeader section="automation" />
         <EmptyState
           icon={Settings2}
           title="No sites yet"
@@ -119,9 +135,9 @@ function SiteSettings({ siteId, sites }) {
   };
 
   const title = (
-    <PageTitle
-      title="Settings"
-      description={site?.name}
+    <SettingsHeader
+      section="automation"
+      description={site ? `${site.name} · what the agent does on its own, and what it may spend` : null}
       actions={
         sites.length > 1 && (
           <Select value={siteId} onValueChange={(id) => navigate(`/settings/${id}`)}>

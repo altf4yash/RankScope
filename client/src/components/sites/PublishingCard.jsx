@@ -170,7 +170,7 @@ export function PublishingCard({ site }) {
         {type === 'content-api' && (
           <p className="text-xs text-muted-foreground">
             The website reads published articles from <code className="rounded bg-muted px-1">/api/public</code>.
-            {!settings.pingUrl && (data.globalPing ? ' With no ping address here, the one in App settings is used.' : ' With no ping address, the site picks changes up on its own refresh (about a minute).')}
+            {!settings.pingUrl && (data.globalPing ? ' With no ping address here, the one in Settings → Marketing is used.' : ' With no ping address, the site picks changes up on its own refresh (about a minute).')}
           </p>
         )}
 

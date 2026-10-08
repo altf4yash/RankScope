@@ -349,7 +349,7 @@ async function runJob({ siteId, contentId, actor, previousStatus = null }) {
 // Creating work
 
 function requireAi() {
-  if (!isAiConfigured()) throw new HttpError(503, 'Writing content needs an AI provider. Add an API key for the AI provider in App settings.');
+  if (!isAiConfigured()) throw new HttpError(503, 'Writing content needs an AI provider. Add an API key for the AI provider in Settings → AI.');
 }
 
 function requireSpec(platform, format) {

@@ -28,6 +28,7 @@ const editable = (kit) => ({
   voice: kit.voice,
   videoVoice: kit.videoVoice !== false,
   videoCaptions: kit.videoCaptions !== false,
+  videoCaptionStyle: kit.videoCaptionStyle ?? 'kinetic',
   autoMedia: kit.autoMedia !== false,
   premiumMonthlyUsd: kit.premiumMonthlyUsd ?? 0,
   videoMusic: Boolean(kit.videoMusic),
@@ -320,7 +321,23 @@ export function BrandKitPanel({ siteId }) {
             />
             <span className="min-w-0">
               <span className="block text-[13px] font-medium">Videos have captions</span>
-              <span className="block text-xs text-muted-foreground">On: the script shows as captions, a few words at a time. Off: only the footage, your logo and each scene&apos;s on-screen line. Each video can still choose.</span>
+              <span className="block text-xs text-muted-foreground">On: the script shows as captions while it is said. Off: only the footage, your logo and each scene&apos;s on-screen line. Each video can still choose.</span>
+              {draft.videoCaptions && (
+                <select
+                  aria-label="Caption style"
+                  value={draft.videoCaptionStyle ?? 'kinetic'}
+                  disabled={Boolean(blocked)}
+                  onChange={(event) => setDraft((current) => ({ ...current, videoCaptionStyle: event.target.value }))}
+                  className="mt-2 h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px] sm:w-auto"
+                >
+                  {(data.captionStyles ?? []).map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {draft.videoCaptions && draft.videoCaptionStyle !== 'box' && <span className="mt-1 block text-xs text-muted-foreground">Reels and Shorts; long YouTube videos keep a few words at a time in a box.</span>}
             </span>
           </label>
           <PremiumKitSection siteId={siteId} draft={draft} setDraft={setDraft} blocked={blocked} voices={data.voices} />

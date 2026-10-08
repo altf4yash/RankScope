@@ -25,7 +25,7 @@ const TIMEOUT_MS = 5000;
 export async function revalidateSite(site, reason, own = {}) {
   const url = own.url || config.revalidate.url;
   const token = own.url ? own.token : own.token || config.revalidate.token;
-  if (!url) return { skipped: 'no blog renderer ping address (Site → Publishing, or App settings)' };
+  if (!url) return { skipped: 'no blog renderer ping address (Site → Publishing, or Settings → Marketing)' };
 
   try {
     const res = await fetch(url, {

@@ -60,8 +60,16 @@ export const config = {
     falImageModel: 'fal-ai/bytedance/seedream/v5/lite/text-to-image',
     falVideoModel: 'fal-ai/veo3.1/fast',
     elevenLabsApiKey: (process.env.ELEVENLABS_API_KEY || '').trim(),
+    // Sarvam AI: Indian voices (English and ten Indian languages), paid per character in rupees
+    sarvamApiKey: (process.env.SARVAM_API_KEY || '').trim(),
     // Uploaded images and videos (served at /api/public/media). Back it up with the database.
     dir: process.env.MEDIA_DIR ? path.resolve(process.env.MEDIA_DIR) : fileURLToPath(new URL('../../uploads/media/', import.meta.url)),
+  },
+  offpage: {
+    // M9 Off-page SEO, both free: Bing Webmaster Tools lists the pages linking to a verified site;
+    // Open PageRank scores how strong a domain is (0–10)
+    bingApiKey: (process.env.BING_WEBMASTER_API_KEY || '').trim(),
+    openPageRankApiKey: (process.env.OPEN_PAGERANK_API_KEY || '').trim(),
   },
   identity: {
     // Who is making a request. The app has no login of its own: the reverse proxy authenticates, and

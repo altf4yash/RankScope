@@ -183,7 +183,7 @@ function SiteVisibility({ siteId, sites }) {
         <Alert className="mb-5">
           <AlertTriangle />
           <AlertDescription>
-            Add a Perplexity API key in <Link to="/app-settings" className="text-primary hover:underline">App settings</Link> to measure AI visibility.
+            Add a Perplexity API key in <Link to="/settings?section=ai" className="text-primary hover:underline">Settings → AI</Link> to measure AI visibility.
           </AlertDescription>
         </Alert>
       )}

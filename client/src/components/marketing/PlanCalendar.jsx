@@ -117,7 +117,7 @@ function ItemEditor({ siteId, plan, item, idea, options, onClose, onChanged }) {
               empty="Choose"
             />
             <SelectField id="item-format" label="Format" value={formats.includes(form.format) ? form.format : formats[0]} onChange={set('format')} options={formats} empty="Choose" />
-            {!creating && <SelectField id="item-status" label="Status" value={form.status} onChange={set('status')} options={['planned', 'cancelled']} empty="Planned" />}
+            {!creating && <SelectField id="item-status" label="Status" value={form.status} onChange={set('status')} options={['planned', 'cancelled']} empty={null} />}
           </div>
           <AreaField id="item-notes" label="Notes" value={form.notes} onChange={set('notes')} rows={2} />
         </form>

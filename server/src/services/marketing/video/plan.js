@@ -103,6 +103,31 @@ export function captionChunks(text, seconds, { maxWords = 5, maxChars = 30 } = {
 }
 
 /**
+ * Kinetic captions: each caption chunk shown once per word, with the word being said highlighted. A word's
+ * time is its share of the chunk by length (plus a beat per word, as short words still take a moment), so
+ * the highlight moves with the voice. Pure. `[{ words: string[], active, start, end }]`.
+ */
+export function kineticFrames(chunks) {
+  const frames = [];
+  for (const chunk of chunks) {
+    const words = chunk.text.split(' ').filter(Boolean);
+    if (!words.length) continue;
+    const weights = words.map((word) => word.length + 2);
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    let at = chunk.start;
+    words.forEach((_, active) => {
+      const start = at;
+      at = active === words.length - 1 ? chunk.end : at + (weights[active] / total) * (chunk.end - chunk.start);
+      frames.push({ words, active, start: Number(start.toFixed(2)), end: Number(at.toFixed(2)) });
+    });
+  }
+  return frames;
+}
+
+/** Kinetic captions draw one picture per word; past this many in one scene the scene uses the box style. */
+export const KINETIC_MAX_FRAMES = 90;
+
+/**
  * The plan for a piece. Throws HttpError(409) for a piece with nothing to make a video from.
  * `categories` are the site's categories, the last fallback for footage searches.
  */

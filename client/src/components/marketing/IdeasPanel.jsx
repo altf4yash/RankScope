@@ -51,7 +51,7 @@ function NewIdea({ siteId, platforms, onDone }) {
       <AreaField id="idea-angle" label="Angle" value={form.angle} onChange={set('angle')} rows={2} hint="What the post shows or argues." />
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField id="idea-platform" label="Platform" value={form.platform} onChange={(value) => set('platform')(value ?? form.platform)} options={platforms} empty="Choose" />
-        <SelectField id="idea-priority" label="Priority" value={form.priority} onChange={(value) => set('priority')(value ?? 'medium')} options={['high', 'medium', 'low']} empty="Medium" />
+        <SelectField id="idea-priority" label="Priority" value={form.priority} onChange={(value) => set('priority')(value ?? 'medium')} options={['high', 'medium', 'low']} empty={null} />
       </div>
       <div className="flex gap-2">
         <Button type="submit" size="sm" needs="write" disabled={saving || !form.title.trim()}>

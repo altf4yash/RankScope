@@ -429,7 +429,15 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
-**M8 media studio, step 1 done (2026-10-07), not committed.** The agent draws carousel slides and post cards in each
+**M9 Off-page SEO, kinetic captions and the Sarvam voice (2026-10-08), pushed on `feature/offpage-m9`.** The app now runs
+on the production server (seo-ai.regtechapi.in). Next: (1) try a Sarvam Reel (key in Settings → Marketing → Media, a premium
+budget, voice "Sarvam AI"); (2) sign in to LinkedIn in the production n8n (personal profile now; the page after Community
+Management approval); (3) Google Business Profile API access was requested for project 243951631364: after approval,
+enable the APIs, add the location `accounts/…/locations/…` and its n8n sign-in; remove the duplicate profile in the account;
+(4) optional: a rendered backlink check (JavaScript-built links, e.g. Tumblr), free music, GA4 referral visits. Also fixed:
+the model's repeated CTA/hashtags inside a body (`tidyRepeats`), and a doubled default in three status selects. M8 is merged (PR #7).
+
+**M8 media studio (2026-10-07), merged.** The agent draws carousel slides and post cards in each
 site's brand kit, with Pixabay photos. **Results back from the platforms done too** (daily, through n8n).
 **The video engine, the media agent and Approve & publish are built too**, and premium media (fal.ai, ElevenLabs), the AI
 spend ledger, Facebook Reels as Reels, Instagram/Facebook Stories, LinkedIn PDF carousels, YouTube thumbnails and Google
@@ -1100,3 +1108,22 @@ proposed and not built.
   after the upload, a refusal is a warning); Google Business Profile posts (text, photo, button) on its own sign-in.
   `supports()` updated, the format audit re-run (only LinkedIn articles and X media are refused), sign-ins carried onto the
   new steps on rebuild, Reels measured without `shares`, Stories not measured. 552 tests; browser check of Story drawing.
+
+- **2026-10-08 (session 13): M9 Off-page SEO, and one Settings screen.** Backlinks from Bing Webmaster Tools, a Search
+  Console Links export (upload) and the link tracker, each opened by our crawler (live / lost / unreachable, followed or
+  nofollow, anchor); a lost or nofollowed link raises an alert. Open PageRank strength (free), the backlink profile
+  (linking sites, follow share, anchor mix, most linked pages, new and lost in 30 days, notes), sites AI answers cite as
+  outreach targets (one click to the tracker), GDELT news mentions (linking articles become backlinks, unlinked ones go to
+  the tracker), contact and follow-up dates on tracked links. Weekly `backlinks` and `mentions` tasks (free, capped).
+  Off-page page (/offpage), a site-page card and a report metric. Settings, App settings and Users are one screen with
+  sections (Automation, SEO, Marketing, AI, Users). Migration 021. 565 tests; browser checks at 1440/390.
+
+- **2026-10-08 (session 13, later):** first real collection: Bing accepted the key and holds four verified TommyAndFurry sites,
+  with no link data yet. Off-page now works on the brand's whole domain (links to any *.tommyandfurry.com count; Bing read for
+  every brand site in the account). Directory listings checked for the same name, address and phone as Brand → Facts (tracker
+  check + Off-page → Listings, "Check listings"). Settings tab row no longer shows a scrollbar. 568 tests.
+
+- **2026-10-08 (session 13, evening):** M9 committed (f72ffc1, not pushed). TommyAndFurry facts saved (registered address,
+  phone); the Search Console export gave 14 linking pages from 6 sites: 3 live (tracxn, indianstartupmap, pinterest), 2 sites
+  block automated visits, 9 Tumblr tag pages build their links with JavaScript. Kinetic captions (word by word, the spoken word
+  highlighted, brand kit style choice) and the Sarvam voice (Bulbul v3, eleven Indian languages, budget-checked) built.

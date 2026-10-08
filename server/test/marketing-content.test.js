@@ -61,6 +61,36 @@ describe('content engine finishing', () => {
     assert.equal(body.media[0].aspectRatio, spec.aspect);
   });
 
+  test('a call to action and hashtags the model also wrote into the body are shown once', () => {
+    const spec = specFor('linkedin', 'post');
+    const cta = 'If you are making a claim, speak with an advisor about the documents your policy requires.';
+    const body = finishPiece(
+      {
+        hook: 'Making a claim? Start with the documents.',
+        body: `6. Keep a complete file\r\n\r\nRequirements vary by policy. ${cta}\r\n\r\n#PetInsurance #PetInsuranceIndia #DogInsurance`,
+        cta,
+        hashtags: ['PetInsurance', 'InsuranceClaims'],
+        media: [],
+        placeholders: [],
+      },
+      spec,
+    );
+    assert.equal(body.body, '6. Keep a complete file\n\nRequirements vary by policy.');
+    assert.deepEqual(body.hashtags, ['PetInsurance', 'InsuranceClaims', 'PetInsuranceIndia', 'DogInsurance']);
+    const text = spec.textOf(body);
+    assert.equal(text.split(cta).length - 1, 1, 'the call to action once');
+    assert.equal(text.split('#PetInsurance ').length - 1, 1, 'the hashtags once');
+
+    // Hashtags before the repeated call to action; a sentence merely ending like the call to action is kept
+    const swapped = finishPiece({ caption: `Tip one.\n\n#Dogs\n\n${cta}`, cta, hashtags: [], media: [], placeholders: [] }, specFor('instagram', 'post'));
+    assert.equal(swapped.caption, 'Tip one.');
+    assert.deepEqual(swapped.hashtags, ['Dogs']);
+    const kept = finishPiece({ caption: 'Unsure? Then book a call', cta: 'Book a call', hashtags: [], media: [], placeholders: [] }, specFor('instagram', 'post'));
+    assert.equal(kept.caption, 'Unsure? Then book a call');
+    const only = finishPiece({ text: 'Book a call', cta: 'Book a call', hashtags: [], media: [], placeholders: [] }, specFor('x', 'post'));
+    assert.equal(only.text, 'Book a call', 'a field that is only the call to action is kept');
+  });
+
   test('the prompt carries the brief, the campaign message, and a repurposing source when there is one', () => {
     const brief = briefFrom({
       title: 'Dog cover explained',
