@@ -121,7 +121,7 @@ export async function defaultTargets(site, limit = DEFAULT_PAGES) {
 
 /** Queues runs, skipping any page + strategy already waiting. Returns what was actually queued. */
 export async function enqueue(site, { urls, strategies = ['mobile'] } = {}) {
-  if (!isPageSpeedConfigured()) throw new HttpError(503, 'PageSpeed is not configured: add the PageSpeed API key in App settings');
+  if (!isPageSpeedConfigured()) throw new HttpError(503, 'PageSpeed is not configured: add the PageSpeed API key in Settings → SEO');
 
   const targets = urls?.length ? urls : await defaultTargets(site);
   const invalid = targets.filter((url) => !belongsToSite(url, site.domain));

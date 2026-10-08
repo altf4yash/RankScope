@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChangePasswordDialog, ROLE_WORDS } from '@/components/auth/AuthScreens';
-import { PageTitle, Panel, PanelHeader } from '@/components/shell';
+import { Panel, PanelHeader } from '@/components/shell';
+import { SettingsHeader } from '@/components/settings/SettingsHeader';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -173,7 +174,8 @@ function AddPerson({ busy, run, onLink }) {
   );
 }
 
-export function UsersPage() {
+/** The Users section of Settings. */
+export function UsersSection() {
   const { appMode, can, actor } = useAuth();
   const [data, setData] = useState(null);
   const [link, setLink] = useState(null);
@@ -211,7 +213,7 @@ export function UsersPage() {
   if (!appMode) {
     return (
       <>
-        <PageTitle title="Users" />
+        <SettingsHeader section="users" />
         <EmptyState title="Sign-in is handled by the server's login" description='Set IDENTITY_MODE=app in server/.env and restart. The first sign-in is Admin / Admin@123, which must be changed at once.' />
       </>
     );
@@ -219,16 +221,23 @@ export function UsersPage() {
   if (!can('admin')) {
     return (
       <>
-        <PageTitle title="Users" />
+        <SettingsHeader section="users" />
         <EmptyState title="Admins only" description="Ask an admin to change roles or invite people." />
       </>
     );
   }
-  if (!data) return <Skeleton className="h-96 rounded-lg" />;
+  if (!data) {
+    return (
+      <div className="space-y-4">
+        <SettingsHeader section="users" />
+        <Skeleton className="h-96 rounded-lg" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Users" description="Who can sign in, and what they can do" />
+      <SettingsHeader section="users" description="Who can sign in, and what they can do" />
 
       <AddPerson busy={busy} run={run} onLink={setLink} />
 

@@ -202,7 +202,7 @@ function ConnectionNotice({ data, site, onSync, syncing }) {
         <Info />
         <AlertTitle>Search Console is not connected</AlertTitle>
         <AlertDescription>
-          Paste the Google service-account key in <Link to="/app-settings" className="text-primary hover:underline">App settings</Link> (Google), then add its email as a
+          Paste the Google service-account key in <Link to="/settings?section=seo" className="text-primary hover:underline">Settings → SEO</Link> (Google), then add its email as a
           user on this site's Search Console property.
         </AlertDescription>
       </Alert>

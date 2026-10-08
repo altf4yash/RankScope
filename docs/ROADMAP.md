@@ -421,6 +421,41 @@ through Zoho Social behind a connector interface. Design, decisions and per-phas
       Humaniser, Comment Drafter, Story/Reel; Engage & leads — Reply Handler, Engagement Loop, Lead Qualifier, Lead
       Magnet, leads pipeline, Persona Builder; Plan & grow — Grid Planner, Profile Optimizer, Keyword Mapper, Social
       Profile SEO; Search & PR — Press Release, Directory Kit, Backlink Planner, crawler-verified link tracker)
+- [x] **M8 — Media studio & video engine** (brand kit, drawn slides/cards/Story frames, Reels/Shorts/videos from the
+      script, media agent, one-click publish, results back, Reels/Stories/LinkedIn PDF/YouTube thumbnails/Google Business,
+      premium fal.ai + ElevenLabs behind a budget, AI spend ledger)
+- [x] **M9 — Off-page SEO** (2026-10-08; free sources first; GA4 referral traffic and the paid competitor gap not built): see "M9 — Off-page SEO" below
+- [ ] **Later — Economical media** (decided 2026-10-08: the senior found fal.ai too costly; ~85% of a premium Reel's
+      ≈₹90 was the Veo opening clip). Free path as the default: Google Text-to-Speech (1M chars/month free on Chirp 3 HD,
+      4M on WaveNet), Pixabay footage, kinetic word-by-word captions, a free royalty-free music library. Cheap extras only
+      where they add real value: Sarvam AI Bulbul for Hindi/regional voices (₹30 per 10,000 chars), Cloudflare Workers AI
+      FLUX schnell for AI photos (free daily allocation, ~150 images/day), Imagen 4 Fast ($0.02/image) as backup, cheap
+      clip models (Wan 2.2 / Kling turbo / Seedance, ~$0.02–0.025/sec) in place of Veo; ElevenLabs dropped. CapCut (banned
+      in India, no API), Canva (API needs Enterprise), InVideo (no official API) and OpusClip (repurposing only) were
+      reviewed and do not fit an automated pipeline.
+
+### M9 — Off-page SEO (free first)
+
+Rule for this phase: free data sources; a paid source only when its impact is significant and nothing free does the job.
+
+1. **Backlinks you have:** Bing Webmaster Tools API (GetLinkCounts / GetUrlLinks, free key; site imported from Search
+   Console) plus an upload of Search Console's Links export (no API). Every discovered link is checked by our crawler
+   (still there, follow/nofollow, anchor, target) and lands in the link tracker as `discovered`.
+2. **Link health:** weekly re-check; new / lost / changed-to-nofollow links raise alerts (existing alerts system) and
+   appear in the agent report.
+3. **Authority:** Open PageRank (free: 100 domains per request) scores referring domains and prospects 0–10, so
+   outreach starts with the strongest sites and the profile's strength is tracked over time.
+4. **Profile:** referring domains, follow share, anchor mix (brand / exact / generic / URL), most-linked pages, links
+   per month, and pages with no links that deserve some.
+5. **Opportunities, free:** domains AI engines cite for our questions (from AI visibility) as priority outreach; news
+   mentions of the brand from GDELT (free, no key) checked for a missing link (unlinked mentions); a NAP consistency
+   check of directory listings by the crawler.
+6. **Outreach pipeline:** contact, pitch from the Backlink Planner, follow-up dates and reminders in the tracker (the app
+   sends nothing).
+7. **Off-page card** on the dashboard and a weekly line in the report.
+8. **Referral traffic (if the site has GA4):** the free GA4 Data API, through the same service account as Search
+   Console, shows visits each linking site sends, which is the proof a link matters.
+9. **Paid, only if decided later:** competitor link gap (needs a backlink index such as DataForSEO).
 
 **Condensed 2026-10-05:** the marketing agent ends at **M7**, and **n8n** joins Zapier as a publishing and data hub.
 The former M7–M10 are one phase built on a single tool registry (each Postroom module is a spec, not a screen).

@@ -251,7 +251,7 @@ function SitePipeline({ siteId, sites }) {
           <AlertTitle>No AI provider configured</AlertTitle>
           <AlertDescription>
             The agent can choose what to write, but not write it. Add an API key for the AI provider in{' '}
-            <Link to="/app-settings" className="text-primary hover:underline">App settings</Link>.
+            <Link to="/settings?section=ai" className="text-primary hover:underline">Settings → AI</Link>.
           </AlertDescription>
         </Alert>
       )}

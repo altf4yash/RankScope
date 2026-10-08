@@ -19,7 +19,7 @@ export const DEFAULT_ELEVEN_VOICE = '21m00Tcm4TlvDq8ikWAM';
 export const isElevenConfigured = () => Boolean(config.media.elevenLabsApiKey);
 
 async function call(pathname, { method = 'GET', body = null, binary = false } = {}) {
-  if (!isElevenConfigured()) throw new HttpError(409, 'Add the ElevenLabs API key in App settings → Media for the premium voice and music.');
+  if (!isElevenConfigured()) throw new HttpError(409, 'Add the ElevenLabs API key in Settings → Marketing → Media for the premium voice and music.');
   let res;
   try {
     res = await fetch(`${API}${pathname}`, {
@@ -34,7 +34,7 @@ async function call(pathname, { method = 'GET', body = null, binary = false } = 
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
     const message = json.detail?.message ?? json.detail ?? json.message ?? `answered ${res.status}`;
-    if (res.status === 401) throw new HttpError(502, 'ElevenLabs refused the API key. Check it in App settings → Media.');
+    if (res.status === 401) throw new HttpError(502, 'ElevenLabs refused the API key. Check it in Settings → Marketing → Media.');
     if (/quota|credits|limit/i.test(String(message))) throw new HttpError(402, `ElevenLabs: ${message}`);
     throw new HttpError(502, `ElevenLabs: ${typeof message === 'string' ? message : JSON.stringify(message)}`);
   }

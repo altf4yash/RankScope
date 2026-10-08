@@ -3,7 +3,8 @@ import { AlertTriangle, Loader2, Pencil, RotateCcw, Save, Trash2 } from 'lucide-
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { PageTitle, Panel, PanelHeader } from '@/components/shell';
+import { Panel, PanelHeader } from '@/components/shell';
+import { SettingsHeader } from '@/components/settings/SettingsHeader';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -299,7 +300,14 @@ function GroupPanel({ group, settings, vault, ai, onSaved }) {
   );
 }
 
-export function AppSettingsPage() {
+const SECTION_TEXT = {
+  seo: 'Search Console, PageSpeed, off-page SEO (Bing Webmaster Tools, Open PageRank), the crawler and AI visibility.',
+  marketing: 'Publishing through n8n, stock and premium media, and the website\'s blog renderer.',
+  ai: 'Which AI writes, and its keys.',
+};
+
+/** One section of Settings: the App settings groups that belong to it. A value saved here wins over server/.env. */
+export function AppSettingsSection({ section }) {
   const { appMode, can } = useAuth();
   const [data, setData] = useState(null);
   // Admins only, and only with sign-in inside the app: the proxy's login has no roles to check
@@ -320,7 +328,7 @@ export function AppSettingsPage() {
   if (!appMode) {
     return (
       <>
-        <PageTitle title="App settings" />
+        <SettingsHeader section={section} />
         <EmptyState title="Needs sign-in inside the app" description="App settings are for admins, and roles exist only with IDENTITY_MODE=app in server/.env. Until then, keys stay in server/.env." />
       </>
     );
@@ -328,16 +336,24 @@ export function AppSettingsPage() {
   if (!allowed) {
     return (
       <>
-        <PageTitle title="App settings" />
+        <SettingsHeader section={section} />
         <EmptyState title="Admins only" description="Ask an admin to change keys and limits." />
       </>
     );
   }
-  if (!data) return <Skeleton className="h-96 rounded-lg" />;
+  if (!data) {
+    return (
+      <div className="space-y-4">
+        <SettingsHeader section={section} />
+        <Skeleton className="h-96 rounded-lg" />
+      </div>
+    );
+  }
+  const groupsHere = data.groups.filter((group) => (group.section ?? 'seo') === section);
 
   return (
     <div className="space-y-4">
-      <PageTitle title="App settings" description="Keys and limits for the whole app. A value saved here wins over server/.env and applies at once." />
+      <SettingsHeader section={section} description={`${SECTION_TEXT[section] ?? ''} A value saved here wins over server/.env and applies at once.`} />
       {!data.vault && (
         <p className="flex items-start gap-1.5 rounded-md bg-amber-500/10 p-3 text-[13px] text-amber-700 dark:text-amber-400">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
@@ -346,7 +362,7 @@ export function AppSettingsPage() {
           </span>
         </p>
       )}
-      {data.groups.map((group) => {
+      {groupsHere.map((group) => {
         const settings = data.settings.filter((setting) => setting.group === group.id);
         return settings.length ? <GroupPanel key={group.id} group={group} settings={settings} vault={data.vault} ai={data.ai} onSaved={setData} /> : null;
       })}

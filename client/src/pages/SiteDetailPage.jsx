@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SiteForm } from '@/components/sites/SiteForm';
 import { PublishingCard } from '@/components/sites/PublishingCard';
+import { OffPageCard } from '@/components/sites/OffPageCard';
 import { ScoreTrend } from '@/components/sites/ScoreTrend';
 import {
   DataTable,
@@ -186,6 +187,7 @@ export function SiteDetailPage() {
         </>
       )}
 
+      <OffPageCard site={site} />
       <PublishingCard site={site} />
 
       <Panel>

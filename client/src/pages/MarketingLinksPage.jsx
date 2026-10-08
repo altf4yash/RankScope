@@ -27,7 +27,7 @@ const STATUSES = [
   { id: 'live', label: 'Live', tone: 'border-l-emerald-500' },
   { id: 'rejected', label: 'Rejected', tone: 'border-l-red-500' },
 ];
-const TYPES = ['Directory', 'Press release', 'News coverage', 'Guest article', 'Partner page', 'Association', 'Award', 'Podcast', 'Journalist request', 'Social profile', 'Community', 'Resource page', 'Unlinked mention', 'Original research', 'Other'];
+const TYPES = ['Directory', 'Press release', 'News coverage', 'Guest article', 'Partner page', 'Association', 'Award', 'Podcast', 'Journalist request', 'Social profile', 'Community', 'Resource page', 'Unlinked mention', 'AI-cited source', 'Original research', 'Other'];
 const KIND_LABEL = { check: 'Not checked', dofollow: 'Followed', nofollow: 'Nofollow', none: 'No link' };
 const KIND_TONE = { dofollow: 'text-emerald-600 dark:text-emerald-400', nofollow: 'text-amber-700 dark:text-amber-400', none: 'text-red-600 dark:text-red-400', check: 'text-muted-foreground' };
 const field = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px]';
@@ -194,12 +194,16 @@ function AddLink({ siteId, onDone }) {
 function LinkCard({ siteId, link, onChanged }) {
   const [url, setUrl] = useState(link.url ?? '');
   const [notes, setNotes] = useState(link.notes ?? '');
+  const [contact, setContact] = useState(link.contact ?? '');
   const [busy, setBusy] = useState(null);
   const blocked = useBlockedReason('write');
   useEffect(() => {
     setUrl(link.url ?? '');
     setNotes(link.notes ?? '');
-  }, [link.url, link.notes]);
+    setContact(link.contact ?? '');
+  }, [link.url, link.notes, link.contact]);
+  // Outreach: a follow-up that is due (or past) on a link not yet won
+  const due = link.followUpAt && link.followUpAt <= new Date().toISOString().slice(0, 10) && !['live', 'rejected'].includes(link.status);
 
   const run = async (name, work, success) => {
     setBusy(name);
@@ -223,6 +227,7 @@ function LinkCard({ siteId, link, onChanged }) {
         <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{link.type}</span>
         <span className={cn('text-xs font-medium', KIND_TONE[link.linkType])}>{KIND_LABEL[link.linkType] ?? link.linkType}</span>
         {link.source && <span className="text-[11px] text-muted-foreground">· {link.source}</span>}
+        {due && <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium text-red-700 dark:text-red-400">Follow-up due</span>}
       </div>
       {link.target && <p className="break-all text-xs text-muted-foreground">Should link to {link.target}</p>}
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_140px]">
@@ -256,6 +261,28 @@ function LinkCard({ siteId, link, onChanged }) {
           {result.verdict} <span className="text-muted-foreground">Checked {timeAgo(link.checkedAt)}.</span>
         </p>
       )}
+      {/* Outreach: who to write to, and when to follow up (RankScope sends nothing) */}
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px]">
+        <input
+          aria-label={`Contact at ${link.siteName}`}
+          placeholder="Contact (name, email or profile link)"
+          value={contact}
+          onChange={(event) => setContact(event.target.value)}
+          onBlur={() => contact.trim() !== (link.contact ?? '') && run('contact', () => api.updateLink(siteId, link.id, { contact: contact.trim() || null }))}
+          readOnly={Boolean(blocked)}
+          title={blocked ?? undefined}
+          className={field}
+        />
+        <input
+          type="date"
+          aria-label={`Follow-up date for ${link.siteName}`}
+          value={link.followUpAt ?? ''}
+          onChange={(event) => run('follow', () => api.updateLink(siteId, link.id, { followUpAt: event.target.value || null }), event.target.value ? 'Follow-up set' : 'Follow-up cleared')}
+          disabled={Boolean(blocked)}
+          title={blocked ?? 'Follow up on this date'}
+          className={cn(field, due && 'border-red-500/60', 'disabled:cursor-not-allowed disabled:opacity-50')}
+        />
+      </div>
       <textarea aria-label={`Notes for ${link.siteName}`} rows={1} value={notes} placeholder="Notes" onChange={(event) => setNotes(event.target.value)} onBlur={() => notes !== (link.notes ?? '') && run('notes', () => api.updateLink(siteId, link.id, { notes }))} readOnly={Boolean(blocked)} title={blocked ?? undefined} className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs" />
       <div className="flex flex-wrap gap-1.5">
         <Button size="sm" variant="outline" className="h-7" needs="write" disabled={Boolean(busy) || !link.url} title={link.url ? 'Open the page and look for the link' : 'Add the page URL first'} onClick={() => run('check', () => api.checkLink(siteId, link.id), 'Checked')}>

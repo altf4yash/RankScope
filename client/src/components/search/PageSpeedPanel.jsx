@@ -83,7 +83,7 @@ export function PageSpeedPanel({ siteId }) {
       />
       {!data.configured ? (
         <div className="px-4 py-6 text-center text-[13px] text-muted-foreground">
-          Add the PageSpeed API key in <Link to="/app-settings" className="text-primary hover:underline">App settings</Link> to enable page speed tests.
+          Add the PageSpeed API key in <Link to="/settings?section=seo" className="text-primary hover:underline">Settings → SEO</Link> to enable page speed tests.
         </div>
       ) : data.pages.length === 0 ? (
         <div className="px-4 py-6 text-center text-[13px] text-muted-foreground">

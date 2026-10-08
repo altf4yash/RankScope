@@ -17,6 +17,7 @@ import { generatePlan, listPlans } from '../marketing/planning/index.js';
 import { runResearch } from '../marketing/research/index.js';
 import { runPublishing } from '../marketing/publishing/index.js';
 import { runLinkChecks } from '../marketing/links/index.js';
+import { runBacklinkTask, runMentionTask } from '../offpage/index.js';
 import { metricsStore } from '../../store/metricsStore.js';
 import { isTrendResearchConfigured } from '../marketing/research/trends.js';
 import { publicationStore } from '../../store/publicationStore.js';
@@ -202,6 +203,14 @@ const RUNNERS = {
     if (!tracked.length) return skip('no live or submitted links with a URL yet');
     const result = await runLinkChecks(site);
     return `checked ${result.checked} link(s): ${result.found} linking${result.lost ? `, ${result.lost} lost their link` : ''}`;
+  },
+  backlinks: async (site) => {
+    const result = await runBacklinkTask(site);
+    return result?.skip ? skip(result.skip) : result;
+  },
+  mentions: async (site) => {
+    const result = await runMentionTask(site);
+    return result?.skip ? skip(result.skip) : result;
   },
   drafts: async (site) => {
     const draft = await generateDraft(site);

@@ -67,8 +67,8 @@ export async function startVideo(site, contentId, actor, { voice, captions, hook
   const withHook = hook === undefined ? Boolean(kit.videoHookClip) && isFalConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(hook);
   const withMusic = music === undefined ? Boolean(kit.videoMusic) && isElevenConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(music);
   const premiumVoice = withVoice && kit.voice?.provider === 'elevenlabs';
-  if (withHook && !isFalConfigured()) throw new HttpError(409, 'The AI opening clip needs the fal.ai API key (App settings → Media).');
-  if ((withMusic || premiumVoice) && !isElevenConfigured()) throw new HttpError(409, `${withMusic ? 'Background music' : 'The ElevenLabs voice'} needs the ElevenLabs API key (App settings → Media).`);
+  if (withHook && !isFalConfigured()) throw new HttpError(409, 'The AI opening clip needs the fal.ai API key (Settings → Marketing → Media).');
+  if ((withMusic || premiumVoice) && !isElevenConfigured()) throw new HttpError(409, `${withMusic ? 'Background music' : 'The ElevenLabs voice'} needs the ElevenLabs API key (Settings → Marketing → Media).`);
   const plannedSeconds = plan.scenes.reduce((sum, scene) => sum + (withVoice ? Math.max(scene.seconds, scene.narration.length / 15) : readingSeconds(scene)), 0) + END_CARD_SECONDS;
   const estimateUsd = estimateVideo({
     hookSeconds: withHook ? Number.parseInt(clipDuration(plan.scenes[0]?.seconds ?? 4), 10) : 0,

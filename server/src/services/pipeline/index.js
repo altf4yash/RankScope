@@ -124,7 +124,7 @@ async function write(site, brief, { tone, length, revision = null }) {
  */
 export async function generateDraft(site, { queueIndex = null, tone = 'professional', length = 'medium', revise = true } = {}) {
   if (!isAiConfigured()) {
-    throw new HttpError(503, 'Writing drafts needs an AI provider. Add an API key for the AI provider in App settings.');
+    throw new HttpError(503, 'Writing drafts needs an AI provider. Add an API key for the AI provider in Settings → AI.');
   }
 
   const report = await buildGapReport(site);

@@ -126,7 +126,7 @@ export function VideoMaker({ siteId, content, onChanged }) {
         </label>
       </div>
       {(hookBlocked || musicBlocked) && premium && !premium.budgetUsd && (
-        <p className="text-xs text-muted-foreground">Premium options (paid) open once a monthly budget is set in Brand → Brand kit, with the fal.ai and ElevenLabs keys in App settings.</p>
+        <p className="text-xs text-muted-foreground">Premium options (paid) open once a monthly budget is set in Brand → Brand kit, with the fal.ai and ElevenLabs keys in Settings → Marketing.</p>
       )}
       {chosenCost > 0 && premium && (
         <p className="text-xs text-muted-foreground">

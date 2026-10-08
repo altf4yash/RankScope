@@ -21,7 +21,7 @@ const family = (name) => FAMILY_ORDER.findIndex((entry) => name.includes(`-${ent
 const voiceCache = new Map();
 
 async function call(pathname, { method = 'GET', body = null } = {}) {
-  if (!loadServiceAccount()) throw new HttpError(409, 'The voiceover uses the Google service account: paste it in App settings → Google.');
+  if (!loadServiceAccount()) throw new HttpError(409, 'The voiceover uses the Google service account: paste it in Settings → SEO → Google.');
   const token = await getAccessToken(SCOPE);
   let res;
   try {

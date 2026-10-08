@@ -1,8 +1,14 @@
+import * as cheerio from 'cheerio';
+import { marketingStore } from '../../../store/marketingStore.js';
 import { metricsStore } from '../../../store/metricsStore.js';
 import { describeFetchError, HttpError } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
 import { recordEvent } from '../../audit/index.js';
 import { httpGet } from '../../crawler/httpClient.js';
+import { brandKeysFor, registrableDomain } from '../../gsc/metrics.js';
+import { listingCheck, realValue } from '../../offpage/shape.js';
+import { withBrandTerms } from '../brand/index.js';
+import { napFrom } from '../tools/search.js';
 import { domainOf, findLinks, LINK_STATUSES, linkType, parseLinkInput } from './shape.js';
 
 /**
@@ -59,7 +65,7 @@ export async function addLinks(site, items = [], actor, source) {
       skipped += 1;
       continue;
     }
-    const { link, error } = parseLinkInput({ ...item, status: 'todo', linkType: 'check' });
+    const { link, error } = parseLinkInput({ ...item, status: 'todo', linkType: 'check' }, { statusAsGiven: true });
     if (error) {
       skipped += 1;
       continue;
@@ -92,6 +98,26 @@ export async function deleteLink(site, id, actor) {
   recordEvent({ actor, siteId: site.id, action: 'marketing.link.delete', entityType: 'marketing_link', entityId: id, summary: `Removed "${link.siteName}" from the link tracker` });
 }
 
+/** The business's name, address and phone from Brand → Facts (null where not filled in), for listing checks. */
+async function napFor(site) {
+  const facts = await marketingStore.listFacts(site.id).catch(() => []);
+  const nap = napFrom({ name: site.name, domain: site.domain, facts });
+  return {
+    nap: { name: realValue(nap.name), address: realValue(nap.address), phone: realValue(nap.phone) },
+    brandKeys: brandKeysFor(await withBrandTerms(site)),
+  };
+}
+
+/** One line on what a listing shows. Pure. */
+export function napVerdict(nap) {
+  const parts = [];
+  if (nap.name !== null) parts.push(nap.name ? 'name ✓' : 'name missing');
+  if (nap.phone !== null) parts.push(nap.phone ? 'phone ✓' : 'phone missing or different');
+  if (nap.address !== null) parts.push(nap.address === 'match' ? 'address ✓' : nap.address === 'partial' ? 'address partly different' : 'address missing or different');
+  if (nap.phone === null || nap.address === null) parts.push('add the address and phone in Brand → Facts to compare them');
+  return `Listing: ${parts.join(', ')}.`;
+}
+
 /**
  * Opens the link's page and records what is there. Never throws for a page that will not load: that is
  * a result ("could not open it"), stored like any other.
@@ -99,7 +125,9 @@ export async function deleteLink(site, id, actor) {
 export async function checkLink(site, id, actor = null) {
   const link = await find(site, id);
   if (!link.url) throw new HttpError(409, 'Add the URL of the page that carries the link first.');
-  const domain = domainOf(site.domain);
+  // The brand's whole domain: a listing that links to tommyandfurry.com counts for new.tommyandfurry.com
+  const domain = registrableDomain(domainOf(site.domain) ?? site.domain) || domainOf(site.domain);
+  const listing = link.type === 'Directory' ? await napFor(site) : null;
   let result;
   try {
     const response = await httpGet(link.url, { accept: 'text/html', timeoutMs: TIMEOUT_MS });
@@ -107,16 +135,20 @@ export async function checkLink(site, id, actor = null) {
       result = { ok: false, httpStatus: response.status, verdict: `The page answered ${response.status}.` };
     } else {
       const found = findLinks(response.body, response.finalUrl, { domain, target: link.target, brand: site.name });
+      // A directory listing should show the business exactly as its own facts do (local SEO)
+      const nap = listing ? listingCheck(cheerio.load(String(response.body)).root().text().replace(/\s+/g, ' '), listing.nap, listing.brandKeys) : null;
       result = {
         ok: true,
         httpStatus: response.status,
         finalUrl: response.finalUrl,
         ...found,
-        verdict: found.found
-          ? `Links to ${domain}${found.linkType === 'nofollow' ? ' (nofollow)' : ''}${link.target ? (found.toTarget ? ', to the right page' : ', but not to the page it should') : ''}.`
-          : found.mention
-            ? `Mentions ${site.name} without a link: ask them to add one.`
-            : `No link to ${domain} in the page as served. A link added by JavaScript is not seen.`,
+        ...(nap ? { nap } : {}),
+        verdict:
+          (found.found
+            ? `Links to ${domain}${found.linkType === 'nofollow' ? ' (nofollow)' : ''}${link.target ? (found.toTarget ? ', to the right page' : ', but not to the page it should') : ''}.`
+            : found.mention
+              ? `Mentions ${site.name} without a link: ask them to add one.`
+              : `No link to ${domain} in the page as served. A link added by JavaScript is not seen.`) + (nap ? ` ${napVerdict(nap)}` : ''),
       };
     }
   } catch (err) {
@@ -160,7 +192,7 @@ export async function runLinkChecks(site) {
 /** The tracker's rows as CSV. Pure apart from reading the store. */
 export async function linksCsv(site) {
   const rows = (await metricsStore.links.find({ siteId: site.id })).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-  const columns = ['siteName', 'siteUrl', 'type', 'status', 'url', 'target', 'linkType', 'notes', 'source', 'checkedAt', 'createdAt'];
+  const columns = ['siteName', 'siteUrl', 'type', 'status', 'url', 'target', 'linkType', 'contact', 'followUpAt', 'notes', 'source', 'checkedAt', 'createdAt'];
   const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   return [columns.join(','), ...rows.map((row) => columns.map((column) => quote(row[column])).join(','))].join('\n');
 }

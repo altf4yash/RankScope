@@ -75,7 +75,7 @@ export function PremiumKitSection({ siteId, draft, setDraft, blocked, voices }) 
               </option>
             ))}
           </select>
-          {draft.voice?.provider === 'elevenlabs' && status && !status.elevenlabs && <span className="block text-xs text-amber-700 dark:text-amber-400">Add the ElevenLabs API key in App settings → Media.</span>}
+          {draft.voice?.provider === 'elevenlabs' && status && !status.elevenlabs && <span className="block text-xs text-amber-700 dark:text-amber-400">Add the ElevenLabs API key in Settings → Marketing → Media.</span>}
         </label>
         {draft.voice?.provider === 'elevenlabs' && (
           <label className="min-w-0 space-y-1">

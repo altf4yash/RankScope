@@ -13,9 +13,8 @@ import {
   ScanSearch,
   Send,
   ClipboardList,
-  KeyRound,
+  Network,
   Settings2,
-  UsersRound,
   Swords,
   Wand2,
   UserRoundPlus,
@@ -25,7 +24,6 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/lib/auth';
 
 /**
  * Product navigation.
@@ -44,6 +42,7 @@ const NAV = [
       { to: '/search', label: 'Search performance', icon: TrendingUp },
       { to: '/visibility', label: 'AI visibility', icon: Radar },
       { to: '/competitors', label: 'Competitors', icon: Swords },
+      { to: '/offpage', label: 'Off-page SEO', icon: Network },
       { to: '/crawls', label: 'Crawls', icon: History },
     ],
   },
@@ -113,7 +112,6 @@ function NavItem({ to, label, icon: Icon, end, match, onNavigate }) {
 }
 
 export function AppSidebar({ onNavigate }) {
-  const { appMode, can } = useAuth();
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center gap-2.5 px-4">
@@ -139,11 +137,10 @@ export function AppSidebar({ onNavigate }) {
         ))}
       </nav>
 
-      {/* Pinned below the scrolling nav so it is always one click away; "New crawl" lives in the top bar */}
+      {/* Pinned below the scrolling nav so it is always one click away; "New crawl" lives in the top bar.
+          One Settings for everything: automation, the SEO/marketing/AI keys and users are its sections */}
       <div className="space-y-0.5 border-t p-2">
-        {appMode && can('admin') && <NavItem to="/users" label="Users" icon={UsersRound} onNavigate={onNavigate} />}
-        {appMode && can('admin') && <NavItem to="/app-settings" label="App settings" icon={KeyRound} onNavigate={onNavigate} />}
-        <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} />
+        <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} match={/^\/(settings|app-settings|users)(\/|$)/} />
       </div>
     </div>
   );

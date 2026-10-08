@@ -54,7 +54,16 @@ export async function alertInputs(site) {
  */
 export async function runAlerts(site) {
   const input = await alertInputs(site);
-  const found = buildAlerts(input);
+  const raised = await raiseAlerts(site, buildAlerts(input));
+  return { raised, checked: { gsc: Boolean(input.gsc), visibility: Boolean(input.visibility) } };
+}
+
+/**
+ * Stores the alerts that are new for the site (by fingerprint) and returns them. Shared by the daily
+ * `alerts` task and by checks that find something as they run (a lost backlink).
+ */
+export async function raiseAlerts(site, found) {
+  if (!found.length) return [];
   const existing = new Set((await alertStore.find({ siteId: site.id })).map((row) => row.fingerprint));
   const raised = [];
   for (const alert of found) {
@@ -68,7 +77,7 @@ export async function runAlerts(site) {
     }
   }
   if (raised.length) logger.info(`Alerts: ${site.domain} raised ${raised.length} (${[...new Set(raised.map((alert) => alert.kind))].join(', ')})`);
-  return { raised, checked: { gsc: Boolean(input.gsc), visibility: Boolean(input.visibility) } };
+  return raised;
 }
 
 /** Open alerts first, most severe first, newest first. */

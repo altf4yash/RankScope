@@ -6,7 +6,7 @@ import { aiRouting } from '../ai/aiClient.js';
 import { recordEvent } from '../audit/index.js';
 import { loadServiceAccount, resetServiceAccount, serviceAccountEmail } from '../google/auth.js';
 import { isVaultConfigured, open, seal } from '../vault/index.js';
-import { GROUPS, getPath, isSecret, maskSecret, parseValue, setPath, settingByKey, SETTINGS } from './registry.js';
+import { GROUPS, getPath, isSecret, maskSecret, parseValue, SECTIONS, setPath, settingByKey, SETTINGS } from './registry.js';
 
 /**
  * App settings saved in the database (App settings screen, admins) on top of server/.env.
@@ -65,6 +65,7 @@ export async function listSettings() {
     vault: isVaultConfigured(),
     // Which provider each kind of job uses right now (the screen's "Which AI does what")
     ai: aiRouting(),
+    sections: SECTIONS,
     groups: GROUPS,
     settings: SETTINGS.map((setting) => {
       const row = rows.get(setting.key) ?? null;

@@ -3,7 +3,7 @@ import { config } from '../../../config/index.js';
 import { HttpError } from '../../../utils/errors.js';
 
 /**
- * Free stock photos from Pixabay (the key in App settings → Media).
+ * Free stock photos from Pixabay (the key in Settings → Marketing → Media).
  *
  * Pixabay's rules: search results are cached for 24 hours, nothing is mass-downloaded, and an image that
  * is used is downloaded to our own server, never linked from theirs. So a search returns previews to
@@ -77,7 +77,7 @@ export function toPhoto(hit) {
 }
 
 async function call(params) {
-  if (!isPixabayConfigured()) throw new HttpError(409, 'Add the Pixabay API key in App settings → Media to search for photos.');
+  if (!isPixabayConfigured()) throw new HttpError(409, 'Add the Pixabay API key in Settings → Marketing → Media to search for photos.');
   const query = new URLSearchParams({ key: config.media.pixabayApiKey, image_type: 'photo', safesearch: 'true', ...params });
   let res;
   try {
@@ -87,7 +87,7 @@ async function call(params) {
   }
   const text = await res.text();
   if (res.status === 429) throw new HttpError(429, 'Pixabay asks us to slow down. Try again in a minute.');
-  if (!res.ok) throw new HttpError(502, /key/i.test(text) ? 'Pixabay refused the API key. Check it in App settings → Media.' : `Pixabay answered ${res.status}.`);
+  if (!res.ok) throw new HttpError(502, /key/i.test(text) ? 'Pixabay refused the API key. Check it in Settings → Marketing → Media.' : `Pixabay answered ${res.status}.`);
   try {
     return JSON.parse(text);
   } catch {
@@ -124,7 +124,7 @@ export async function searchClips(q) {
   const key = `clips:${text}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
-  if (!isPixabayConfigured()) throw new HttpError(409, 'Add the Pixabay API key in App settings → Media: videos use its free stock footage.');
+  if (!isPixabayConfigured()) throw new HttpError(409, 'Add the Pixabay API key in Settings → Marketing → Media: videos use its free stock footage.');
   const query = new URLSearchParams({ key: config.media.pixabayApiKey, q: text, video_type: 'film', safesearch: 'true', per_page: '20' });
   let res;
   try {

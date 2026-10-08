@@ -14,14 +14,25 @@
  *   N8N_URL          only whoever runs the server may aim the app at an internal address
  */
 
+/**
+ * Groups are shown in sections of the one Settings screen: `seo`, `marketing` and `ai` (alongside the
+ * Automation and Users sections, which are not settings of this registry).
+ */
+export const SECTIONS = [
+  { id: 'seo', label: 'SEO' },
+  { id: 'marketing', label: 'Marketing' },
+  { id: 'ai', label: 'AI' },
+];
+
 export const GROUPS = [
-  { id: 'ai', label: 'AI', description: 'Which AI writes, and the keys it uses. Perplexity is also used for trends and AI visibility whatever the provider.' },
-  { id: 'google', label: 'Google', description: 'Search Console and PageSpeed.' },
-  { id: 'n8n', label: 'n8n', description: 'The n8n address itself is a server setting (N8N_URL); these are optional.' },
-  { id: 'media', label: 'Media', description: 'Stock photos and videos (free), and the premium AI services for photos, video clips, voice and music (paid, within each site\'s monthly budget in its brand kit).' },
-  { id: 'website', label: 'Website', description: 'The blog renderer is pinged when an article is published or withdrawn, so it shows at once.' },
-  { id: 'crawler', label: 'Crawler', description: 'Limits for every crawl, including scheduled and competitor crawls.' },
-  { id: 'visibility', label: 'AI visibility', description: 'Perplexity questions asked in each sweep.' },
+  { id: 'ai', section: 'ai', label: 'AI', description: 'Which AI writes, and the keys it uses. Perplexity is also used for trends and AI visibility whatever the provider.' },
+  { id: 'google', section: 'seo', label: 'Google', description: 'Search Console and PageSpeed.' },
+  { id: 'offpage', section: 'seo', label: 'Off-page SEO', description: 'Both free. Bing Webmaster Tools lists the pages that link to your site; Open PageRank scores how strong each linking site is.' },
+  { id: 'crawler', section: 'seo', label: 'Crawler', description: 'Limits for every crawl, including scheduled and competitor crawls.' },
+  { id: 'visibility', section: 'seo', label: 'AI visibility', description: 'Perplexity questions asked in each sweep.' },
+  { id: 'n8n', section: 'marketing', label: 'n8n (publishing)', description: 'The n8n address itself is a server setting (N8N_URL); these are optional.' },
+  { id: 'media', section: 'marketing', label: 'Media', description: 'Stock photos and videos (free), and the premium AI services for photos, video clips, voice and music (paid, within each site\'s monthly budget in its brand kit).' },
+  { id: 'website', section: 'marketing', label: 'Website', description: 'The blog renderer is pinged when an article is published or withdrawn, so it shows at once.' },
 ];
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
@@ -46,6 +57,23 @@ export const SETTINGS = [
     hint: 'Paste the JSON key file of the Google Cloud service account. Then add its email as a user on each Search Console property.',
   },
   { key: 'google.pagespeedApiKey', group: 'google', label: 'PageSpeed API key', type: 'secret', env: 'PAGESPEED_API_KEY' },
+
+  {
+    key: 'offpage.bingApiKey',
+    group: 'offpage',
+    label: 'Bing Webmaster Tools API key',
+    type: 'secret',
+    env: 'BING_WEBMASTER_API_KEY',
+    hint: 'Free. bing.com/webmasters → sign in → Add site → "Import from Google Search Console". Then Settings (gear) → API access → API key → Generate, and paste it here.',
+  },
+  {
+    key: 'offpage.openPageRankApiKey',
+    group: 'offpage',
+    label: 'Open PageRank API key',
+    type: 'secret',
+    env: 'OPEN_PAGERANK_API_KEY',
+    hint: 'Free (30,000 domains a month). domcop.com/openpagerank → sign up → copy the API key.',
+  },
 
   { key: 'n8n.apiKey', group: 'n8n', label: 'n8n API key', type: 'secret', env: 'N8N_API_KEY', hint: 'n8n → Settings → n8n API. With it, "Set up n8n" builds each site\'s workflow in n8n.' },
   { key: 'n8n.editorUrl', group: 'n8n', label: 'n8n editor address', type: 'url', env: 'N8N_EDITOR_URL', hint: 'Where people open n8n, e.g. https://n8n.regtechapi.in. Used for "Open in n8n" links.' },

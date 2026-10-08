@@ -136,6 +136,16 @@ export const api = {
   reviewDraft: (id, draftId, body) =>
     request(`/sites/${id}/pipeline/drafts/${draftId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.draft),
   deleteDraft: (id, draftId) => request(`/sites/${id}/pipeline/drafts/${draftId}`, { method: 'DELETE' }),
+  // M9 Off-page SEO
+  offpage: (id) => request(`/sites/${id}/offpage`),
+  offpageSummary: (id) => request(`/sites/${id}/offpage/summary`),
+  syncOffpage: (id) => request(`/sites/${id}/offpage/sync`, { method: 'POST' }),
+  checkBacklinks: (id, ids = null) => request(`/sites/${id}/offpage/check`, { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }),
+  importLinksExport: (id, csv) => request(`/sites/${id}/offpage/import`, { method: 'POST', body: csv, headers: { 'Content-Type': 'text/csv' } }),
+  scanMentions: (id) => request(`/sites/${id}/offpage/mentions`, { method: 'POST' }),
+  checkListings: (id) => request(`/sites/${id}/offpage/listings/check`, { method: 'POST' }),
+  trackCitedSources: (id, domains) => request(`/sites/${id}/offpage/track`, { method: 'POST', body: JSON.stringify({ domains }) }),
+  backlinksCsvUrl: (id) => `/api/sites/${id}/offpage/backlinks.csv`,
   competitors: (id) => request(`/sites/${id}/competitors`),
   getCompetitor: (id, competitorId) => request(`/sites/${id}/competitors/${competitorId}`).then((data) => data.competitor),
   discoverCompetitors: (id) => request(`/sites/${id}/competitors/discover`, { method: 'POST' }),

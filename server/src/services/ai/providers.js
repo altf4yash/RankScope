@@ -265,7 +265,7 @@ export function describeProviderError(err) {
     return { status: 429, message: 'The AI provider is rate limiting us. Try again in a minute.' };
   }
   if (err?.status === 401 || err?.status === 403) {
-    return { status: 502, message: 'The AI provider rejected the API key. Check it in App settings.' };
+    return { status: 502, message: 'The AI provider rejected the API key. Check it in Settings → AI.' };
   }
   if (err?.status === 503 || err?.status === 529) {
     return { status: 503, message: 'The AI provider is overloaded right now. Try again shortly.' };
