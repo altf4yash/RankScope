@@ -307,6 +307,11 @@ client/src/
   has run (its checksum is compared on boot) and never edit `schema.sql` for an existing table. MySQL DDL is not
   transactional: use `CREATE TABLE IF NOT EXISTS`, and put all of one table's column changes in a single
   `ALTER TABLE` (atomic). MySQL 8.0 has no `ADD COLUMN IF NOT EXISTS`. The old "add tables, never columns" rule is retired.
+- **Every site can be any business.** TommyAndFurry (an insurance broker, pet category in focus) is only the site we
+  test on. Prompts, examples, fallbacks and defaults come from the site's own data or stay neutral; pet or insurance
+  wording is an additive head start for a site with that category, never the default. Found 2026-10-10: the photo
+  brief said "the animal clearly visible" for every photo, so a post about insurance regulation got a cat on the
+  desk. `photoBrief` now asks for an animal only when the subject has one (`hasAnimal`), and the writer's examples mix pets with others.
 - **The AI Marketing Agent is per site and industry-agnostic** ([docs/MARKETING_AGENT.md](docs/MARKETING_AGENT.md)).
   Agents read `buildBrandContext()` / `brandDigest()`, never the stores directly, and the digest carries verified
   facts only. Nothing publishes without an approval; anything specific to a service stays inside its `integrations/` folder.
@@ -334,7 +339,8 @@ client/src/
 - **Marketing content: one engine, a registry, code-side compliance.** A new platform/format is an entry in
   `content/platforms.js` (a test checks every format the planner schedules has one). Disclaimers are appended in code,
   verbatim; never rely on the model to include them. The model also repeats its `cta` and hashtags inside the body
-  despite the rule saying not to; `tidyRepeats` (in `finishPiece`) removes them in code. Content is written from accepted plans only. A piece's
+  despite the rule saying not to, often reworded (and a LinkedIn body restating its hook); `tidyRepeats` (in `finishPiece`)
+  removes them in code, matching reworded repeats by word overlap (`restates`: 80% of the words, at most 1.6× as long). Content is written from accepted plans only. A piece's
   `cost_usd` is its own history only; **spend is read from the `ai_spend` ledger** (below).
 - **AI spend is a ledger, never a sum of rows that can be deleted** (`ai_spend`, migration 020, `services/ai/spend.js`).
   `generateJson` records every charged attempt (an unusable answer that is retried was paid for too) when the call
@@ -501,6 +507,9 @@ client/src/
 - **One Settings screen** (`/settings`, sections by `?section=`): Automation (per site, `/settings/:siteId`), SEO, Marketing,
   AI (the registry's `GROUPS[].section`) and Users. `/app-settings` and `/users` redirect there. A new key group needs a
   `section`; messages that send people to a key name the section ("Settings → Marketing → Media"), not "App settings".
+  A model setting lists its known models (`choices` in the registry, with "Other" for a typed id, still checked by the
+  setting's type). A group with unsaved changes shows a Save bar that sticks to the bottom of the screen; it sits
+  *after* the `Panel`, because the Panel's `overflow-hidden` stops `position: sticky` working inside it.
 - **Shell patches lose backslashes here, `\b` included** (it became a real backspace byte): write patch scripts with the Write
   tool and run them with node; never put a regex or an escape in a Bash heredoc or a sed replacement.
 - **Kinetic captions and the Sarvam voice (2026-10-08)**: vertical videos draw each caption chunk once per word with the spoken
@@ -511,6 +520,69 @@ client/src/
   `target_language_code`, ≤2,500 characters a request, WAV back, checked to be 24 kHz mono 16-bit so it joins like Google's) is a
   third voice provider; paid, so it needs the brand kit's premium budget like ElevenLabs (`voicePrice`: $0.04 per 1,000 characters).
   Voice languages now include eight more Indian languages (Google speaks them too).
+- **The brand poster (2026-10-09)** (`posterHtml`, the default card for the media agent and the card maker): light background,
+  the headline in two colours (`headlineParts`: words between *stars*, else after a colon/dash, else the last 2–3), the photo
+  in a rounded frame over an accent block, an optional sticker (`badge`, ≤40), the logo, and a footer strip with the kit's
+  `phone` and footer line. Works without a photo. Every card headline carries `data-trim`: at the fit floor (`data-fit=".5"`)
+  the optional line goes, then the headline ends early with "…" at a word (never below 3 words), since a 150-character
+  headline was cut mid-line on a 1200×628 card. Automatic headlines go through `shortHeadline` (≤80, or a clause break ≤96).
+- **An AI photo is asked for as a photographer's brief, never as the slot's designer description** (`media/photoPrompt.js`).
+  Found live: "Create a LinkedIn banner showing … documents labelled …" and "a family at a busy clinic" drew crowds with merged
+  bodies and a dog's tail in a man's hand. The writer now gives each image slot a `photo` prompt (MEDIA schema: one moment, at
+  most one person and one pet, the emotion named, nothing with words); older slots go through `photoSubject` (drops design
+  openings and sentences about text/documents/screens, `fewerPeople` turns crowds into one pet parent). `photoBrief` adds the
+  camera and "no text". **Image models draw the words they read**: "at most one pet" drew two animals and a sentence
+  naming legs, tails, hands and fingers drew a third hand (FLUX.2 klein 4B, 2026-10-10). The brief states counts plainly
+  ("exactly one dog", `animalIn`), gives a calm pose with one hand resting (hugs and holding come out with extra hands),
+  and never lists body parts or things to leave out. Director lines are cut to their subject ("Film a home scene with …",
+  "… and holds a phone showing a checklist" → the part before it, `beforeTheWords`); a line about a screen gives nothing.
+  **The agent decides the photo, nobody fills a form** (a brand-kit "photo style" was built and removed the same day at the
+  user's direction: the app is automation). With an animal in the subject the person is left out (`withoutPeople`: "a dog
+  owner beside their dog at home" → "A happy, healthy dog at home"), for every brand, since a person touching an animal is
+  the small model's worst case; a slot with nothing to photograph gets what the piece's own text is about (`subjectOfText`:
+  its animal, else `FALLBACK_SUBJECT`). The look is one bright commercial default (`DEFAULT_LOOK`). Only a subject a person
+  typed is drawn as typed (`people: 'allow'`); the agent's own is `'auto'`. The photo is made at the shape it is shown in (`posterPhotoSize`, `photoBoxFor`).
+  Free photos are made **one at a time, the earlier ones kept to pick from** (`aiPhotoOptions`, `count` 1 by default, up to 3;
+  stored, $0 logged each; `drawCard` with `aiPhotoUrl`); three at once spent the account's ~40 a day too fast. The screen shows
+  `freePhotosToday()` (logged Cloudflare photos since 00:00 UTC, all sites: the allowance is per account). A slot with nothing
+  to photograph ("three customer-facing themes") gets `FALLBACK_SUBJECT`; a person can type the subject (`subject`).
+  A side-by-side on 2026-10-09: with a simple prompt FLUX.2 klein 4B was excellent; Leonardo Phoenix was the most cinematic
+  but ~4 a day free (`@cf/leonardo/phoenix-1.0` works as the model setting, with `NEGATIVE_PROMPT`); FLUX.1 schnell is square only.
+- **Free AI photos are Cloudflare Workers AI (2026-10-09)**, never a bot driving an AI website (terms of service, CAPTCHAs,
+  watermarks, no commercial licence on free plans). `media/cloudflare.js`: FLUX.2 models take multipart form data (prompt,
+  width, height 256–1920, multiples of 16 here), FLUX.1 [schnell] JSON with the prompt only; the answer is `result.image` in
+  base64. 10,000 free neurons a day (~40 photos); past it Cloudflare refuses until 00:00 UTC, and the media agent
+  (`autoPhotoSource: 'free-ai'`) falls back to a stock photo. Free, so no budget check, but logged in `marketing_media_spend`
+  at $0. The model id starts with `@`, so it is a `text` setting with its own pattern (the `model` type rejects it).
+  A **backup account** (`media.cloudflareAccountId2`/`cloudflareApiToken2`, added at the user's direction on 2026-10-10 after
+  being told the provider may treat a second free account as getting around its limit) is tried only when the main one
+  answers with a used-up allowance (429); the main one is then skipped until 00:00 UTC (`spentUntil`, in memory). Any other
+  refusal (a bad token) is reported as it is, without trying the backup.
+- **A video's scenes are chosen automatically (2026-10-09)** (`video/scenes.js` `pickScenes`, called by the render; nothing
+  stored, nothing to review). Found live: scenes got stock clips unrelated to their line, because a clip was taken when its
+  tags named one searched word and the searches fell back to "dog". Each scene now gets: a stock clip on a **strong match**
+  (`isStrongMatch`: whole tag words, two thirds of the scene's key words, layout words like "two", "neutral", "displays"
+  ignored; "plan" is not "plant"), else a **Pixabay stock photo** matching the scene's own words, else a **free AI photo** of
+  the line (`sceneSubject`: the writer's per-scene `photo` prompt, else the cleaned visual/voiceover), else a stock photo of
+  what the piece is about (`pieceSubject`: the first scene naming something), else the **brand background**; never a loose
+  clip (a tailor for "estimate", a bird for "claim"). Photos move with `motionArgs` (zoompan on a 2x picture, four moves in
+  turn). **Pixabay allows ~100 calls a minute**: photos are searched only for scenes without a clip, the second orientation
+  only when the first found too few, downloads one at a time with a retry on 429 and the next candidate after a failure.
+  The engine's `services.searchClips/searchPhotos/downloadPhoto` are passed in so tests stub them. A video with AI photo
+  scenes is `aiGenerated`. **A storyboard a person checks and edits was built and removed the same day**: the app is meant to
+  run on its own, and the per-scene controls were too much to ask. Its migration 022 was deleted (it had run only on the dev
+  machine, whose table and `schema_migrations` row were dropped), so 022 is free for the next migration.
+  An unbreakable error string (Instagram's JSON) widened the piece dialog past a phone: error lines use
+  `[overflow-wrap:anywhere]` (`break-words` does not shrink a grid's min-content).
+- **Background music is the site's own library, free (2026-10-09)** (`video/music.js`, Brand kit → Music for videos): licensed
+  tracks uploaded once (`storeAudio`: MP3/M4A/WAV/OGG known by their bytes, `audioInfo`; an `ftyp` M4A brand only, so an MP4
+  video is never an M4A; length and "has sound" read by `mediaSeconds`), each with a mood. `moodFor(script)` picks the mood,
+  `pickTrack` the track (stable per piece id, spread across pieces), and the existing `musicArgs` loops/trims, fades and ducks
+  it. `musicSourceFor(kit, requested, { eleven })`: kit `musicSource` none | library | elevenlabs (`videoMusic` stays equal to
+  "ElevenLabs is the source" so older kits carry over); asked for music with no tracks and no ElevenLabs → 'missing' → a 409
+  in words. A saved kit may only edit or remove uploaded tracks (`keepUploaded`), like the logo. The video records the track
+  and its licence link (`drawn.music`) as proof if a platform flags it. **Trending songs are never mixed in**: the platforms
+  license them only inside their apps and mute or block a hit in our file; a trending sound is added by hand (post by hand).
 - **Premium media never spends without a budget**: each site's brand kit has `premiumMonthlyUsd` (0 = off). Every paid call
   (fal.ai photo or clip, ElevenLabs voice or music) is estimated with `prices()`, checked with `assertBudget` (a video's
   total is checked in `startVideo`, before the job starts) and recorded in `marketing_media_spend`. The model ids are App

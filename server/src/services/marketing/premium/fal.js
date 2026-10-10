@@ -1,6 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { config } from '../../../config/index.js';
 import { HttpError } from '../../../utils/errors.js';
+import { sizeFor } from '../media/kit.js';
+import { nearestAspect, photoBrief } from '../media/photoPrompt.js';
 
 /**
  * fal.ai: AI photos and video clips (premium, paid per use). One key reaches many models; the model is a
@@ -84,9 +86,19 @@ export function falPrompt(description, { setting = '', video = false } = {}) {
   return [what.replace(/[.\s]+$/, '') + '.', setting ? `Set in ${setting}.` : '', video ? CLIP_STYLE : PHOTO_STYLE].filter(Boolean).join(' ');
 }
 
-/** One AI photo. Returns the image bytes. */
-export async function aiPhoto(description, { aspect = '1:1', setting = '' } = {}) {
-  const result = await falRun(config.media.falImageModel, { prompt: falPrompt(description, { setting }), image_size: falImageSize(aspect), num_images: 1, enable_safety_checker: true });
+/**
+ * One AI photo. `subject` is what the camera should see; `box` the shape it is shown in (a poster's photo
+ * frame), else the card's aspect. The prompt is the same photographer's brief as the free photos'.
+ * Returns the image bytes.
+ */
+export async function aiPhoto(subject, { aspect = '1:1', box = null, setting = '', people = 'auto' } = {}) {
+  const shape = box ?? sizeFor(aspect);
+  const result = await falRun(config.media.falImageModel, {
+    prompt: photoBrief(subject, { setting, people, width: shape.width, height: shape.height }),
+    image_size: falImageSize(box ? nearestAspect(box.width, box.height) : aspect),
+    num_images: 1,
+    enable_safety_checker: true,
+  });
   const url = result.images?.[0]?.url;
   if (!url) throw new HttpError(502, 'fal.ai made no photo.');
   return falDownload(url);

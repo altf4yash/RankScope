@@ -135,10 +135,13 @@ export function MarketingContentPage() {
   return <SiteContent key={siteId} siteId={siteId} sites={sites} />;
 }
 
+const PLATFORM_NAMES = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', youtube: 'YouTube', x: 'X', blog: 'Blog', google_business: 'Google Business' };
+
 function SiteContent({ siteId, sites }) {
   const [params, setParams] = useSearchParams();
   const status = params.get('status') ?? '';
   const campaignId = params.get('campaign') ?? '';
+  const platform = params.get('platform') ?? '';
   const openId = params.get('open');
   const setParam = (key, value) => {
     const next = new URLSearchParams(params);
@@ -173,16 +176,27 @@ function SiteContent({ siteId, sites }) {
     api.marketingFormats(siteId).then(setFormats).catch(() => setFormats([]));
   }, [siteId]);
 
-  // Pieces are written in the background: refresh while any are still being written
+  // Pieces are written, and videos made, in the background: refresh while any are under way
   const pending = rows?.some((row) => row.status === 'generating');
+  const makingVideo = rows?.some((row) => row.video);
   useEffect(() => {
-    if (!pending) return undefined;
-    const timer = setInterval(load, 5000);
+    if (!pending && !makingVideo) return undefined;
+    const timer = setInterval(load, makingVideo ? 3000 : 5000);
     return () => clearInterval(timer);
-  }, [pending, load]);
+  }, [pending, makingVideo, load]);
+
+  // The platform filter works on what is loaded, so every platform keeps its chip and count
+  const platforms = useMemo(() => {
+    const found = new Map();
+    for (const row of rows ?? []) found.set(row.platform, (found.get(row.platform) ?? 0) + 1);
+    // The chosen platform keeps its chip under a status with none of it, so it can be seen and cleared
+    if (platform && !found.has(platform)) found.set(platform, 0);
+    return [...found.entries()].sort((a, b) => b[1] - a[1]);
+  }, [rows, platform]);
+  const visible = useMemo(() => (rows ?? []).filter((row) => !platform || row.platform === platform), [rows, platform]);
 
   const counts = useMemo(() => {
-    const all = rows ?? [];
+    const all = visible;
     return {
       total: all.length,
       pending: all.filter((row) => row.status === 'pending_approval').length,
@@ -190,7 +204,7 @@ function SiteContent({ siteId, sites }) {
       ready: all.filter((row) => ['approved', 'scheduled', 'publishing'].includes(row.status)).length,
       published: all.filter((row) => row.status === 'published').length,
     };
-  }, [rows]);
+  }, [visible]);
   const formatLabel = (row) => formats.find((entry) => entry.platform === row.platform && entry.format === row.format)?.label ?? row.format;
   const campaignName = (id) => campaigns.find((campaign) => campaign.id === id)?.name ?? null;
 
@@ -210,7 +224,7 @@ function SiteContent({ siteId, sites }) {
       />
 
       <MetricRow className="lg:grid-cols-5">
-        <Metric label="Pieces" value={counts.total} hint={status || campaignId ? 'in this filter' : 'all content'} />
+        <Metric label="Pieces" value={counts.total} hint={status || campaignId || platform ? 'in this filter' : 'all content'} />
         <Metric label="Pending approval" value={counts.pending} hint="passed the AI review" tone={counts.pending ? 'text-primary' : undefined} />
         <Metric label="Needs changes" value={counts.changes} hint="did not pass the AI review" tone={counts.changes ? 'text-amber-600 dark:text-amber-400' : undefined} />
         <Metric label="Approved / scheduled" value={counts.ready} hint={`${counts.published} published`} tone={counts.ready ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
@@ -234,6 +248,22 @@ function SiteContent({ siteId, sites }) {
             </button>
           ))}
         </div>
+        {platforms.length > 1 && (
+          <div className="flex flex-wrap gap-1.5 sm:border-l sm:pl-2" role="radiogroup" aria-label="Platform">
+            {[['', 'All', rows?.length ?? 0], ...platforms.map(([id, count]) => [id, PLATFORM_NAMES[id] ?? id, count])].map(([id, label, count]) => (
+              <button
+                key={id || 'all'}
+                type="button"
+                role="radio"
+                aria-checked={platform === id}
+                onClick={() => setParam('platform', id)}
+                className={cn('h-7 rounded-md px-2.5 text-xs font-medium', platform === id ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted/60')}
+              >
+                {label} <span className="tabular-nums opacity-70">{count}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {campaigns.length > 0 && (
           <select
             aria-label="Campaign"
@@ -253,13 +283,13 @@ function SiteContent({ siteId, sites }) {
 
       {!rows ? (
         <Skeleton className="h-64 rounded-lg" />
-      ) : !rows.length ? (
+      ) : !visible.length ? (
         <Panel>
           <div className="p-8">
             <EmptyState
               icon={FileText}
-              title="No content here yet"
-              description="Accept a plan and press “Write this week’s content”, write a campaign’s pieces, or write a single piece."
+              title={rows.length ? `No ${PLATFORM_NAMES[platform] ?? platform} pieces here` : 'No content here yet'}
+              description={rows.length ? 'Choose All, or another platform or status.' : 'Accept a plan and press “Write this week’s content”, write a campaign’s pieces, or write a single piece.'}
             />
           </div>
         </Panel>
@@ -275,7 +305,7 @@ function SiteContent({ siteId, sites }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visible.map((row) => (
                 <tr key={row.id} className="cursor-pointer align-top transition-colors hover:bg-muted/40" onClick={() => setParam('open', row.id)}>
                   <Td className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
                     {row.scheduledDate ?? '—'}
@@ -298,6 +328,16 @@ function SiteContent({ siteId, sites }) {
                         {CONTENT_STATUS[row.status]?.label ?? row.status}
                       </span>
                     </StateDot>
+                    {row.video && (
+                      <div className="mt-1 max-w-[180px]" title={row.video.step}>
+                        <div className="flex items-center gap-1 text-[11px] text-primary">
+                          <Loader2 className="size-3 animate-spin" /> {row.video.status === 'queued' ? 'Video waiting' : `Making video · ${row.video.progress}%`}
+                        </div>
+                        <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-muted">
+                          <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${row.video.progress}%` }} />
+                        </div>
+                      </div>
+                    )}
                     {row.quality?.issues?.length > 0 && (
                       <div className="text-[11px] text-muted-foreground">
                         {row.quality.issues.filter((issue) => issue.severity === 'fail').length} fail · {row.quality.issues.filter((issue) => issue.severity === 'warn').length} warn

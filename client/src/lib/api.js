@@ -256,6 +256,8 @@ export const api = {
   // M8 media studio
   brandKit: (id) => request(`/sites/${id}/marketing/brand-kit`),
   saveBrandKit: (id, kit) => request(`/sites/${id}/marketing/brand-kit`, { method: 'PUT', body: JSON.stringify(kit) }),
+  uploadBrandMusic: (id, file, { mood = 'warm', source = '', licence = '' } = {}, onProgress) =>
+    uploadFile(`/sites/${id}/marketing/brand-kit/music?${new URLSearchParams({ mood, source, licence })}`, file, onProgress),
   uploadBrandLogo: (id, file, onProgress) => uploadFile(`/sites/${id}/marketing/brand-kit/logo`, file, onProgress),
   /** A sample card in the (unsaved) kit, as an object URL to show in an <img>; revoke it when done. */
   previewBrandKit: async (id, body) => {
@@ -271,6 +273,7 @@ export const api = {
   startVideo: (id, contentId, body = {}) => request(`/sites/${id}/marketing/content/${contentId}/video`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.job),
   /** `{ job, defaults: { voice } }` */
   videoJob: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/video`),
+  aiPhotoOptions: (id, contentId, body) => request(`/sites/${id}/marketing/content/${contentId}/visuals/ai-options`, { method: 'POST', body: JSON.stringify(body) }),
   drawVisuals: (id, contentId, body) => request(`/sites/${id}/marketing/content/${contentId}/visuals`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content),
   uploadContentMedia: (id, contentId, index, file, onProgress) =>
     uploadFile(`/sites/${id}/marketing/content/${contentId}/media/${index}/upload`, file, onProgress).then((data) => data.content),

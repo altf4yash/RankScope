@@ -1,5 +1,6 @@
 import { HttpError } from '../../../utils/errors.js';
 import { contrast } from '../tools/plan.js';
+import { MUSIC_MOODS, MUSIC_SOURCES } from '../video/music.js';
 
 /**
  * A site's brand kit: what the images the agent draws look like. Pure.
@@ -49,7 +50,9 @@ export const SARVAM_SPEAKERS = {
 };
 /** How captions look: word by word with the spoken word highlighted, or a few words at a time in a box. */
 export const CAPTION_STYLES = { kinetic: 'Word by word (the spoken word highlighted)', box: 'A few words at a time, in a box' };
-const COUNTRY_NAMES = { IN: 'India', US: 'the United States', GB: 'the United Kingdom', AE: 'the United Arab Emirates', SG: 'Singapore', AU: 'Australia', CA: 'Canada' };
+/** Where the media agent's photos come from: free stock photos, or free AI photos (Cloudflare Workers AI). */
+export const PHOTO_SOURCES = { stock: 'Stock photos (Pixabay)', 'free-ai': 'Free AI photos (Cloudflare), stock when unavailable' };
+const COUNTRY_NAMES ={ IN: 'India', US: 'the United States', GB: 'the United Kingdom', AE: 'the United Arab Emirates', SG: 'Singapore', AU: 'Australia', CA: 'Canada' };
 
 export function defaultKit(site = {}) {
   return {
@@ -60,10 +63,15 @@ export function defaultKit(site = {}) {
     premiumMonthlyUsd: 0,
     videoMusic: false,
     videoHookClip: false,
+    // Background music: none, the site's own library of licensed tracks (free), or ElevenLabs (paid)
+    musicSource: 'none',
+    music: [],
     // Where AI photos and clips are set, so the people and places look like the brand's market
     setting: COUNTRY_NAMES[String(site.country ?? '').toUpperCase()] ?? '',
     // The media agent makes a piece's pictures or video as soon as it is written
     autoMedia: true,
+    // ...and its photos are stock ones unless free AI photos are chosen
+    autoPhotoSource: 'stock',
     // Videos are spoken by default; off makes them with captions only (for watching with the sound off)
     videoVoice: true,
     // ...and captioned by default; off leaves the footage, the logo and each scene's on-screen line
@@ -72,6 +80,8 @@ export function defaultKit(site = {}) {
     videoCaptionStyle: 'kinetic',
     footer: site.domain ? String(site.domain).replace(/^www\./, '') : '',
     handle: '',
+    // Printed in the poster's footer strip beside the website
+    phone: '',
     logo: null,
   };
 }
@@ -134,19 +144,62 @@ export function cleanKit(input = {}, current = defaultKit()) {
     premiumMonthlyUsd = Number(premiumMonthlyUsd.toFixed(2));
   }
   const setting = input.setting === undefined ? current.setting ?? '' : String(input.setting ?? '').trim().slice(0, 60);
-  const videoMusic = input.videoMusic === undefined ? Boolean(current.videoMusic) : Boolean(input.videoMusic);
+  // A kit saved before the library had only ElevenLabs music (`videoMusic`): that choice carries over
+  // (`videoMusic` is kept equal to "ElevenLabs is the source" on every save, so it is safe to read first)
+  let musicSource = current.videoMusic ? 'elevenlabs' : MUSIC_SOURCES[current.musicSource] ? current.musicSource : 'none';
+  if (input.musicSource !== undefined) {
+    if (!MUSIC_SOURCES[input.musicSource]) throw new HttpError(400, 'Choose no music, the music library or ElevenLabs.');
+    musicSource = input.musicSource;
+  }
+  if (input.videoMusic !== undefined && input.musicSource === undefined) musicSource = input.videoMusic ? 'elevenlabs' : musicSource === 'elevenlabs' ? 'none' : musicSource;
+  const videoMusic = musicSource === 'elevenlabs';
+  const music = input.music === undefined ? cleanMusic(current.music ?? []) : cleanMusic(input.music);
   const videoHookClip = input.videoHookClip === undefined ? Boolean(current.videoHookClip) : Boolean(input.videoHookClip);
   const handle = input.handle === undefined ? current.handle : String(input.handle ?? '').trim();
   if (handle.length > 60) throw new HttpError(400, 'The handle is at most 60 characters.');
+  const phone = input.phone === undefined ? current.phone ?? '' : String(input.phone ?? '').replace(/\s+/g, ' ').trim();
+  if (phone && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(phone)) throw new HttpError(400, 'The phone is digits, spaces and dashes, e.g. +91 84700 67555.');
   const autoMedia = input.autoMedia === undefined ? current.autoMedia !== false : Boolean(input.autoMedia);
   const videoVoice = input.videoVoice === undefined ? current.videoVoice !== false : Boolean(input.videoVoice);
   const videoCaptions = input.videoCaptions === undefined ? current.videoCaptions !== false : Boolean(input.videoCaptions);
+  let autoPhotoSource = PHOTO_SOURCES[current.autoPhotoSource] ? current.autoPhotoSource : 'stock';
+  if (input.autoPhotoSource !== undefined) {
+    if (!PHOTO_SOURCES[input.autoPhotoSource]) throw new HttpError(400, 'Choose stock photos or free AI photos.');
+    autoPhotoSource = input.autoPhotoSource;
+  }
   let videoCaptionStyle = CAPTION_STYLES[current.videoCaptionStyle] ? current.videoCaptionStyle : 'kinetic';
   if (input.videoCaptionStyle !== undefined) {
     if (!CAPTION_STYLES[input.videoCaptionStyle]) throw new HttpError(400, 'Choose word-by-word or boxed captions.');
     videoCaptionStyle = input.videoCaptionStyle;
   }
-  return { colors, fonts, voice, autoMedia, videoVoice, videoCaptions, videoCaptionStyle, premiumMonthlyUsd, videoMusic, videoHookClip, setting, footer, handle, logo: input.logo === undefined ? current.logo ?? null : cleanLogo(input.logo) };
+  return { colors, fonts, voice, autoMedia, autoPhotoSource, videoVoice, videoCaptions, videoCaptionStyle, premiumMonthlyUsd, videoMusic, musicSource, music, videoHookClip, setting, footer, handle, phone, logo: input.logo === undefined ? current.logo ?? null : cleanLogo(input.logo) };
+}
+
+const MUSIC_FILE = /\/api\/public\/media\/[0-9a-f]{32}\.(mp3|m4a|wav|ogg)$/;
+export const MUSIC_MAX = 30;
+
+/**
+ * The music library as stored: our own uploaded audio files only, each with a mood, a name, where it came
+ * from and its licence link (the proof if a platform ever flags it). Pure.
+ */
+export function cleanMusic(list) {
+  if (!Array.isArray(list)) throw new HttpError(400, 'The music library is a list of tracks.');
+  if (list.length > MUSIC_MAX) throw new HttpError(400, `The music library holds at most ${MUSIC_MAX} tracks.`);
+  const text = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return list
+    .filter((track) => MUSIC_FILE.test(String(track?.url ?? '')))
+    .map((track) => {
+      const licenceUrl = text(track.licenceUrl, 300);
+      if (licenceUrl && !/^https?:\/\/\S+$/i.test(licenceUrl)) throw new HttpError(400, `"${text(track.name, 60)}": the licence link must be a web address.`);
+      return {
+        url: String(track.url),
+        name: text(track.name, 120) || 'Track',
+        mood: MUSIC_MOODS[track.mood] ? track.mood : 'warm',
+        seconds: Number.isFinite(Number(track.seconds)) && Number(track.seconds) > 0 ? Number(Number(track.seconds).toFixed(1)) : null,
+        source: text(track.source, 80),
+        licenceUrl,
+      };
+    });
 }
 
 /** A stored logo (one of our own uploads), or null. Pure. */

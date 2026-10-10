@@ -51,6 +51,31 @@ export const _forgetFfmpeg = () => {
 };
 
 /**
+ * What ffmpeg reads in a media file: its length in seconds and whether it has sound, or null when there
+ * is no ffmpeg or it cannot read the file. ffmpeg prints both when given an input and no output.
+ */
+export async function mediaSeconds(file) {
+  const command = await findFfmpeg();
+  if (!command) return null;
+  const stderr = await new Promise((resolve) => {
+    const child = spawn(command, ['-hide_banner', '-i', file], { windowsHide: true });
+    let text = '';
+    child.stderr.on('data', (chunk) => {
+      text = (text + chunk).slice(-8000);
+    });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+    child.on('error', () => resolve(''));
+    child.on('close', () => {
+      clearTimeout(timer);
+      resolve(text);
+    });
+  });
+  const match = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!match) return null;
+  return { seconds: Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]), audio: /Stream #\S+.*Audio:/.test(stderr) };
+}
+
+/**
  * Runs ffmpeg with `args`. Rejects with the last lines it printed when it fails, or after `timeoutMs`.
  */
 export async function ffmpeg(args, { timeoutMs = 10 * 60 * 1000 } = {}) {

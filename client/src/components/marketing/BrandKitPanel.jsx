@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { useBlockedReason } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { PremiumKitSection } from './PremiumKitSection';
+import { MusicLibrarySection } from './MusicLibrarySection';
 import { confirmAction } from '@/components/confirm';
 
 /**
@@ -30,12 +31,15 @@ const editable = (kit) => ({
   videoCaptions: kit.videoCaptions !== false,
   videoCaptionStyle: kit.videoCaptionStyle ?? 'kinetic',
   autoMedia: kit.autoMedia !== false,
+  autoPhotoSource: kit.autoPhotoSource ?? 'stock',
   premiumMonthlyUsd: kit.premiumMonthlyUsd ?? 0,
-  videoMusic: Boolean(kit.videoMusic),
+  musicSource: kit.musicSource ?? (kit.videoMusic ? 'elevenlabs' : 'none'),
+  music: kit.music ?? [],
   videoHookClip: Boolean(kit.videoHookClip),
   setting: kit.setting ?? '',
   footer: kit.footer,
   handle: kit.handle,
+  phone: kit.phone ?? '',
 });
 
 /** "#0a773c", "0A773C" or "#fff" as "#0a773c"; null while it is not a whole colour yet. */
@@ -88,7 +92,7 @@ export function BrandKitPanel({ siteId }) {
   const [data, setData] = useState(null);
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(null);
-  const [preview, setPreview] = useState({ url: null, template: 'bold', aspect: '4:5', loading: false, error: null });
+  const [preview, setPreview] = useState({ url: null, template: 'poster', aspect: '4:5', loading: false, error: null });
   const previewUrl = useRef(null);
 
   useEffect(() => {
@@ -275,6 +279,11 @@ export function BrandKitPanel({ siteId }) {
               <span className="text-[13px] font-medium">Handle</span>
               <input value={draft.handle} maxLength={60} disabled={Boolean(blocked)} placeholder="@yourbrand" onChange={(event) => setDraft((current) => ({ ...current, handle: event.target.value }))} className={field} />
             </label>
+            <label className="min-w-0 space-y-1">
+              <span className="text-[13px] font-medium">Phone</span>
+              <input value={draft.phone ?? ''} maxLength={30} disabled={Boolean(blocked)} placeholder="+91 98765 43210" onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))} className={field} />
+              <span className="block text-xs text-muted-foreground">Shown in the Brand poster&apos;s footer strip, beside the footer line.</span>
+            </label>
           </section>
           <section className="grid gap-3 sm:grid-cols-2">
             <label className="min-w-0 space-y-1">
@@ -340,6 +349,18 @@ export function BrandKitPanel({ siteId }) {
               {draft.videoCaptions && draft.videoCaptionStyle !== 'box' && <span className="mt-1 block text-xs text-muted-foreground">Reels and Shorts; long YouTube videos keep a few words at a time in a box.</span>}
             </span>
           </label>
+          <MusicLibrarySection
+            siteId={siteId}
+            data={data}
+            draft={draft}
+            setDraft={setDraft}
+            blocked={blocked}
+            onUploaded={(next) => {
+              setData(next);
+              // The new track joins the list; unsaved edits to the others are kept
+              setDraft((current) => ({ ...current, music: [...current.music, ...(next.kit.music ?? []).filter((track) => !current.music.some((entry) => entry.url === track.url))] }));
+            }}
+          />
           <PremiumKitSection siteId={siteId} draft={draft} setDraft={setDraft} blocked={blocked} voices={data.voices} />
           <label className="flex items-start gap-2.5 rounded-md border p-2.5">
             <input
@@ -354,6 +375,24 @@ export function BrandKitPanel({ siteId }) {
               <span className="block text-xs text-muted-foreground">
                 As soon as the agent writes a piece that passes its review, it makes the carousel slides, the post&apos;s picture or the Reel/Short/YouTube video, so the piece waits for approval ready to publish. Free.
               </span>
+              {draft.autoMedia && (
+                <select
+                  aria-label="Photos for post pictures"
+                  value={draft.autoPhotoSource ?? 'stock'}
+                  disabled={Boolean(blocked)}
+                  onChange={(event) => setDraft((current) => ({ ...current, autoPhotoSource: event.target.value }))}
+                  className="mt-2 h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px] sm:w-auto"
+                >
+                  {(data.photoSources ?? []).map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {draft.autoMedia && draft.autoPhotoSource === 'free-ai' && !data.cloudflare && (
+                <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">Add the Cloudflare account ID and API token in Settings → Marketing → Media; until then stock photos are used.</span>
+              )}
             </span>
           </label>
           <p className="text-xs text-muted-foreground">

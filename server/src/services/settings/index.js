@@ -82,6 +82,7 @@ export async function listSettings() {
         label: setting.label,
         type: setting.type,
         options: setting.options ?? null,
+        choices: setting.choices ?? null,
         min: setting.min ?? null,
         max: setting.max ?? null,
         hint: setting.hint ?? null,

@@ -32,6 +32,8 @@ export function VideoMaker({ siteId, content, onChanged }) {
   const [hook, setHook] = useState(null);
   const [music, setMusic] = useState(null);
   const [premium, setPremium] = useState(null);
+  // What "Background music" uses: the free library, ElevenLabs (paid), or 'missing' (no tracks, no ElevenLabs)
+  const [musicPlan, setMusicPlan] = useState(null);
   const timer = useRef(null);
   const hasVideo = (content.media ?? []).some((item) => item.kind === 'video' && item.url);
   const long = (content.body?.chapters?.length ?? 0) > 0;
@@ -41,7 +43,7 @@ export function VideoMaker({ siteId, content, onChanged }) {
     let alive = true;
     const poll = async () => {
       try {
-        const { job: next, defaults, premium: status } = await api.videoJob(siteId, content.id);
+        const { job: next, defaults, premium: status, music: musicNext } = await api.videoJob(siteId, content.id);
         if (!alive) return;
         setJob(next);
         setVoice((current) => current ?? defaults?.voice ?? true);
@@ -49,6 +51,7 @@ export function VideoMaker({ siteId, content, onChanged }) {
         setHook((current) => current ?? defaults?.hook ?? false);
         setMusic((current) => current ?? defaults?.music ?? false);
         setPremium(status ?? null);
+        setMusicPlan(musicNext ?? null);
         if (next && ['queued', 'running'].includes(next.status)) timer.current = setTimeout(poll, 2000);
       } catch {
         // a failed poll is retried on the next open
@@ -90,9 +93,10 @@ export function VideoMaker({ siteId, content, onChanged }) {
   // What the premium options would cost, from the script's planned length
   const plannedSeconds = (content.body?.scenes ?? []).reduce((sum, scene) => sum + (Number(scene.seconds) || 4), 0) + (content.body?.chapters?.length ?? 0) * 60 + 2.5;
   const hookCost = premium ? 4 * premium.prices.clipPerSecond : 0;
-  const musicCost = premium ? (Math.max(10, plannedSeconds) / 60) * premium.prices.musicPerMinute : 0;
+  const musicFrom = musicPlan?.source ?? 'elevenlabs';
+  const musicCost = premium && musicFrom === 'elevenlabs' ? (Math.max(10, plannedSeconds) / 60) * premium.prices.musicPerMinute : 0;
   const hookBlocked = premiumBlocker(premium, 'fal');
-  const musicBlocked = premiumBlocker(premium, 'elevenlabs');
+  const musicBlocked = musicFrom === 'library' ? null : musicFrom === 'missing' ? 'Add tracks to the music library (Brand → Brand kit → Music for videos)' : premiumBlocker(premium, 'elevenlabs');
   // A paid voice (Sarvam, ElevenLabs) is priced by the characters it says; Google's is free
   const voiceProvider = premium?.voiceProvider ?? 'google';
   const voiceRate = premium ? (voiceProvider === 'sarvam' ? premium.prices.sarvamPerThousandChars ?? 0.04 : voiceProvider === 'elevenlabs' ? premium.prices.voicePerThousandChars : 0) : 0;
@@ -126,12 +130,12 @@ export function VideoMaker({ siteId, content, onChanged }) {
           <input type="checkbox" className="size-3.5 accent-primary" checked={Boolean(hook)} disabled={running || (Boolean(hookBlocked) && !hook)} onChange={(event) => setHook(event.target.checked)} />
           AI opening clip <span className="text-muted-foreground">~{usd(hookCost)}</span>
         </label>
-        <label className={cn('flex items-center gap-2 text-xs', musicBlocked && !music ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer')} title={musicBlocked ?? 'An original instrumental track under the video (ElevenLabs)'}>
+        <label className={cn('flex items-center gap-2 text-xs', musicBlocked && !music ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer')} title={musicBlocked ?? (musicFrom === 'library' ? 'A track from your music library whose mood fits the script, quietly under the voice' : 'An original instrumental track under the video (ElevenLabs)')}>
           <input type="checkbox" className="size-3.5 accent-primary" checked={Boolean(music)} disabled={running || (Boolean(musicBlocked) && !music)} onChange={(event) => setMusic(event.target.checked)} />
-          Background music <span className="text-muted-foreground">~{usd(musicCost)}</span>
+          Background music <span className="text-muted-foreground">{musicFrom === 'library' ? '(free, your library)' : musicFrom === 'missing' ? '(add tracks first)' : `~${usd(musicCost)}`}</span>
         </label>
       </div>
-      {(hookBlocked || musicBlocked) && premium && !premium.budgetUsd && (
+      {(hookBlocked || (musicBlocked && musicFrom === 'elevenlabs')) && premium && !premium.budgetUsd && (
         <p className="text-xs text-muted-foreground">Premium options (paid) open once a monthly budget is set in Brand → Brand kit, with the fal.ai and ElevenLabs keys in Settings → Marketing.</p>
       )}
       {chosenCost > 0 && premium && (
@@ -149,7 +153,7 @@ export function VideoMaker({ siteId, content, onChanged }) {
           </p>
         </div>
       )}
-      {job?.status === 'failed' && <p className="text-xs text-red-600 dark:text-red-400">{job.error}</p>}
+      {job?.status === 'failed' && <p className="text-xs text-red-600 [overflow-wrap:anywhere] dark:text-red-400">{job.error}</p>}
     </div>
   );
 }

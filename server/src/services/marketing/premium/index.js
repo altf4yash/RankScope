@@ -5,6 +5,7 @@ import { getKit } from '../media/index.js';
 import { isElevenConfigured } from './eleven.js';
 import { isFalConfigured } from './fal.js';
 import { isSarvamConfigured } from './sarvam.js';
+import { cloudflareAccounts, freePhotosPerDay, isCloudflareConfigured } from '../media/cloudflare.js';
 
 /**
  * Premium media: what it costs, and each site's monthly budget for it (the brand kit's
@@ -49,6 +50,15 @@ export async function spentThisMonth(site, now = new Date()) {
   return Number(rows.reduce((sum, row) => sum + (Number(row.costUsd) || 0), 0).toFixed(4));
 }
 
+/**
+ * Free AI photos made today across every site: Cloudflare's allowance (10,000 neurons, about 40 photos) is
+ * per account and resets at 00:00 UTC. Counted from the photos we logged, so it is close, not exact.
+ */
+export async function freePhotosToday(now = new Date()) {
+  const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+  return (await mediaSpendStore.find({ provider: 'cloudflare' }, { range: { field: 'createdAt', from: midnight } })).length;
+}
+
 /** Whether premium can be used, and how much is left, for the screen. */
 export async function premiumStatus(site) {
   const { kit } = await getKit(site);
@@ -58,11 +68,18 @@ export async function premiumStatus(site) {
     fal: isFalConfigured(),
     elevenlabs: isElevenConfigured(),
     sarvam: isSarvamConfigured(),
+    // Free AI photos (no budget needed): Cloudflare Workers AI
+    cloudflare: isCloudflareConfigured(),
+    cloudflareToday: isCloudflareConfigured() ? await freePhotosToday() : null,
+    // The main account, plus the backup when one is set (each about 40 photos a day)
+    cloudflareAccounts: cloudflareAccounts().length,
+    // About how many a day all of them make with the chosen model (null: not measured for that model)
+    cloudflarePerDay: freePhotosPerDay() == null ? null : freePhotosPerDay() * Math.max(1, cloudflareAccounts().length),
     budgetUsd: budget,
     spentUsd: spent,
     remainingUsd: Math.max(0, Number((budget - spent).toFixed(4))),
     prices: prices(),
-    models: { photo: config.media.falImageModel, clip: config.media.falVideoModel },
+    models: { photo: config.media.falImageModel, clip: config.media.falVideoModel, freePhoto: config.media.cloudflareImageModel },
   };
 }
 

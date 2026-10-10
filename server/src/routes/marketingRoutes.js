@@ -83,6 +83,7 @@ export function createMarketingRouter() {
   router.put('/content/:contentId/media/:index', publishing.attachMedia);
   router.post('/content/:contentId/media/:index/upload', publishing.uploadMedia);
   router.post('/content/:contentId/visuals', media.visuals);
+  router.post('/content/:contentId/visuals/ai-options', media.aiPhotoOptions);
   router.post('/content/:contentId/video', media.startVideo);
   router.get('/content/:contentId/photos', media.suggestPhotos);
   router.get('/content/:contentId/video', media.videoJob);
@@ -91,6 +92,7 @@ export function createMarketingRouter() {
   router.get('/brand-kit', media.kit);
   router.put('/brand-kit', media.saveKit);
   router.post('/brand-kit/logo', media.uploadLogo);
+  router.post('/brand-kit/music', media.uploadMusic);
   router.post('/brand-kit/preview', media.preview);
   router.get('/media/photos', media.photos);
   router.get('/premium', media.premium);

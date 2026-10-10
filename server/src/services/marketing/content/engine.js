@@ -141,11 +141,39 @@ export function tidyRepeats(body) {
       const ownSentence = /[.!?:]$/.test(before) || /\n\s*$/.test(text.slice(0, at));
       return endsWithIt && before && ownSentence ? before : text;
     };
+    // The last paragraph's sentences that restate the call to action in other words, or with more after it
+    // (found live: "Save this checklist … plan. Link in bio." over a cta of "Save this checklist … plan.")
+    const withoutCtaSentences = (text) => {
+      if (wordsOf(cta).length < 5) return text;
+      const paragraphs = text.replace(/\r\n/g, '\n').split(/\n[^\S\n]*\n/);
+      const sentences = paragraphs.at(-1).match(/[^.!?]+[.!?]*\s*/g) ?? [];
+      const kept = sentences.filter((sentence) => !restates(sentence, cta));
+      if (kept.length === sentences.length) return text;
+      const remaining = [...paragraphs.slice(0, -1), kept.join('').trim()].filter((paragraph) => paragraph.trim());
+      return remaining.length ? remaining.join('\n\n') : text;
+    };
     // Either order: "…cta #tags" or "…#tags cta"
-    out[key] = withoutTags(withoutCta(withoutTags(value)));
+    out[key] = withoutTags(withoutCtaSentences(withoutCta(withoutTags(value))));
   }
   if (found.length) out.hashtags = [...(Array.isArray(out.hashtags) ? out.hashtags : []), ...found];
+  // A LinkedIn body that opens by restating its hook in other words (found live: "…may become more
+  // transparent and accountable" then "…should become more transparent, better documented and more accountable")
+  if (typeof out.hook === 'string' && typeof out.body === 'string') {
+    const [first, ...rest] = out.body.replace(/\r\n/g, '\n').split(/\n[^\S\n]*\n/);
+    if (rest.join('').trim() && restates(first, out.hook)) out.body = rest.join('\n\n').replace(/^\s+/, '');
+  }
   return out;
+}
+
+const wordsOf = (text) => String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Whether a paragraph says the hook again: at least 80% of the hook's words are in it, and it is not much longer. */
+export function restates(paragraph, hook) {
+  const hookWords = wordsOf(hook);
+  const own = wordsOf(paragraph);
+  if (hookWords.length < 5 || own.length > hookWords.length * 1.6) return false;
+  const present = new Set(own);
+  return hookWords.filter((word) => present.has(word)).length / hookWords.length >= 0.8;
 }
 
 /**
@@ -184,6 +212,8 @@ export function finishPiece(data, spec, { disclaimers = [], facts = {}, hashtags
       description: clean(item?.description, 600),
       aspectRatio: clean(item?.aspectRatio, 20) || spec.aspect,
       altText: clean(item?.altText, 300),
+      // What an AI photo of it shows (one moment, one person and a pet), when the writer gave one
+      ...(clean(item?.photo, 400) ? { photo: clean(item.photo, 400) } : {}),
     }))
     .filter((item) => item.description);
 

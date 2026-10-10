@@ -44,6 +44,29 @@ export function backgroundArgs({ clips, frame, out }) {
   return [...inputs, '-filter_complex', [...framed, joined].join(';'), '-map', '[v]', '-an', ...VIDEO_OUT, out];
 }
 
+/** The slow camera moves a still picture gets, one per scene in turn, so a video of photos never sits still. */
+export const MOTIONS = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
+
+/**
+ * A still picture as a moving clip (the documentary "Ken Burns" move): cropped to fill the frame at twice
+ * its size (zooming a picture at its own size shakes), then a slow 12% zoom or a pan across it, `seconds`
+ * long, silent. Writes `out`, which is used like a stock clip.
+ */
+export function motionArgs({ image, frame, seconds: length, motion = 'zoom-in', out }) {
+  const { width: W, height: H } = frame;
+  const frames = Math.max(1, Math.round(Number(length) * FPS));
+  const progress = `on/${frames}`;
+  const centre = { x: "iw/2-(iw/zoom/2)", y: "ih/2-(ih/zoom/2)" };
+  const move = {
+    'zoom-in': { z: `1+0.12*${progress}`, ...centre },
+    'zoom-out': { z: `1.12-0.12*${progress}`, ...centre },
+    'pan-right': { z: '1.12', x: `(iw-iw/zoom)*${progress}`, y: centre.y },
+    'pan-left': { z: '1.12', x: `(iw-iw/zoom)*(1-${progress})`, y: centre.y },
+  }[motion] ?? { z: '1', ...centre };
+  const filter = `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},setsar=1,zoompan=z='${move.z}':x='${move.x}':y='${move.y}':d=${frames}:s=${W}x${H}:fps=${FPS},format=yuv420p`;
+  return ['-i', image, '-vf', filter, '-frames:v', String(frames), '-an', ...VIDEO_OUT, out];
+}
+
 /**
  * One finished scene: `background` (from backgroundArgs), `audio` (a WAV, or null for silence), the
  * `overlays` shown throughout and the `captions` `{ file, start, end }` shown while said.

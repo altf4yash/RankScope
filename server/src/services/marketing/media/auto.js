@@ -5,11 +5,13 @@ import { hasVideoScript } from '../video/plan.js';
 import { startVideo } from '../video/index.js';
 import { drawCard, drawSlides, drawStory, getKit, suggestPhotos } from './index.js';
 import { isPixabayConfigured } from './pixabay.js';
+import { isCloudflareConfigured } from './cloudflare.js';
 
 /**
  * The media agent: as soon as the content agent has written a piece that passed its review, it makes the
  * piece's pictures or video, so the piece reaches the approval queue ready to publish in one click.
- * Only the free paths (code-drawn images, stock photos and footage, the Google voice); the brand kit's
+ * Only the free paths (code-drawn images, stock photos and footage, free AI photos when the brand kit's
+ * `autoPhotoSource` asks for them, the Google voice); the brand kit's
  * "make media automatically" switch turns it off. Failures are logged, never thrown: the piece is still
  * there to finish by hand.
  *
@@ -27,7 +29,21 @@ export function cardHeadline(row) {
   const body = row.body ?? {};
   const text = body.hook || body.caption || body.text || body.body || row.title || '';
   const first = String(text).split(/(?<=[.?!])\s|\n/)[0]?.trim() ?? '';
-  return (first.length > 120 ? `${first.slice(0, 117).replace(/\s+\S*$/, '')}…` : first) || String(row.title ?? '').slice(0, 120);
+  return shortHeadline(first) || shortHeadline(row.title);
+}
+
+/**
+ * A headline short enough for a picture (a designed post has 3–12 words): the first sentence, ended at a
+ * clause break (a dash, colon, semicolon or comma) when it runs past 80 characters, else at a word. Pure.
+ */
+export function shortHeadline(text, max = 80) {
+  const sentence = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (sentence.length <= max) return sentence;
+  // A clause break a little past the limit still beats cutting mid-thought
+  const window = sentence.slice(0, max + 16);
+  const breakAt = Math.max(...['—', '–', ':', ';', ','].map((mark) => window.lastIndexOf(mark)));
+  if (breakAt >= 30) return sentence.slice(0, breakAt).trim();
+  return `${sentence.slice(0, max - 1).replace(/\s+\S*$/, '')}…`;
 }
 
 /** A long YouTube video's thumbnail words: its first title (YouTube shows the title beside it anyway). Pure. */
@@ -60,13 +76,27 @@ export async function autoMedia(site, contentId) {
     const row = await contentStore.items.get(site.id, contentId);
     if (!row || row.status !== 'pending_approval') return null;
     const kind = plannedMedia(row);
+    // A card with a free AI photo when the brand kit asks for one; any refusal (the day's allowance used up,
+    // Cloudflare down) falls back to the stock photo, so a piece never waits on it
+    const card = async (input) => {
+      if (kit.autoPhotoSource === 'free-ai' && isCloudflareConfigured()) {
+        try {
+          return await drawCard(site, contentId, { ...input, template: input.template ?? 'poster', photoSource: 'free-ai' }, ACTOR);
+        } catch (err) {
+          logger.warn(`media agent: free AI photo for ${contentId}: ${err.message}; using a stock photo`);
+        }
+      }
+      const photoId = await firstPhoto(input.index);
+      // The brand poster works without a photo too; a thumbnail's photo style falls back to the bold card
+      const template = input.template === 'photo' && !photoId ? 'bold' : input.template ?? 'poster';
+      return drawCard(site, contentId, { ...input, template, photoId }, ACTOR);
+    };
     const firstPhoto = async (index) => (isPixabayConfigured() ? ((await suggestPhotos(site, contentId, { index }).catch(() => ({ photos: [] }))).photos[0]?.id ?? null) : null);
     if (kind === 'video') {
       // The thumbnail first: it is quick, and the video job reads the piece again when it ends
       const index = row.platform === 'youtube' && row.format === 'video' ? thumbnailIndex(row) : null;
       if (index !== null) {
-        const photoId = await firstPhoto(index);
-        await drawCard(site, contentId, { index, template: photoId ? 'photo' : 'bold', heading: thumbnailHeadline(row), body: '', photoId }, ACTOR).catch((err) => logger.warn(`media agent: thumbnail for ${contentId}: ${err.message}`));
+        await card({ index, template: 'photo', heading: thumbnailHeadline(row), body: '' }).catch((err) => logger.warn(`media agent: thumbnail for ${contentId}: ${err.message}`));
       }
       return await startVideo(site, contentId, ACTOR);
     }
@@ -74,9 +104,8 @@ export async function autoMedia(site, contentId) {
     if (kind === 'story') return await drawStory(site, contentId, { photoId: await firstPhoto(undefined) }, ACTOR);
     if (kind === 'card') {
       const index = row.media.findIndex((item) => !item.url && IMAGE_SLOT.test(item.type ?? ''));
-      // The photo a person would be offered first (the best tag match for what the slot describes)
-      const photoId = await firstPhoto(index);
-      return await drawCard(site, contentId, { index, template: photoId ? 'photo' : 'bold', heading: cardHeadline(row), body: '', photoId }, ACTOR);
+      // A free AI photo, or the stock photo a person would be offered first (the best tag match for the slot)
+      return await card({ index, heading: cardHeadline(row), body: '' });
     }
     return null;
   } catch (err) {
