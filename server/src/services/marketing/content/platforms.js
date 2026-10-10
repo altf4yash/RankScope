@@ -28,9 +28,14 @@ const MEDIA = {
       description: { type: 'string', description: 'What it shows, specific enough to brief a designer' },
       aspectRatio: STR,
       altText: { type: 'string', description: 'Alt text for accessibility' },
-      search: { type: 'string', description: 'Two or three plain words to find it in a stock photo library: the subject only, e.g. "dog owner sofa"' },
+      search: { type: 'string', description: 'Two or three plain words to find it in a stock photo library: the subject only, e.g. "woman laptop kitchen", "dog owner sofa"' },
+      photo: {
+        type: 'string',
+        description:
+          'For an image: one sentence for a camera, used to make it with an AI photo model. Show what this post is about, in a real place that fits it, a simple background. When the post is about an animal, the animal on its own, happy and looking at the camera, with no person (a person holding or touching an animal comes out with extra hands), e.g. "A happy golden retriever lying on a sofa in a sunlit living room". Otherwise one warm moment with one or two people, the emotion named (relief, joy, trust), e.g. "A calm advisor explaining a plan to a reassured customer across an office desk". Nothing that carries words (documents, screens, signs, logos), no crowds. Empty for a video.',
+      },
     },
-    required: ['type', 'description', 'aspectRatio', 'altText', 'search'],
+    required: ['type', 'description', 'aspectRatio', 'altText', 'search', 'photo'],
   },
 };
 
@@ -57,9 +62,14 @@ const SCENES = {
       visual: { type: 'string', description: 'What is on screen' },
       voiceover: STR,
       onScreenText: { type: 'string', description: 'At most 8 words' },
-      search: { type: 'string', description: 'Two or three plain words to find footage for it in a stock video library: the subject only, e.g. "vet examining puppy"' },
+      search: { type: 'string', description: 'Two or three plain words to find footage for it in a stock video library: the subject only, e.g. "doctor talking patient", "vet examining puppy"' },
+      photo: {
+        type: 'string',
+        description:
+          'One sentence for a camera, used to make this scene as an AI photo when no stock footage fits: the moment this line of the voiceover is about, in a real place that fits the line. An animal on its own with no person (a person touching an animal comes out with extra hands); otherwise one or two people, the emotion named. Nothing that carries words (documents, screens, signs). E.g. "A beagle resting on a vet clinic table" or "A worried young man sitting alone at his kitchen table late at night".',
+      },
     },
-    required: ['seconds', 'visual', 'voiceover', 'onScreenText', 'search'],
+    required: ['seconds', 'visual', 'voiceover', 'onScreenText', 'search', 'photo'],
   },
 };
 
@@ -275,6 +285,7 @@ const SPECS = [
     rules: [
       'The hook is the first 1–2 lines and at most 210 characters: LinkedIn hides the rest behind "see more".',
       'No hashtags, emoji or link in the hook. One idea per short paragraph, blank lines between them.',
+      'The body continues from the hook; it is shown right after it, so never restate the hook in the body.',
       'Exactly one call to action at the end: a real question or a specific next step. 3–5 niche hashtags.',
       'Do not open by announcing the post ("I am excited to share").',
     ],

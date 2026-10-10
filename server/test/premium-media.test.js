@@ -53,7 +53,7 @@ describe('the providers (stubbed: nothing is spent)', () => {
       calls.push([String(url), init.method ?? 'GET', init.headers?.authorization ?? null]);
       if (String(url) === `https://queue.fal.run/${config.media.falImageModel}`) {
         const body = JSON.parse(init.body);
-        assert.match(body.prompt, /dog owner at home\. Set in India\. Photorealistic.*No text/);
+        assert.match(body.prompt, /^A happy, healthy dog at home\. Set in India, in a real place\. Only one dog in the picture, nobody else\..*No text/);
         assert.equal(body.image_size, 'portrait_4_3');
         return Response.json({ request_id: 'r1', status_url: 'https://queue.fal.run/x/requests/r1/status', response_url: 'https://queue.fal.run/x/requests/r1' });
       }

@@ -246,7 +246,7 @@ function DeliveryList({ siteId, content, deliveries, onChanged }) {
                 )}
               </div>
             </div>
-            {delivery.error && delivery.status === 'publish_failed' && <p className="break-words text-xs text-red-700 dark:text-red-400">{delivery.error}</p>}
+            {delivery.error && delivery.status === 'publish_failed' && <p className="text-xs text-red-700 [overflow-wrap:anywhere] dark:text-red-400">{delivery.error}</p>}
             {posting === delivery.id && (
               <PostedForm
                 siteId={siteId}
@@ -800,7 +800,7 @@ export function PublishingHistory({ view }) {
                     {attempt.connector} · {attempt.actorName ?? 'system'} · {timeAgo(attempt.createdAt)}
                   </span>
                 </div>
-                {attempt.error && <p className="mt-1 text-red-600 dark:text-red-400">{attempt.error}</p>}
+                {attempt.error && <p className="mt-1 text-red-600 [overflow-wrap:anywhere] dark:text-red-400">{attempt.error}</p>}
                 {/* It went out, but a step after it did not (a YouTube thumbnail the channel may not set) */}
                 {attempt.response?.warning && <p className="mt-1 text-amber-700 dark:text-amber-400">{attempt.response.warning}</p>}
                 {attempt.retryable && attempt.result === 'error' && <p className="text-xs text-muted-foreground">A passing failure: the publishing task retries it, up to three times.</p>}

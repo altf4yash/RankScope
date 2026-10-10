@@ -1,4 +1,5 @@
 import { buildCampaign } from '../services/marketing/campaigns/index.js';
+import { videoJob } from '../services/marketing/video/index.js';
 import {
   contentFormats,
   contentSpend,
@@ -44,12 +45,17 @@ export const marketingContentController = {
     const site = await findSite(req.params.id);
     const status = req.query.status ? String(req.query.status) : null;
     if (status && !CONTENT_STATUSES.includes(status)) throw new HttpError(400, `"status" must be one of ${CONTENT_STATUSES.join(', ')}`);
+    const content = await listContent(site, {
+      status,
+      platform: req.query.platform ? String(req.query.platform) : null,
+      campaignId: req.query.campaignId ? String(req.query.campaignId) : null,
+      planId: req.query.planId ? String(req.query.planId) : null,
+    });
     res.json({
-      content: await listContent(site, {
-        status,
-        platform: req.query.platform ? String(req.query.platform) : null,
-        campaignId: req.query.campaignId ? String(req.query.campaignId) : null,
-        planId: req.query.planId ? String(req.query.planId) : null,
+      // A video being made shows its progress on the piece's row, the piece open or not
+      content: content.map((row) => {
+        const video = videoJob(row.id);
+        return video && ['queued', 'running'].includes(video.status) ? { ...row, video: { status: video.status, step: video.step, progress: video.progress } } : row;
       }),
       spent: await contentSpend(site),
     });

@@ -28,9 +28,54 @@ const SOURCE = {
   unset: { label: 'Not set', tone: 'bg-amber-500/10 text-amber-700 dark:text-amber-400' },
 };
 
+const OTHER = '__other__';
+
+/** A model setting: its known models in a list, and "Other" for an id typed by hand. */
+function ChoiceInput({ setting, value, onChange, disabled }) {
+  const id = `setting-${setting.key}`;
+  const [typing, setTyping] = useState(false);
+  const known = setting.choices.some((choice) => choice.value === value);
+  const other = typing || (!known && Boolean(value));
+  return (
+    <div className="space-y-1.5">
+      <select
+        id={id}
+        value={other ? OTHER : value ?? ''}
+        disabled={disabled}
+        onChange={(event) => {
+          setTyping(event.target.value === OTHER);
+          if (event.target.value !== OTHER) onChange(event.target.value);
+        }}
+        className={field}
+      >
+        {!value && !other && <option value="">Choose a model</option>}
+        {setting.choices.map((choice) => (
+          <option key={choice.value} value={choice.value}>
+            {choice.label}
+          </option>
+        ))}
+        <option value={OTHER}>Other: type a model id</option>
+      </select>
+      {other && (
+        <input
+          aria-label={`${setting.label} id`}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={disabled}
+          value={value ?? ''}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={setting.fallback != null ? String(setting.fallback) : ''}
+          className={cn(field, 'font-mono')}
+        />
+      )}
+    </div>
+  );
+}
+
 /** The box for one setting while it can be typed in. */
 function SettingInput({ setting, value, onChange, disabled }) {
   const id = `setting-${setting.key}`;
+  if (setting.choices) return <ChoiceInput setting={setting} value={value} onChange={onChange} disabled={disabled} />;
   if (setting.type === 'select') {
     return (
       <select id={id} value={value ?? ''} disabled={disabled} onChange={(event) => onChange(event.target.value)} className={cn(field, 'sm:w-56')}>
@@ -267,36 +312,50 @@ function GroupPanel({ group, settings, vault, ai, onSaved }) {
 
   const count = Object.keys(changes).length;
   return (
-    <Panel>
-      <PanelHeader
-        title={group.label}
-        actions={
-          <Button size="sm" className="h-8" disabled={busy || !count} onClick={() => save(changes)}>
-            {busy ? <Loader2 className="animate-spin" /> : <Save />} Save{count ? ` (${count})` : ''}
+    // The bar under the panel sticks to the bottom of the screen while it has unsaved changes, so a long
+    // group is saved from where the change was made rather than from its header
+    <div>
+      <Panel>
+        <PanelHeader
+          title={group.label}
+          actions={
+            <Button size="sm" className="h-8" disabled={busy || !count} onClick={() => save(changes)}>
+              {busy ? <Loader2 className="animate-spin" /> : <Save />} Save{count ? ` (${count})` : ''}
+            </Button>
+          }
+        />
+        {/* Under the header rather than in it: the header truncates to one line on a phone */}
+        <p className="border-b px-4 py-2 text-xs text-muted-foreground">{group.description}</p>
+        {group.id === 'ai' && <AiRouting ai={ai} />}
+        <div className="divide-y">
+          {settings.map((setting) => (
+            <SettingRow
+              key={setting.key}
+              setting={setting}
+              vault={vault}
+              busy={busy}
+              draft={drafts[setting.key]}
+              setDraft={(value) => setDraft(setting.key, value)}
+              editing={setting.key in opened}
+              opening={opening === setting.key}
+              onEdit={() => edit(setting)}
+              onCancel={() => cancel(setting)}
+              onRemove={async () => (await confirmAction({ title: `Remove the saved ${setting.label}?`, description: `${fallbackWords(setting)}. Anything that uses it stops working until a value is set again.`, confirmLabel: 'Remove' })) && save({ [setting.key]: null })}
+            />
+          ))}
+        </div>
+      </Panel>
+      {count > 0 && (
+        <div className="sticky bottom-3 z-20 mt-2 flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-2 shadow-lg">
+          <span className="min-w-0 truncate text-[13px]">
+            {count} unsaved {count === 1 ? 'change' : 'changes'} in {group.label}
+          </span>
+          <Button size="sm" className="h-8 shrink-0" disabled={busy} onClick={() => save(changes)}>
+            {busy ? <Loader2 className="animate-spin" /> : <Save />} Save
           </Button>
-        }
-      />
-      {/* Under the header rather than in it: the header truncates to one line on a phone */}
-      <p className="border-b px-4 py-2 text-xs text-muted-foreground">{group.description}</p>
-      {group.id === 'ai' && <AiRouting ai={ai} />}
-      <div className="divide-y">
-        {settings.map((setting) => (
-          <SettingRow
-            key={setting.key}
-            setting={setting}
-            vault={vault}
-            busy={busy}
-            draft={drafts[setting.key]}
-            setDraft={(value) => setDraft(setting.key, value)}
-            editing={setting.key in opened}
-            opening={opening === setting.key}
-            onEdit={() => edit(setting)}
-            onCancel={() => cancel(setting)}
-            onRemove={async () => (await confirmAction({ title: `Remove the saved ${setting.label}?`, description: `${fallbackWords(setting)}. Anything that uses it stops working until a value is set again.`, confirmLabel: 'Remove' })) && save({ [setting.key]: null })}
-          />
-        ))}
-      </div>
-    </Panel>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -53,6 +53,11 @@ the same for another account (and makes it an admin); `-- --password=Temp-1234` 
 | Pixabay API key (stock photos and videos for the Media studio) | `PIXABAY_API_KEY` | none |
 | Bing Webmaster Tools API key (Off-page SEO: the pages linking to the site; free) | `BING_WEBMASTER_API_KEY` | none |
 | Open PageRank API key (Off-page SEO: how strong a linking site is, 0–10; free, 30,000 domains a month) | `OPEN_PAGERANK_API_KEY` | none |
+| Cloudflare account ID (free AI photos, Workers AI) | `CLOUDFLARE_ACCOUNT_ID` | none |
+| Cloudflare API token (Workers AI permission) | `CLOUDFLARE_API_TOKEN` | none |
+| Cloudflare photo model | `CLOUDFLARE_IMAGE_MODEL` | `@cf/black-forest-labs/flux-2-klein-4b` |
+| Cloudflare backup account ID (used only when the main account's daily allowance is used up) | `CLOUDFLARE_ACCOUNT_ID_2` | none |
+| Cloudflare backup API token | `CLOUDFLARE_API_TOKEN_2` | none |
 | fal.ai API key (premium AI photos and opening clips) | `FAL_KEY` | none |
 | Sarvam AI API key (Indian voices for videos, paid per character within the premium budget) | `SARVAM_API_KEY` | none |
 | fal.ai photo model / video model (fal endpoint ids) | `FAL_IMAGE_MODEL`, `FAL_VIDEO_MODEL` | Seedream 5.0 Lite, Veo 3.1 Fast |

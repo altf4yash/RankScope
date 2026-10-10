@@ -54,6 +54,13 @@ export const config = {
   media: {
     // Free stock photos and videos for the visuals the marketing agent makes (Media studio, M8)
     pixabayApiKey: (process.env.PIXABAY_API_KEY || '').trim(),
+    // Free AI photos: Cloudflare Workers AI (10,000 "neurons" a day free; FLUX.2 klein uses ~200 a photo)
+    cloudflareAccountId: (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim(),
+    cloudflareApiToken: (process.env.CLOUDFLARE_API_TOKEN || '').trim(),
+    // A backup account, used only when the main one's daily allowance is used up
+    cloudflareAccountId2: (process.env.CLOUDFLARE_ACCOUNT_ID_2 || '').trim(),
+    cloudflareApiToken2: (process.env.CLOUDFLARE_API_TOKEN_2 || '').trim(),
+    cloudflareImageModel: '@cf/black-forest-labs/flux-2-klein-4b',
     // Premium media (paid, behind each site's monthly budget): fal.ai for AI photos and video clips,
     // ElevenLabs for the voice and background music
     falApiKey: (process.env.FAL_KEY || '').trim(),

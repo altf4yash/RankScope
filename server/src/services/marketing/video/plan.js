@@ -143,13 +143,16 @@ export function videoPlan(row, { categories: siteCategories = [] } = {}) {
       onScreen: clean(scene.onScreenText || (index === 0 ? body.hook : ''), 80),
       seconds: Math.min(Math.max(Number(scene.seconds) || 4, 2), 15),
       queries: stockQueries(scene.visual, categories, scene.search),
+      // What is filmed, and the writer's camera prompt for a free AI photo of it (scenes.js)
+      visual: clean(scene.visual, 400),
+      photo: clean(scene.photo, 400),
     }));
     return { frame: VERTICAL, scenes, cta: clean(body.cta, 120), title: clean(body.title || row.title, 100) };
   }
   if (Array.isArray(body.chapters) && body.chapters.some((chapter) => chapter?.script)) {
     const title = clean(body.titles?.[0] || row.title, 100);
     const scenes = [
-      { index: 0, kind: 'title', narration: clean(body.hook, 1500), onScreen: title, seconds: 6, queries: stockQueries(`${title} ${body.chapters[0]?.broll ?? ''}`, categories) },
+      { index: 0, kind: 'title', narration: clean(body.hook, 1500), onScreen: title, seconds: 6, queries: stockQueries(`${title} ${body.chapters[0]?.broll ?? ''}`, categories), visual: clean(body.chapters[0]?.broll || title, 400), photo: '' },
       ...body.chapters
         .filter((chapter) => chapter?.script)
         .map((chapter, index) => ({
@@ -159,6 +162,8 @@ export function videoPlan(row, { categories: siteCategories = [] } = {}) {
           onScreen: clean(chapter.heading, 80),
           seconds: 20,
           queries: stockQueries(chapter.broll || chapter.heading, categories, chapter.search),
+          visual: clean(chapter.broll || chapter.heading, 400),
+          photo: '',
         })),
     ];
     return { frame: LANDSCAPE, scenes, cta: clean(body.cta, 120), title };

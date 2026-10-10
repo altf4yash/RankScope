@@ -5,17 +5,21 @@ import { HttpError } from '../../../utils/errors.js';
 import { brandKitStore } from '../../../store/brandKitStore.js';
 import { setMedia, stripAttachment, mediaPosition } from '../content/index.js';
 import { imageInfo } from '../publishing/media.js';
-import { readStored, storeBuffer, storeUpload } from '../publishing/uploads.js';
-import { CAPTION_STYLES, cleanKit, defaultKit, FONTS, kitWarnings, SARVAM_SPEAKERS, sizeFor, SIZES, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
+import { readStored, storeAudio, storeBuffer, storeUpload } from '../publishing/uploads.js';
+import { mediaSeconds } from '../video/ffmpeg.js';
+import { MUSIC_MOODS, MUSIC_SOURCES } from '../video/music.js';
+import { CAPTION_STYLES, MUSIC_MAX, PHOTO_SOURCES, cleanKit, defaultKit, FONTS, kitWarnings, SARVAM_SPEAKERS, sizeFor, SIZES, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
 import { config } from '../../../config/index.js';
 import { downloadPhoto, isPixabayConfigured, searchPhotos } from './pixabay.js';
-import { assertBudget, prices, recordSpend } from '../premium/index.js';
+import { assertBudget, freePhotosToday, prices, recordSpend } from '../premium/index.js';
 import { aiPhoto } from '../premium/fal.js';
+import { cloudflarePhoto, isCloudflareConfigured } from './cloudflare.js';
 import { contentStore } from '../../../store/contentStore.js';
 import { specFor } from '../content/platforms.js';
 import { stockQueries, subjectFallbacks } from '../video/plan.js';
 import { convertToJpeg, renderJpeg } from './render.js';
-import { CARD_TEMPLATES, cardHtml, slideHtml, storyHtml } from './templates.js';
+import { CARD_TEMPLATES, cardHtml, posterPhotoSize, slideHtml, storyHtml } from './templates.js';
+import { isConcrete, photoSubject, subjectOfText } from './photoPrompt.js';
 
 /**
  * M8 Media studio: the images the marketing agent draws for a piece, in the site's brand kit.
@@ -78,8 +82,13 @@ export async function getKit(site) {
       sarvamSpeakers: Object.fromEntries(Object.entries(SARVAM_SPEAKERS).map(([gender, names]) => [gender, names.map((id) => ({ id, label: id[0].toUpperCase() + id.slice(1) }))])),
     },
     captionStyles: Object.entries(CAPTION_STYLES).map(([id, label]) => ({ id, label })),
+    photoSources: Object.entries(PHOTO_SOURCES).map(([id, label]) => ({ id, label })),
+    musicMoods: Object.entries(MUSIC_MOODS).map(([id, label]) => ({ id, label })),
+    musicSources: Object.entries(MUSIC_SOURCES).map(([id, label]) => ({ id, label })),
+    musicMax: MUSIC_MAX,
     templates: Object.entries(CARD_TEMPLATES).map(([id, label]) => ({ id, label })),
     pixabay: isPixabayConfigured(),
+    cloudflare: isCloudflareConfigured(),
   };
 }
 
@@ -95,8 +104,33 @@ async function writeKit(site, kit, actor, summary) {
 export async function saveKit(site, input, actor) {
   const { kit: current } = await getKit(site);
   // The logo changes only by an upload (uploadLogo) or by removing it, never to an address typed in
-  const { logo, ...rest } = input ?? {};
-  return writeKit(site, cleanKit({ ...rest, ...(logo === null ? { logo: null } : {}) }, current), actor, logo === null ? 'Removed the brand kit logo' : 'Saved the brand kit');
+  const { logo, music, ...rest } = input ?? {};
+  // Likewise the music library: a save may rename, re-tag or remove tracks, never add one (uploadMusic does)
+  const library = Array.isArray(music) ? keepUploaded(music, current.music ?? []) : undefined;
+  return writeKit(site, cleanKit({ ...rest, ...(library ? { music: library } : {}), ...(logo === null ? { logo: null } : {}) }, current), actor, logo === null ? 'Removed the brand kit logo' : 'Saved the brand kit');
+}
+
+/** The edited tracks that were uploaded to this kit, with what a person may change on them. Pure. */
+export function keepUploaded(edited, current) {
+  const known = new Map(current.map((track) => [track.url, track]));
+  return edited
+    .filter((track) => known.has(track?.url))
+    .map((track) => ({ ...known.get(track.url), name: track.name, mood: track.mood, source: track.source, licenceUrl: track.licenceUrl }));
+}
+
+/**
+ * A music track for the library, uploaded from the computer: stored, measured with ffmpeg (which also
+ * proves it plays), and added with a mood. Free to use on every video afterwards.
+ */
+export async function uploadMusic(site, stream, { declaredType, name, mood = 'warm', source = '', licenceUrl = '' }, actor) {
+  const { kit: current } = await getKit(site);
+  if ((current.music ?? []).length >= MUSIC_MAX) throw new HttpError(409, `The music library holds at most ${MUSIC_MAX} tracks. Remove one first.`);
+  const stored = await storeAudio(stream, { declaredType, name });
+  const probe = await mediaSeconds(stored.file);
+  if (probe && !probe.audio) throw new HttpError(415, 'That file has no sound ffmpeg can play.');
+  const track = { url: stored.url, name: String(stored.name ?? '').replace(/\.(mp3|m4a|wav|ogg)$/i, ''), mood, seconds: probe?.seconds ?? null, source, licenceUrl };
+  const kit = cleanKit({ music: [...(current.music ?? []), track] }, current);
+  return writeKit(site, kit, actor, `Added "${track.name}" to the music library`);
 }
 
 /** The logo, uploaded from the computer and kept as it is (a PNG keeps its transparency). */
@@ -117,8 +151,9 @@ export async function previewKit(site, input = null, { template = 'bold', aspect
   const html = cardHtml({
     kit,
     template: CARD_TEMPLATES[template] ? template : 'bold',
-    heading: `This is how ${site.name || site.domain || 'your'} posts will look`,
+    heading: `This is how ${site.name || site.domain || 'your'} posts *will look*`,
     body: 'Every image is drawn in these colours and fonts, with your logo and footer line.',
+    badge: template === 'poster' ? 'Your sticker here' : '',
     size,
     assets: await assetsFor(kit),
   });
@@ -219,15 +254,82 @@ export async function drawStory(site, contentId, { photoId = null } = {}, actor)
  * One image for a post at `index` (the first slot without one, by default). `template` is a card
  * template, or `plain` for the stock photo on its own.
  */
+/**
+ * What an AI photo of a slot shows: what the person typed, else the writer's photo prompt, else the first
+ * of the description, alt text, headline and title that names something a camera can point at, else a
+ * what the piece itself is about (a slot briefed as a graphic of ideas has nothing to photograph). Pure.
+ */
+export function photoSubjectFor(slot, heading, row, typed = '') {
+  const own = String(typed ?? '').replace(/\s+/g, ' ').trim();
+  if (own) return own;
+  if (slot?.photo) return slot.photo;
+  const candidates = [photoSubject(slot?.description), photoSubject(slot?.altText), photoSubject(heading), photoSubject(row?.title)];
+  return candidates.find(isConcrete) ?? subjectOfText(`${row?.title ?? ''} ${row?.text ?? ''}`);
+}
+
+/** The shape an AI photo is shown in: the poster's photo frame, else the whole card. Pure. */
+export const photoBoxFor = (template, kit, size) => (template === 'poster' ? posterPhotoSize(kit, size) : { width: size.width, height: size.height });
+
+/** A stored AI option's link, or an HttpError: only our own media files can be used. */
+function storedOption(url) {
+  const link = String(url ?? '');
+  if (!/\/api\/public\/media\/[0-9a-f]{32}\.(jpg|png)$/.test(link)) throw new HttpError(400, 'That is not one of the photo options made for this piece.');
+  return link;
+}
+
+const OPTIONS_MAX = 3;
+
+/**
+ * Free AI photos for one picture slot (Cloudflare, within the daily allowance), stored and returned for a
+ * person to pick (`drawCard` with `aiPhotoUrl`). One by default (`count` up to 3): each uses some of the
+ * account's daily allowance, so the screen makes another only when the last one is not right, keeping
+ * the earlier ones to choose from. The piece is not changed.
+ */
+export async function aiPhotoOptions(site, contentId, input = {}, actor) {
+  const { kit } = await getKit(site);
+  const template = input.template === 'plain' || CARD_TEMPLATES[input.template] ? input.template : 'poster';
+  if (!['plain', 'photo', 'poster'].includes(template)) throw new HttpError(400, 'AI photos go with "Brand poster", "Photo with headline" or "Photo only".');
+  const count = Math.min(OPTIONS_MAX, Math.max(1, Number.parseInt(input.count, 10) || 1));
+  const row = await contentStore.items.get(site.id, contentId);
+  if (!row) throw new HttpError(404, 'Content not found');
+  const spec = specFor(row.platform, row.format);
+  const media = row.media ?? [];
+  const slot = media[mediaPosition(media, input.index)] ?? { type: 'image', description: '', aspectRatio: '', altText: '' };
+  const size = sizeFor(SIZES[slot.aspectRatio] ? slot.aspectRatio : slot.type === 'thumbnail' ? '16:9' : spec?.aspect);
+  const typed = clean(input.subject, 300, 'What the photo shows');
+  const subject = photoSubjectFor(slot, String(input.heading ?? '').trim(), row, typed);
+  const box = photoBoxFor(template, kit, size);
+
+  const made = await Promise.allSettled(Array.from({ length: count }, () => cloudflarePhoto(subject, { aspect: size.aspect, box, setting: kit.setting, people: typed ? 'allow' : 'auto' })));
+  const options = [];
+  for (const result of made) {
+    if (result.status !== 'fulfilled') continue;
+    const info = imageInfo(result.value);
+    const buffer = info?.format === 'jpg' ? result.value : (await convertToJpeg(result.value, { mime: MIME[info?.format] ?? 'image/png', width: info?.width, height: info?.height })).buffer;
+    const stored = await storeBuffer(buffer, { name: 'ai-photo-option.jpg', format: 'jpg' });
+    await recordSpend(site, { contentId, kind: 'photo', provider: 'cloudflare', model: config.media.cloudflareImageModel, units: 1, costUsd: 0 }, actor);
+    options.push({ url: stored.url, width: stored.width, height: stored.height });
+  }
+  // Nothing made: the reason from the first refusal (the day's allowance, the token)
+  if (!options.length) throw made.find((result) => result.status === 'rejected')?.reason ?? new HttpError(502, 'Cloudflare made no photo.');
+  return { options, subject, model: config.media.cloudflareImageModel, today: await freePhotosToday() };
+}
+
 export async function drawCard(site, contentId, input = {}, actor) {
   const { kit } = await getKit(site);
   const template = input.template === 'plain' || CARD_TEMPLATES[input.template] ? input.template : 'bold';
-  // The photo: a stock one chosen by id (free), or one made by AI for this piece (premium, paid)
-  const aiPhotoWanted = input.photoSource === 'ai';
+  // The photo: a stock one chosen by id (free), or one made by AI for this piece: free through Cloudflare
+  // ('free-ai', within its daily allowance) or premium through fal.ai ('ai', paid)
+  // A free AI option already made and picked (`aiPhotoUrl`, one of our stored files) counts as a free AI photo
+  const chosen = input.aiPhotoUrl ? storedOption(input.aiPhotoUrl) : null;
+  const freeAi = input.photoSource === 'free-ai' || Boolean(chosen);
+  const aiPhotoWanted = input.photoSource === 'ai' || freeAi;
   if ((template === 'plain' || template === 'photo') && !input.photoId && !aiPhotoWanted) throw new HttpError(400, 'Choose a photo first.');
-  if (aiPhotoWanted && !['plain', 'photo'].includes(template)) throw new HttpError(400, 'An AI photo goes with "Photo with headline" or "Photo only".');
+  if (aiPhotoWanted && !['plain', 'photo', 'poster'].includes(template)) throw new HttpError(400, 'An AI photo goes with "Brand poster", "Photo with headline" or "Photo only".');
   const heading = template === 'plain' ? '' : clean(input.heading, 160, 'The headline');
   const body = template === 'plain' ? '' : clean(input.body, 300, 'The text under the headline');
+  // The poster's sticker ("DM PAWS for a quote"): short, on the photo's corner
+  const badge = template === 'poster' ? clean(input.badge, 40, 'The sticker') : '';
   if (template !== 'plain' && !heading) throw new HttpError(400, 'Write the headline for the image.');
   let made = null;
   let position = null;
@@ -240,16 +342,34 @@ export async function drawCard(site, contentId, input = {}, actor) {
       const slot = media[position] ?? { type: 'image', description: '', aspectRatio: '', altText: '' };
       const size = sizeFor(SIZES[slot.aspectRatio] ? slot.aspectRatio : slot.type === 'thumbnail' ? '16:9' : spec.aspect);
       let photo;
-      if (aiPhotoWanted) {
-        // Estimated and checked against the month's budget before fal.ai is asked; recorded once it is made
-        const cost = prices().photo;
-        await assertBudget(site, cost, 'An AI photo');
-        const prompt = slot.description || slot.altText || heading || row.title;
-        const buffer = await aiPhoto(prompt, { aspect: size.aspect, setting: kit.setting });
-        await recordSpend(site, { contentId, kind: 'photo', provider: 'fal', model: config.media.falImageModel, units: 1, costUsd: cost }, actor);
+      if (chosen) {
+        // One of the free AI options made for this piece, picked by a person (already made and logged)
+        const buffer = await readStored(chosen);
+        if (!buffer) throw new HttpError(410, 'That photo option is gone. Make the options again.');
+        const info = imageInfo(buffer);
+        photo = { buffer, ai: true, photo: { id: null, user: null, pageUrl: null, tags: '', width: info?.width, height: info?.height } };
+      } else if (aiPhotoWanted) {
+        // What the camera should see, made at the shape it is shown in (the poster's photo frame)
+        const typed = clean(input.subject, 300, 'What the photo shows');
+        const prompt = photoSubjectFor(slot, heading, row, typed);
+        const people = typed ? 'allow' : 'auto';
+        const box = photoBoxFor(template, kit, size);
+        let buffer;
+        if (freeAi) {
+          buffer = await cloudflarePhoto(prompt, { aspect: size.aspect, box, setting: kit.setting, people });
+          // Free, but logged: what was made, and with which model
+          await recordSpend(site, { contentId, kind: 'photo', provider: 'cloudflare', model: config.media.cloudflareImageModel, units: 1, costUsd: 0 }, actor);
+        } else {
+          // Estimated and checked against the month's budget before fal.ai is asked; recorded once it is made
+          const cost = prices().photo;
+          await assertBudget(site, cost, 'An AI photo');
+          buffer = await aiPhoto(prompt, { aspect: size.aspect, box, setting: kit.setting, people });
+          await recordSpend(site, { contentId, kind: 'photo', provider: 'fal', model: config.media.falImageModel, units: 1, costUsd: cost }, actor);
+        }
         const info = imageInfo(buffer);
         photo = { buffer, ai: true, photo: { id: null, user: null, pageUrl: null, tags: '', width: info?.width, height: info?.height } };
       } else photo = await photoFor(input.photoId);
+      const aiModel = freeAi ? config.media.cloudflareImageModel : config.media.falImageModel;
       let stored;
       if (template === 'plain') {
         const info = imageInfo(photo.buffer);
@@ -258,7 +378,7 @@ export async function drawCard(site, contentId, input = {}, actor) {
             ? await storeBuffer(photo.buffer, { name: photo.ai ? 'ai-photo.jpg' : `pixabay-${photo.photo.id}.jpg`, format: 'jpg' })
             : await storeBuffer((await convertToJpeg(photo.buffer, { mime: MIME[info?.format] ?? 'image/png', width: info?.width ?? photo.photo.width, height: info?.height ?? photo.photo.height })).buffer, { name: photo.ai ? 'ai-photo.jpg' : `pixabay-${photo.photo.id}.jpg`, format: 'jpg' });
       } else {
-        const html = cardHtml({ kit, template, heading, body, size, assets: await assetsFor(kit, photo?.buffer) });
+        const html = cardHtml({ kit, template, heading, body, badge, size, assets: await assetsFor(kit, photo?.buffer) });
         stored = await storeBuffer(await renderJpeg(html, size), { name: `${template}-card.jpg`, format: 'jpg', ...size });
       }
       made = stored;
@@ -267,16 +387,16 @@ export async function drawCard(site, contentId, input = {}, actor) {
         aspectRatio: slot.aspectRatio || (template === 'plain' ? '' : size.aspect),
         altText: slot.altText || [heading, body].filter(Boolean).join('. ').slice(0, 300) || photo?.photo.tags || '',
         ...stored,
-        drawn: { template, heading, body, ...(photo?.ai ? { photo: 'ai', model: config.media.falImageModel } : photo ? { photo: photo.photo.id } : {}) },
+        drawn: { template, heading, body, ...(badge ? { badge } : {}), ...(photo?.ai ? { photo: 'ai', model: aiModel } : photo ? { photo: photo.photo.id } : {}) },
         // An AI photo is marked as such: Meta and YouTube ask for AI-made realistic media to be labelled
-        ...(photo?.ai ? { credit: { source: 'AI', model: config.media.falImageModel }, aiGenerated: true } : photo ? { credit: { source: 'Pixabay', user: photo.photo.user, pageUrl: photo.photo.pageUrl } } : {}),
+        ...(photo?.ai ? { credit: { source: 'AI', model: aiModel }, aiGenerated: true } : photo ? { credit: { source: 'Pixabay', user: photo.photo.user, pageUrl: photo.photo.pageUrl } } : {}),
       };
       return position === media.length ? [...media, item] : media.map((entry, i) => (i === position ? item : entry));
     },
     actor,
     {
       action: 'marketing.content.visuals',
-      describe: () => ({ summary: `Drew a ${made.width}×${made.height} ${template === 'plain' ? (aiPhotoWanted ? 'AI photo' : 'stock photo') : `${template} card`}${aiPhotoWanted ? ' (AI photo, premium)' : ''} for`, details: { kind: 'card', template, index: position, photo: aiPhotoWanted ? 'ai' : input.photoId ?? null } }),
+      describe: () => ({ summary: `Drew a ${made.width}×${made.height} ${template === 'plain' ? (aiPhotoWanted ? 'AI photo' : 'stock photo') : `${template} card`}${aiPhotoWanted ? (freeAi ? ' (free AI photo)' : ' (AI photo, premium)') : ''} for`, details: { kind: 'card', template, index: position, photo: aiPhotoWanted ? (freeAi ? 'free-ai' : 'ai') : input.photoId ?? null } }),
     },
   );
 }

@@ -131,6 +131,20 @@ export async function inspectImage(input) {
  * A video's container from its first bytes, or null. Pure. MP4 and MOV share the ISO box format
  * (`ftyp` at byte 4, `qt  ` brand for QuickTime); WebM and MKV start with the EBML magic.
  */
+/**
+ * An audio file's format from its first bytes, or null: MP3 (an ID3 tag or an MPEG frame), WAV, OGG, or
+ * M4A (an MP4 box whose brand says audio; a video MP4 is not taken for one). Pure.
+ */
+export function audioInfo(buffer) {
+  const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer ?? []);
+  if (bytes.length >= 3 && bytes.toString('ascii', 0, 3) === 'ID3') return { format: 'mp3' };
+  if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe6) === 0xe2) return { format: 'mp3' };
+  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE') return { format: 'wav' };
+  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'OggS') return { format: 'ogg' };
+  if (bytes.length >= 12 && bytes.toString('ascii', 4, 8) === 'ftyp' && /^M4[AB] /.test(bytes.toString('ascii', 8, 12))) return { format: 'm4a' };
+  return null;
+}
+
 export function videoInfo(buffer) {
   const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer ?? []);
   if (bytes.length >= 12 && bytes.toString('ascii', 4, 8) === 'ftyp') {

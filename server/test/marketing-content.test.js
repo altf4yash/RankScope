@@ -91,6 +91,34 @@ describe('content engine finishing', () => {
     assert.equal(only.text, 'Book a call', 'a field that is only the call to action is kept');
   });
 
+  test('a LinkedIn body that opens by restating the hook loses that paragraph; a different opening is kept', () => {
+    const spec = specFor('linkedin', 'post');
+    const hook = "IRDAI's September 2026 distribution consultation is a proposal—not a final rule. But its direction is clear: insurance recommendations may become more transparent and accountable.";
+    const restated = "IRDAI's September 2026 distribution consultation is a proposal—not a final rule. But its direction is clear: insurance recommendations should become more transparent, better documented and more accountable.";
+    const piece = (body) => finishPiece({ hook, body, cta: 'Ask us', hashtags: [], media: [], placeholders: [] }, spec);
+    assert.equal(piece(`${restated}\n\nWhat could change for customers?`).body, 'What could change for customers?');
+    const different = 'Commission disclosures may get simpler.\n\nWhat could change for customers?';
+    assert.equal(piece(different).body, different);
+    assert.equal(piece(restated).body, restated, 'a body that is only the restatement is kept as written');
+  });
+
+  test('a caption whose last paragraph repeats the call to action with more after it keeps only the rest', () => {
+    const cta = 'Save this checklist and compare policy wording before choosing a dog insurance plan.';
+    const body = finishPiece(
+      {
+        slides: [{ heading: 'Save this checklist before you choose', body: cta }],
+        caption: `World Animal Day is a good reminder: what would the policy actually cover?\n\n${cta} Link in bio.`,
+        cta,
+        hashtags: ['DogInsurance'],
+        media: [],
+        placeholders: [],
+      },
+      specFor('instagram', 'carousel'),
+    );
+    assert.equal(body.caption, 'World Animal Day is a good reminder: what would the policy actually cover?\n\nLink in bio.');
+    assert.equal(body.slides[0].body, cta, 'a slide is a picture: it keeps its words');
+  });
+
   test('the prompt carries the brief, the campaign message, and a repurposing source when there is one', () => {
     const brief = briefFrom({
       title: 'Dog cover explained',

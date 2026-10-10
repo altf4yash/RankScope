@@ -697,7 +697,9 @@ export async function regenerate(site, id, body = {}, actor) {
   if (row.status === 'generating') throw new HttpError(409, 'This piece is already being written.');
   enforce('regenerate', row);
   const instruction = str(body.instruction, 'instruction', 500);
-  const brief = { ...row.brief, instruction };
+  // Kept on the row too (the brief is a JSON column): a restart mid-rewrite loses the job, and the piece must
+  // still go back to the state it was in, not to "Needs changes" (found live after a deploy)
+  const brief = { ...row.brief, instruction, previousStatus: row.status };
   const updated = await contentStore.items.update(site.id, id, { status: 'generating', brief, error: null });
   // Carried on the job: if the rewrite fails, the piece goes back to the state it was in
   enqueue({ siteId: site.id, contentId: id, actor, previousStatus: row.status });
@@ -987,7 +989,10 @@ async function settle(site, row) {
   if (row.status !== 'generating' || active.has(row.id)) return row;
   // Young rows are left alone: one may be between its insert and its place in the queue
   if (Date.now() - new Date(row.updatedAt).getTime() < STALE_GENERATING_MS) return row;
-  const failed = { status: row.version ? 'draft' : 'failed', error: 'Writing was interrupted (the server restarted). Regenerate it.' };
+  // An interrupted rewrite changed nothing: the previous version and its state stand
+  const failed = row.version
+    ? { status: row.brief?.previousStatus ?? 'draft', error: 'Rewriting was interrupted (the server restarted). The previous version is unchanged; regenerate again if you still want a new one.' }
+    : { status: 'failed', error: 'Writing was interrupted (the server restarted). Regenerate it.' };
   await contentStore.items.update(site.id, row.id, failed);
   return { ...row, ...failed };
 }

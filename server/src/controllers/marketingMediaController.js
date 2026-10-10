@@ -1,7 +1,8 @@
-import { drawCard, drawSlides, drawStory, getKit, previewKit, saveKit, suggestPhotos, uploadLogo } from '../services/marketing/media/index.js';
+import { aiPhotoOptions, uploadMusic, drawCard, drawSlides, drawStory, getKit, previewKit, saveKit, suggestPhotos, uploadLogo } from '../services/marketing/media/index.js';
 import { photoPreview, searchPhotos } from '../services/marketing/media/pixabay.js';
 import { startVideo, videoJob } from '../services/marketing/video/index.js';
 import { premiumStatus } from '../services/marketing/premium/index.js';
+import { musicSourceFor } from '../services/marketing/video/music.js';
 import { elevenVoices } from '../services/marketing/premium/eleven.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
@@ -23,6 +24,13 @@ export const marketingMediaController = {
   /** PUT /brand-kit `{ colors?, fonts?, footer?, handle?, logo?: null }` */
   async saveKit(req, res) {
     res.json(await saveKit(await findSite(req.params.id), req.body ?? {}, req.actor));
+  },
+
+  /** POST /brand-kit/music?mood=&source=&licence= — an audio track as the body (its Content-Type; the name in X-File-Name) */
+  async uploadMusic(req, res) {
+    const site = await findSite(req.params.id);
+    const query = (key) => (typeof req.query[key] === 'string' ? req.query[key] : '');
+    res.json(await uploadMusic(site, req, { declaredType: req.get('content-type') ?? '', name: req.get('x-file-name'), mood: query('mood') || 'warm', source: query('source'), licenceUrl: query('licence') }, req.actor));
   },
 
   /** POST /brand-kit/logo — the image itself as the body (its Content-Type; the name in X-File-Name) */
@@ -80,11 +88,20 @@ export const marketingMediaController = {
     const site = await findSite(req.params.id);
     const { kit } = await getKit(site);
     const premium = await premiumStatus(site);
+    const eleven = premium.elevenlabs && premium.budgetUsd > 0;
     res.json({
       job: videoJob(req.params.contentId),
-      defaults: { voice: kit.videoVoice !== false, captions: kit.videoCaptions !== false, hook: Boolean(kit.videoHookClip) && premium.fal && premium.budgetUsd > 0, music: Boolean(kit.videoMusic) && premium.elevenlabs && premium.budgetUsd > 0 },
+      defaults: { voice: kit.videoVoice !== false, captions: kit.videoCaptions !== false, hook: Boolean(kit.videoHookClip) && premium.fal && premium.budgetUsd > 0, music: Boolean(musicSourceFor(kit, undefined, { eleven })) },
+      // What ticking "Background music" would use: the free library, ElevenLabs (paid), or nothing yet ('missing')
+      music: { source: musicSourceFor(kit, true, { eleven }), tracks: (kit.music ?? []).length },
       premium: { ...premium, voiceProvider: kit.voice?.provider ?? 'google' },
     });
+  },
+
+  /** POST /content/:contentId/visuals/ai-options `{ index?, template?, heading?, count? }`: free AI photos to pick one from */
+  async aiPhotoOptions(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await aiPhotoOptions(site, req.params.contentId, req.body ?? {}, req.actor));
   },
 
   /** POST /content/:contentId/visuals `{ kind: 'slides' | 'story', photoId? }` or `{ kind: 'card', index?, template, heading, body, photoId? }` */

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
  */
 
 const TEMPLATES = [
+  { id: 'poster', label: 'Brand poster', photo: true, optionalPhoto: true },
   { id: 'photo', label: 'Photo with headline', photo: true },
   { id: 'bold', label: 'Bold colour' },
   { id: 'light', label: 'Light' },
@@ -21,12 +22,18 @@ const TEMPLATES = [
 ];
 const field = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px]';
 
-/** The first sentence of the piece's opening, as a headline to start from. */
+/**
+ * The first sentence of the piece's opening, as a headline to start from: short enough for a picture
+ * (ended at a clause break past 80 characters, as the media agent does).
+ */
 function startingHeadline(content) {
   const body = content.body ?? {};
   const text = body.hook || body.slides?.[0]?.heading || body.caption || body.text || content.title || '';
-  const first = String(text).split(/(?<=[.?!])\s|\n/)[0] ?? '';
-  return first.slice(0, 160);
+  const first = (String(text).split(/(?<=[.?!])\s|\n/)[0] ?? '').replace(/\s+/g, ' ').trim();
+  if (first.length <= 80) return first;
+  const window = first.slice(0, 96);
+  const breakAt = Math.max(...['—', '–', ':', ';', ','].map((mark) => window.lastIndexOf(mark)));
+  return breakAt >= 30 ? first.slice(0, breakAt).trim() : `${first.slice(0, 79).replace(/\s+\S*$/, '')}…`;
 }
 
 export function VisualsPanel({ siteId, content, onChanged }) {
@@ -42,21 +49,53 @@ export function VisualsPanel({ siteId, content, onChanged }) {
       : null;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [template, setTemplate] = useState('photo');
+  const [template, setTemplate] = useState('poster');
+  const [badge, setBadge] = useState('');
   const [heading, setHeading] = useState(() => startingHeadline(content));
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState(null);
   const free = (content.media ?? []).map((item, index) => ({ item, index })).filter(({ item }) => !item.url);
   const [slot, setSlot] = useState('');
   const needsPhoto = TEMPLATES.find((entry) => entry.id === template)?.photo;
-  // The photo: a free stock one, or one made by AI for this piece (premium, paid)
+  // The poster draws well without a photo too (the text takes the room)
+  const optionalPhoto = TEMPLATES.find((entry) => entry.id === template)?.optionalPhoto;
+  // The photo: a free stock one, or one made by AI for this piece: free (Cloudflare) or premium (fal.ai, paid)
   const [source, setSource] = useState('stock');
   const [premium, setPremium] = useState(null);
   useEffect(() => {
     if (open && !multi && !premium) api.premium(siteId).then(setPremium).catch(() => {});
   }, [open, multi, premium, siteId]);
   const aiBlocked = premiumBlocker(premium, 'fal');
-  const useAi = needsPhoto && source === 'ai';
+  const freeBlocked = premium && !premium.cloudflare ? 'add the Cloudflare account ID and token in Settings → Marketing → Media' : null;
+  const useAi = needsPhoto && (source === 'ai' || source === 'free-ai');
+  // Free AI photos come as three options to pick from: a small model gets one in a few wrong
+  const pickFree = useAi && source === 'free-ai';
+  const [options, setOptions] = useState(null);
+  const [choice, setChoice] = useState(null);
+  const [making, setMaking] = useState(false);
+  // What the AI photo shows: empty uses the piece's own description; filled in with what was used
+  const [subject, setSubject] = useState('');
+  const [freeToday, setFreeToday] = useState(null);
+  useEffect(() => {
+    // Made for one slot's shape: another slot or style needs its own
+    setOptions(null);
+    setChoice(null);
+  }, [slot, template]);
+  // One photo at a time (each uses some of the day's free allowance); earlier ones stay to pick from
+  const makeOptions = async () => {
+    setMaking(true);
+    try {
+      const made = await api.aiPhotoOptions(siteId, content.id, { template, heading, subject, count: 1, index: slot === '' ? undefined : Number(slot) });
+      setOptions((current) => [...(current ?? []), ...made.options].slice(-6));
+      if (!subject.trim()) setSubject(made.subject ?? '');
+      setChoice(made.options.at(-1)?.url ?? null);
+      setFreeToday(made.today ?? null);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setMaking(false);
+    }
+  };
 
   const run = async (body, done) => {
     setBusy(true);
@@ -128,11 +167,20 @@ export function VisualsPanel({ siteId, content, onChanged }) {
                   <label className="min-w-0 space-y-1 sm:col-span-2">
                     <span className="text-xs font-medium">Headline</span>
                     <input value={heading} maxLength={160} onChange={(event) => setHeading(event.target.value)} className={field} />
+                    <span className={cn('block text-[11px]', heading.length > 80 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
+                      {heading.length > 80 ? `${heading.length} characters: a picture reads best under 80; a long one is made smaller and may end with "…".` : template === 'poster' ? 'Put *stars* around the words to colour, e.g. Pet insurance: *4 questions answered*.' : 'Under 80 characters reads best.'}
+                    </span>
                   </label>
                   <label className="min-w-0 space-y-1 sm:col-span-2">
                     <span className="text-xs font-medium">Line under it (optional)</span>
                     <input value={text} maxLength={300} onChange={(event) => setText(event.target.value)} className={field} />
                   </label>
+                  {template === 'poster' && (
+                    <label className="min-w-0 space-y-1 sm:col-span-2">
+                      <span className="text-xs font-medium">Sticker (optional)</span>
+                      <input value={badge} maxLength={40} placeholder="DM PAWS for a quote" onChange={(event) => setBadge(event.target.value)} className={field} />
+                    </label>
+                  )}
                 </div>
               )}
               {free.length > 0 && (
@@ -155,34 +203,73 @@ export function VisualsPanel({ siteId, content, onChanged }) {
             <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Photo">
               {[
                 ['stock', 'Stock photo (free)'],
-                ['ai', `AI photo ~${usd(premium?.prices.photo ?? 0.035)}`],
+                ['free-ai', 'AI photo (free)'],
+                ['ai', `Premium AI photo ~${usd(premium?.prices.photo ?? 0.035)}`],
               ].map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
                   role="radio"
                   aria-checked={source === id}
-                  disabled={id === 'ai' && Boolean(aiBlocked)}
-                  title={id === 'ai' ? aiBlocked ?? 'Made by AI (fal.ai) from what this piece says the picture shows; no text in it' : undefined}
+                  disabled={(id === 'ai' && Boolean(aiBlocked)) || (id === 'free-ai' && Boolean(freeBlocked))}
+                  title={id === 'ai' ? aiBlocked ?? 'Made by AI (fal.ai) from what this piece says the picture shows; no text in it' : id === 'free-ai' ? freeBlocked ?? 'Made by AI (Cloudflare, free within its daily allowance) from what this piece says the picture shows; no text in it' : undefined}
                   onClick={() => setSource(id)}
                   className={cn('rounded-md border px-2.5 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50', source === id ? 'border-primary bg-primary/5 font-medium text-primary' : 'hover:bg-muted')}
                 >
                   {label}
                 </button>
               ))}
-              {aiBlocked && <span className="text-[11px] text-muted-foreground">AI photo: {aiBlocked}.</span>}
+              {freeBlocked && <span className="text-[11px] text-muted-foreground">Free AI photo: {freeBlocked}.</span>}
+              {aiBlocked && <span className="text-[11px] text-muted-foreground">Premium AI photo: {aiBlocked}.</span>}
             </div>
           )}
-          {useAi && <p className="text-xs text-muted-foreground">Made by AI from what this piece says the picture shows, set in your market, with no text in it (the headline is drawn on top). Takes about half a minute.</p>}
+          {useAi && !pickFree && <p className="text-xs text-muted-foreground">Made by AI from what this piece says the picture shows, set in your market, with no text in it (the headline is drawn on top). Takes about half a minute.</p>}
+          {useAi && (
+            <label className="block min-w-0 space-y-1">
+              <span className="text-xs font-medium">What the photo shows (optional)</span>
+              <input value={subject} maxLength={300} placeholder="e.g. A relieved young woman hugging her golden retriever on the sofa" onChange={(event) => setSubject(event.target.value)} className={field} />
+              <span className="block text-[11px] text-muted-foreground">One moment, one person and the pet, the feeling. Empty uses this piece&apos;s picture description.</span>
+            </label>
+          )}
+          {pickFree && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" needs="write" disabled={making || busy} onClick={makeOptions}>
+                  {making ? <Loader2 className="animate-spin" /> : <Wand2 />} {options ? 'Try another' : 'Make the photo'}
+                </Button>
+                <span className="text-[11px] text-muted-foreground">
+                  Free: {premium?.cloudflarePerDay ? `each photo uses 1 of about ${premium.cloudflarePerDay} a day` : 'each photo uses part of the daily allowance'}{(freeToday ?? premium?.cloudflareToday) != null ? ` (${freeToday ?? premium.cloudflareToday} made today)` : ''}. Not right? Try another; the earlier ones stay here to pick from.
+                </span>
+              </div>
+              {options && (
+                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="AI photo options">
+                  {options.map((option, index) => (
+                    <button
+                      key={option.url}
+                      type="button"
+                      role="radio"
+                      aria-checked={choice === option.url}
+                      aria-label={`Option ${index + 1}`}
+                      onClick={() => setChoice(option.url)}
+                      className={cn('relative aspect-[4/3] overflow-hidden rounded-md border-2', choice === option.url ? 'border-primary' : 'border-transparent hover:border-muted-foreground/40')}
+                    >
+                      <img src={option.url} alt="" className="size-full object-cover" />
+                      {choice === option.url && <Check className="absolute right-1 top-1 size-4 rounded-full bg-primary p-0.5 text-primary-foreground" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {(multi || (needsPhoto && !useAi)) && <PhotoPicker key={slot} siteId={siteId} suggest={() => api.suggestPhotos(siteId, content.id, multi ? undefined : slot)} selected={photo} onSelect={setPhoto} />}
           {!multi && (
             <Button
               size="sm"
               needs="write"
-              disabled={busy || (needsPhoto && !useAi && !photo) || (template !== 'plain' && !heading.trim())}
-              onClick={() => run({ kind: 'card', template, heading, body: text, ...(useAi ? { photoSource: 'ai' } : { photoId: needsPhoto ? photo?.id : null }), index: slot === '' ? undefined : Number(slot) }, useAi ? 'AI photo made' : 'Picture added')}
+              disabled={busy || making || (pickFree && !choice) || (needsPhoto && !optionalPhoto && !useAi && !photo) || (template !== 'plain' && !heading.trim())}
+              onClick={() => run({ kind: 'card', template, heading, body: text, ...(template === 'poster' ? { badge } : {}), ...(pickFree ? { aiPhotoUrl: choice } : useAi ? { photoSource: source, subject } : { photoId: needsPhoto ? photo?.id : null }), index: slot === '' ? undefined : Number(slot) }, useAi ? 'AI photo added' : 'Picture added')}
             >
-              {busy ? <Loader2 className="animate-spin" /> : <ImageIcon />} {useAi ? (template === 'plain' ? 'Make the AI photo' : 'Make it with an AI photo') : template === 'plain' ? 'Use this photo' : 'Draw the card'}
+              {busy ? <Loader2 className="animate-spin" /> : <ImageIcon />} {pickFree ? (template === 'plain' ? 'Use this photo' : 'Draw the card with this photo') : useAi ? (template === 'plain' ? 'Make the AI photo' : 'Make it with an AI photo') : template === 'plain' ? 'Use this photo' : 'Draw the card'}
             </Button>
           )}
           {multi && <p className="text-xs text-muted-foreground">{photo ? `${multi.cover} will use this photo. Now press "Draw ${multi.count} ${multi.noun}".` : `Pick a photo for ${multi.cover.toLowerCase()}, or draw without one.`}</p>}

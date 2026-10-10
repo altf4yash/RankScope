@@ -120,7 +120,6 @@ export function PremiumKitSection({ siteId, draft, setDraft, blocked, voices }) 
 
       <div className="space-y-1.5">
         {[
-          ['videoMusic', 'Videos get background music', status ? `~${usd((30 / 60) * status.prices.musicPerMinute)} for a 30-second video (ElevenLabs).` : 'ElevenLabs.'],
           ['videoHookClip', 'Videos open with an AI clip', status ? `~${usd(4 * status.prices.clipPerSecond)} a video: the first scene made by AI (fal.ai), where viewers decide to stay.` : 'fal.ai.'],
         ].map(([key, label, hint]) => (
           <label key={key} className="flex items-start gap-2.5">

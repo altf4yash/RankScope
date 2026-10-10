@@ -388,7 +388,7 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
             ) : (
               <>
                 {content.error && content.status !== 'publish_failed' && (
-                  <p className="rounded-md bg-red-500/10 p-2 text-[13px] text-red-600 dark:text-red-400">{content.error}</p>
+                  <p className="rounded-md bg-red-500/10 p-2 text-[13px] text-red-600 [overflow-wrap:anywhere] dark:text-red-400">{content.error}</p>
                 )}
                 <WorkflowPanel siteId={siteId} view={view} onChanged={refresh} />
                 {/* min-h: inside the dialog's grid, a row that clips its own overflow can be squeezed to

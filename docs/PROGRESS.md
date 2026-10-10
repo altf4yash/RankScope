@@ -429,9 +429,9 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
-**M9 Off-page SEO, kinetic captions and the Sarvam voice (2026-10-08), pushed on `feature/offpage-m9`.** The app now runs
-on the production server (seo-ai.regtechapi.in). Next: (1) try a Sarvam Reel (key in Settings → Marketing → Media, a premium
-budget, voice "Sarvam AI"); (2) sign in to LinkedIn in the production n8n (personal profile now; the page after Community
+**Free AI photos (Cloudflare) and content fixes (2026-10-09), on `feature/content-tidy`.** M9 is merged and live
+(seo-ai.regtechapi.in). Next: (1) add the Cloudflare account ID and token (Settings → Marketing → Media) and choose free AI
+photos in the brand kit; (2) sign in to LinkedIn in the production n8n (personal profile now; the page after Community
 Management approval); (3) Google Business Profile API access was requested for project 243951631364: after approval,
 enable the APIs, add the location `accounts/…/locations/…` and its n8n sign-in; remove the duplicate profile in the account;
 (4) optional: a rendered backlink check (JavaScript-built links, e.g. Tumblr), free music, GA4 referral visits. Also fixed:
@@ -1127,3 +1127,35 @@ proposed and not built.
   phone); the Search Console export gave 14 linking pages from 6 sites: 3 live (tracxn, indianstartupmap, pinterest), 2 sites
   block automated visits, 9 Tumblr tag pages build their links with JavaScript. Kinetic captions (word by word, the spoken word
   highlighted, brand kit style choice) and the Sarvam voice (Bulbul v3, eleven Indian languages, budget-checked) built.
+- **2026-10-09 (session 14):** `feature/offpage-m9` merged and deployed. Content fixes from live pieces: reworded repeats
+  of the CTA/hook inside a body (`tidyRepeats` + `restates`), and an interrupted Regenerate now returns the piece to its earlier
+  state (`brief.previousStatus`) instead of "Needs changes". Driving free AI websites with a bot was ruled out (terms of
+  service, CAPTCHAs, watermarks, no commercial licence); instead **free AI photos through Cloudflare Workers AI** (FLUX.2
+  klein 4B, ~40 a day on the free plan): "AI photo (free)" on a card, and the brand kit's `autoPhotoSource` for the media agent,
+  with a stock fallback when the day's allowance is used up. Then the **Brand poster** card (the look of the brand's
+  designed Instagram posts: two-colour headline, rounded photo, sticker, phone/website strip; kit `phone`), now the default,
+  and long headlines end with "…" instead of being cut (found on a live LinkedIn card). AI photo quality: a live poster
+  showed a crowded clinic with a merged dog; the cause was the designer-style slot description. Now a photographer's brief
+  (one moment, one person and the pet, natural anatomy, no text), the writer's own `photo` prompt per slot, the photo made
+  at the poster frame's shape, and free photos one at a time with the earlier ones kept to pick from. A model comparison on
+  the free allowance kept FLUX.2 klein 4B as the default. Content list: a platform filter (chips with counts, filtered in the
+  browser) and a running video's progress on its row (the list endpoint adds `video` from the in-memory job). **Free music
+  library** for videos: licensed tracks uploaded in the brand kit with a mood, picked by the script's mood, mixed under the
+  voice; ElevenLabs stays as the paid choice; trending songs left to posting by hand (no API, and a hit in our file is muted).
+  **Automatic scene choice for videos** (`video/scenes.js`): stock clips only on a strong whole-word match, else a matching
+  Pixabay stock photo, else a free AI photo of the scene's line, else a photo of the piece's subject, else the brand
+  background; photos move with a slow zoom/pan. A real run on the local Reel replaced the tailor/bird/book clips the old
+  matching chose with matching clips and dog photos. A storyboard for checking and swapping scenes by hand was built the same
+  day and **removed** at the user's request (the app should run on its own); its migration 022 was deleted and the dev
+  database's table and migration record dropped.
+- **2026-10-10 (session 15):** A **Cloudflare backup account** (Settings → Marketing → Media), used only when the main
+  account's daily allowance is used up, the main one then skipped until 00:00 UTC (added at the user's direction). App
+  settings: model settings are a list of known models with "Other" for a typed id, and a group with unsaved changes shows
+  a Save bar stuck to the bottom of the screen. AI photo fixes from live photos: a cat on the desk of an IRDAI post (the
+  brief asked for "the animal clearly visible" every time), two dogs and a third hand on a Reel ("at most one pet" and a
+  sentence naming hands and legs), and director lines ("Film a home scene with …", "… holds a phone showing a checklist")
+  passed to the model. Now the counts are plain, body parts are never listed, director lines are cut to their subject, and
+  **the agent leaves the person out whenever there is an animal** (a person touching an animal is the small model's worst
+  case), with one bright commercial look; a slot naming nothing gets what the piece is about. A brand-kit "AI photo style"
+  form was built and removed the same day: the agent decides. Noted for every future change: the dashboard serves any
+  business on any domain; TommyAndFurry is only the test site.

@@ -6,7 +6,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { config } from '../../../config/index.js';
 import { HttpError } from '../../../utils/errors.js';
-import { imageInfo, videoInfo } from './media.js';
+import { audioInfo, imageInfo, videoInfo } from './media.js';
 
 /**
  * Images and videos uploaded from a person's computer (a Short on the laptop, a designed card).
@@ -19,10 +19,12 @@ import { imageInfo, videoInfo } from './media.js';
 
 export const MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_UPLOAD_VIDEO_BYTES = 1024 * 1024 * 1024;
+// A music track for the brand kit's library: a few minutes of MP3 is 3–10 MB
+export const MAX_UPLOAD_AUDIO_BYTES = 30 * 1024 * 1024;
 
-const EXTENSIONS = { png: 'png', jpg: 'jpg', gif: 'gif', webp: 'webp', mp4: 'mp4', mov: 'mov', webm: 'webm', pdf: 'pdf' };
+const EXTENSIONS = { png: 'png', jpg: 'jpg', gif: 'gif', webp: 'webp', mp4: 'mp4', mov: 'mov', webm: 'webm', pdf: 'pdf', mp3: 'mp3', m4a: 'm4a', wav: 'wav', ogg: 'ogg' };
 /** A stored file's name: 32 hex characters and a known extension. Anything else is not ours. */
-export const MEDIA_FILE = /^[0-9a-f]{32}\.(png|jpg|gif|webp|mp4|mov|webm|pdf)$/;
+export const MEDIA_FILE = /^[0-9a-f]{32}\.(png|jpg|gif|webp|mp4|mov|webm|pdf|mp3|m4a|wav|ogg)$/;
 
 export const mediaDir = () => config.media.dir;
 
@@ -132,6 +134,33 @@ export async function storeUpload(stream, { declaredType = '', name = null, toJp
   } catch (err) {
     await unlink(part).catch(() => {});
     // A dropped connection is the person's, not a bug
+    if (err instanceof HttpError) throw err;
+    if (err.code === 'ERR_STREAM_PREMATURE_CLOSE' || err.code === 'ECONNRESET' || err.code === 'ECONNABORTED') throw new HttpError(400, 'The upload was interrupted. Try again.');
+    throw err;
+  }
+}
+
+/**
+ * A music track for the brand kit's library (MP3, M4A, WAV or OGG), identified from its bytes. Returns
+ * `{ kind: 'audio', url, name, size, format, file }`; `file` is its path here, for reading its length.
+ */
+export async function storeAudio(stream, { declaredType = '', name = null } = {}) {
+  if (!/^audio\//i.test(declaredType) && declaredType !== 'application/octet-stream') throw new HttpError(415, 'Upload an audio file (MP3, M4A, WAV or OGG).');
+  const dir = mediaDir();
+  await mkdir(dir, { recursive: true });
+  const id = randomBytes(16).toString('hex');
+  const part = path.join(dir, `.${id}.part`);
+  try {
+    await pipeline(stream, byteLimit(MAX_UPLOAD_AUDIO_BYTES), createWriteStream(part, { flags: 'wx' }));
+    const { size } = await stat(part);
+    if (!size) throw new HttpError(400, 'The file is empty.');
+    const audio = audioInfo(await readHead(part, 64 * 1024));
+    if (!audio) throw new HttpError(415, 'That file is not an MP3, M4A, WAV or OGG track.');
+    const file = `${id}.${EXTENSIONS[audio.format]}`;
+    await rename(part, path.join(dir, file));
+    return { kind: 'audio', url: mediaUrl(file), name: cleanFileName(name) ?? file, size, format: audio.format, file: path.join(dir, file) };
+  } catch (err) {
+    await unlink(part).catch(() => {});
     if (err instanceof HttpError) throw err;
     if (err.code === 'ERR_STREAM_PREMATURE_CLOSE' || err.code === 'ECONNRESET' || err.code === 'ECONNABORTED') throw new HttpError(400, 'The upload was interrupted. Try again.');
     throw err;

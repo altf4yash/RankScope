@@ -37,6 +37,23 @@ export const GROUPS = [
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
 
+// The models a model setting offers in its list (`choices`); another id can still be typed ("Other"),
+// and is checked by the setting's own type as before
+const CLOUDFLARE_MODELS = [
+  { value: '@cf/black-forest-labs/flux-2-klein-4b', label: 'FLUX.2 klein 4B: best all round, about 40 a day (recommended)' },
+  { value: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix 1.0: most cinematic, only about 4 a day' },
+  { value: '@cf/black-forest-labs/flux-1-schnell', label: 'FLUX.1 schnell: fast, square photos only' },
+];
+const FAL_PHOTO_MODELS = [
+  { value: 'fal-ai/bytedance/seedream/v5/lite/text-to-image', label: 'Seedream 5.0 Lite: about $0.035 a photo (recommended)' },
+  { value: 'fal-ai/nano-banana', label: 'Nano Banana: about $0.04 a photo' },
+  { value: 'fal-ai/imagen4/preview/ultra', label: 'Imagen 4 Ultra: about $0.06 a photo' },
+];
+const FAL_VIDEO_MODELS = [
+  { value: 'fal-ai/veo3.1/fast', label: 'Veo 3.1 Fast: about $0.15 a second (recommended)' },
+  { value: 'fal-ai/veo3.1', label: 'Veo 3.1: about $0.40 a second' },
+];
+
 export const SETTINGS = [
   { key: 'ai.provider', group: 'ai', label: 'AI provider', type: 'select', options: ['perplexity', 'anthropic', 'gemini', 'openai'], env: 'AI_PROVIDER' },
   { key: 'ai.perplexity.apiKey', group: 'ai', label: 'Perplexity API key', type: 'secret', env: 'PERPLEXITY_API_KEY' },
@@ -79,9 +96,14 @@ export const SETTINGS = [
   { key: 'n8n.editorUrl', group: 'n8n', label: 'n8n editor address', type: 'url', env: 'N8N_EDITOR_URL', hint: 'Where people open n8n, e.g. https://n8n.regtechapi.in. Used for "Open in n8n" links.' },
 
   { key: 'media.pixabayApiKey', group: 'media', label: 'Pixabay API key', type: 'secret', env: 'PIXABAY_API_KEY', hint: 'Free: sign in at pixabay.com, then open pixabay.com/api/docs; the key is under Parameters.' },
+  { key: 'media.cloudflareAccountId', group: 'media', label: 'Cloudflare account ID', type: 'text', env: 'CLOUDFLARE_ACCOUNT_ID', pattern: /^[a-f0-9]{32}$/, patternHint: '32 letters and numbers (dash.cloudflare.com → Account home: the ⋯ menu beside the account → Copy account ID).', hint: 'Free AI photos (Workers AI, about 40 a day on the free plan).' },
+  { key: 'media.cloudflareApiToken', group: 'media', label: 'Cloudflare API token', type: 'secret', env: 'CLOUDFLARE_API_TOKEN', hint: 'dash.cloudflare.com → AI → Workers AI → Use REST API → Create a Workers AI API Token.' },
+  { key: 'media.cloudflareAccountId2', group: 'media', label: 'Cloudflare backup account ID', type: 'text', env: 'CLOUDFLARE_ACCOUNT_ID_2', pattern: /^[a-f0-9]{32}$/, patternHint: '32 letters and numbers, from the backup Cloudflare account.', hint: 'Optional. Used only when the main account\'s daily allowance is used up, until it resets (05:30 India time).' },
+  { key: 'media.cloudflareApiToken2', group: 'media', label: 'Cloudflare backup API token', type: 'secret', env: 'CLOUDFLARE_API_TOKEN_2', hint: 'Optional. The backup account\'s Workers AI API token.' },
+  { key: 'media.cloudflareImageModel', group: 'media', label: 'Cloudflare photo model', type: 'text', env: 'CLOUDFLARE_IMAGE_MODEL', choices: CLOUDFLARE_MODELS, pattern: /^@cf\/[a-z0-9][a-z0-9._/-]{2,120}$/i, patternHint: 'a Workers AI model id, e.g. @cf/black-forest-labs/flux-2-klein-4b.', hint: 'Free within each account\'s daily allowance; a heavier model makes fewer photos a day.' },
   { key: 'media.falApiKey', group: 'media', label: 'fal.ai API key', type: 'secret', env: 'FAL_KEY', hint: 'Premium AI photos and video clips. fal.ai → Dashboard → Keys. Pay as you go.' },
-  { key: 'media.falImageModel', group: 'media', label: 'fal.ai photo model', type: 'model', env: 'FAL_IMAGE_MODEL', hint: 'The fal endpoint id. Seedream 5.0 Lite (about $0.035 a photo) unless changed.' },
-  { key: 'media.falVideoModel', group: 'media', label: 'fal.ai video model', type: 'model', env: 'FAL_VIDEO_MODEL', hint: 'The fal endpoint id for the AI opening clip. Veo 3.1 Fast unless changed.' },
+  { key: 'media.falImageModel', group: 'media', label: 'fal.ai photo model', type: 'model', env: 'FAL_IMAGE_MODEL', choices: FAL_PHOTO_MODELS, hint: 'Paid, within each site\'s monthly premium budget.' },
+  { key: 'media.falVideoModel', group: 'media', label: 'fal.ai video model', type: 'model', env: 'FAL_VIDEO_MODEL', choices: FAL_VIDEO_MODELS, hint: 'The AI opening clip of a video. Paid, within each site\'s monthly premium budget.' },
   { key: 'media.sarvamApiKey', group: 'media', label: 'Sarvam AI API key', type: 'secret', env: 'SARVAM_API_KEY', hint: 'Indian voices for videos (English, Hindi, Marathi and more), about ₹2 a Reel. dashboard.sarvam.ai → API keys.' },
   { key: 'media.elevenLabsApiKey', group: 'media', label: 'ElevenLabs API key', type: 'secret', env: 'ELEVENLABS_API_KEY', hint: 'Premium voice and background music. elevenlabs.io → Developers → API keys.' },
 
@@ -138,6 +160,12 @@ export function parseValue(setting, raw) {
     case 'model':
       if (!MODEL.test(String(text ?? ''))) throw new Error(`${setting.label}: a model name is letters, numbers, dots, dashes, colons or slashes.`);
       return text;
+    case 'text': {
+      // Plain text checked against the setting's own pattern (an account id, a model path)
+      const value = String(text ?? '');
+      if (!setting.pattern.test(value)) throw new Error(`${setting.label}: ${setting.patternHint}`);
+      return value;
+    }
     case 'country': {
       const code = String(text ?? '').toUpperCase();
       if (!/^[A-Z]{2}$/.test(code)) throw new Error(`${setting.label}: two letters, e.g. IN.`);

@@ -426,7 +426,7 @@ through Zoho Social behind a connector interface. Design, decisions and per-phas
       premium fal.ai + ElevenLabs behind a budget, AI spend ledger)
 - [x] **M9 — Off-page SEO** (2026-10-08; free sources first; GA4 referral traffic and the paid competitor gap not built): see "M9 — Off-page SEO" below
 - [ ] **Later — Economical media** (started 2026-10-08: kinetic word-by-word captions and the Sarvam voice are built; free music,
-      Cloudflare photos and cheaper clip models remain) (decided 2026-10-08: the senior found fal.ai too costly; ~85% of a premium Reel's
+      2026-10-09: free AI photos through Cloudflare Workers AI and the free music library; cheaper clip models remain) (decided 2026-10-08: the senior found fal.ai too costly; ~85% of a premium Reel's
       ≈₹90 was the Veo opening clip). Free path as the default: Google Text-to-Speech (1M chars/month free on Chirp 3 HD,
       4M on WaveNet), Pixabay footage, kinetic word-by-word captions, a free royalty-free music library. Cheap extras only
       where they add real value: Sarvam AI Bulbul for Hindi/regional voices (₹30 per 10,000 chars), Cloudflare Workers AI
