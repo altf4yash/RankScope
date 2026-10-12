@@ -399,7 +399,7 @@ function Brief({ draft, evidence }) {
   return (
     <div className="space-y-4">
       <Panel>
-        <PanelHeader title="Why the agent chose this" description="Stored with the draft, so the choice stays auditable" />
+        <PanelHeader info="The evidence behind the topic: the gap, the competitors that cover it, and the searches or questions it can win." title="Why the agent chose this" description="Stored with the draft, so the choice stays auditable" />
         <div className="space-y-3 p-4">
           <ul className="space-y-1 text-[13px]">
             {(draft.brief?.rationale ?? []).map((reason) => (
@@ -422,7 +422,7 @@ function Brief({ draft, evidence }) {
 
       {evidence.competitorPages?.length > 0 && (
         <Panel>
-          <PanelHeader title="Competitor pages the brief pointed at" />
+          <PanelHeader info="Pages the writer was told to cover at least as well. They are read for structure, never copied." title="Competitor pages the brief pointed at" />
           <DataTable>
             <thead>
               <tr>
@@ -447,6 +447,7 @@ function Brief({ draft, evidence }) {
       {draft.content?.placeholders?.length > 0 && (
         <Panel>
           <PanelHeader
+            info="Facts the draft needs and the AI must not invent (prices, licence numbers, contacts). Fill them in, or add them to Brand → Facts."
             title="Supply before publishing"
             description="The generator marked these as facts it must not invent"
           />
@@ -462,7 +463,7 @@ function Brief({ draft, evidence }) {
       )}
 
       <Panel>
-        <PanelHeader title="Instructions given to the model" />
+        <PanelHeader info="The exact brief the writer received: the gap, the evidence and the rules. Useful to see why a draft came out as it did." title="Instructions given to the model" />
         <p className="p-4 text-[13px] leading-relaxed text-muted-foreground">{draft.brief?.notes}</p>
       </Panel>
     </div>

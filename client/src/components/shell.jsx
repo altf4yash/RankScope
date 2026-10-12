@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { InfoTip } from '@/components/InfoTip';
+import { helpForPath, termHelp } from '@/lib/help';
 import { cn } from '@/lib/utils';
 
 /**
@@ -27,9 +29,14 @@ export function PageLabelProvider({ value, children }) {
   return <PageLabelContext.Provider value={value}>{children}</PageLabelContext.Provider>;
 }
 
-/** Page title row. Tighter than a marketing header, and it carries the page's primary action. */
-export function PageTitle({ title, description, actions }) {
+/**
+ * Page title row. Tighter than a marketing header, and it carries the page's primary action. Its "i"
+ * explains the screen: `info` if given, else the screen's entry in `lib/help.js` (`info={null}` for none).
+ */
+export function PageTitle({ title, description, actions, info }) {
   const setLabel = useContext(PageLabelContext);
+  const { pathname } = useLocation();
+  const help = info === undefined ? helpForPath(pathname) : info;
 
   useEffect(() => {
     setLabel(title);
@@ -39,7 +46,10 @@ export function PageTitle({ title, description, actions }) {
   return (
     <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
-        <h1 className="truncate text-[19px] font-semibold leading-tight tracking-tight">{title}</h1>
+        <h1 className="flex min-w-0 items-center gap-2 text-[19px] font-semibold leading-tight tracking-tight">
+          <span className="truncate">{title}</span>
+          <InfoTip text={help} side="bottom" label={`About ${typeof title === 'string' ? title : 'this screen'}`} />
+        </h1>
         {description && <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -73,11 +83,16 @@ export function Panel({ className, children }) {
   return <div className={cn('overflow-hidden rounded-lg border bg-card', className)}>{children}</div>;
 }
 
-export function PanelHeader({ title, description, actions }) {
+/** A panel's title row. A known term (`lib/help.js`) gets its "i"; `info` gives one, `info={null}` removes it. */
+export function PanelHeader({ title, description, actions, info }) {
+  const help = info === undefined ? termHelp(title) : info;
   return (
     <div className="flex items-center justify-between gap-3 border-b px-4 py-2.5">
       <div className="min-w-0">
-        <h2 className="truncate text-[13px] font-semibold">{title}</h2>
+        <h2 className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold">
+          <span className="truncate">{title}</span>
+          <InfoTip text={help} />
+        </h2>
         {description && <p className="truncate text-xs text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
@@ -94,7 +109,9 @@ export function DataTable({ children, className }) {
   );
 }
 
-export function Th({ children, numeric, className }) {
+/** A column header. A known term (CTR, LCP, Strength…) gets its "i"; `info` gives one. */
+export function Th({ children, numeric, className, info }) {
+  const help = info === undefined ? termHelp(children) : info;
   return (
     <th
       className={cn(
@@ -103,7 +120,14 @@ export function Th({ children, numeric, className }) {
         className,
       )}
     >
-      {children}
+      {help ? (
+        <span className="inline-flex items-center gap-1">
+          {children}
+          <InfoTip text={help} className="size-3.5 [&_svg]:size-3" />
+        </span>
+      ) : (
+        children
+      )}
     </th>
   );
 }
@@ -154,10 +178,14 @@ export function StateDot({ tone = 'neutral', children }) {
 }
 
 /** Compact metric. A row of these replaces a grid of oversized stat cards. */
-export function Metric({ label, value, hint, tone, className }) {
+export function Metric({ label, value, hint, tone, className, info }) {
+  const help = info === undefined ? termHelp(label) : info;
   return (
     <div className={cn('min-w-0 px-4 py-3', className)}>
-      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span className="truncate">{label}</span>
+        <InfoTip text={help} className="size-3.5 [&_svg]:size-3" />
+      </div>
       <div className={cn('mt-0.5 text-xl font-semibold tabular-nums leading-none', tone)}>{value}</div>
       {hint && <div className="mt-1 truncate text-xs text-muted-foreground">{hint}</div>}
     </div>

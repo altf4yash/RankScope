@@ -22,7 +22,7 @@ import { accountsOf } from '../integrations/n8n/shape.js';
 import { setupN8n } from '../integrations/n8n/setup.js';
 import { recentInbound } from '../services/marketing/inbound/index.js';
 import { getDashboard, saveNumbers, saveTargets } from '../services/marketing/dashboard/index.js';
-import { collectResults } from '../services/marketing/dashboard/collect.js';
+import { collectResults, liveProfiles, refreshProfiles } from '../services/marketing/dashboard/collect.js';
 import { publishingStore } from '../store/publishingStore.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
@@ -194,6 +194,18 @@ export const marketingPublishingController = {
   async collect(req, res) {
     const site = await findSite(req.params.id);
     res.json({ collected: await collectResults(site, req.actor), dashboard: await getDashboard(site) });
+  },
+
+  /** GET /profiles — the live social profiles n8n last read (Facebook Page, Instagram, YouTube). */
+  async profiles(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await liveProfiles(site));
+  },
+
+  /** POST /profiles/refresh — reads them again now, to confirm a change a person just made. */
+  async refreshProfiles(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await refreshProfiles(site, req.actor));
   },
 
   /** PUT /dashboard/targets `{ followers?, viewsPerPost?, likesPerPost?, watchMinutesPerVideo? }` */

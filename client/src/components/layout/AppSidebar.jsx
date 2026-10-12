@@ -23,6 +23,7 @@ import {
   Telescope,
   TrendingUp,
 } from 'lucide-react';
+import { helpForPath } from '@/lib/help';
 import { cn } from '@/lib/utils';
 
 /**
@@ -82,6 +83,8 @@ function NavItem({ to, label, icon: Icon, end, match, onNavigate }) {
   const active = (isActive) => (match ? match.test(pathname) : isActive);
   return (
     <NavLink
+      // The browser's own delayed hint, from the same help text as the page titles
+      title={helpForPath(to) ?? undefined}
       to={to}
       end={end}
       onClick={onNavigate}

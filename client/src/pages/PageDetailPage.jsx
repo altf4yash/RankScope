@@ -19,6 +19,7 @@ import { api } from '@/lib/api';
 import { formatBytes, formatMs, formatNumber, pathOf } from '@/lib/format';
 import { PILLARS } from '@/lib/pillars';
 import { cn } from '@/lib/utils';
+import { InfoTip } from '@/components/InfoTip';
 
 function LengthHint({ length, min, max }) {
   if (!length) return null;
@@ -54,7 +55,7 @@ function OverviewTab({ page }) {
     <div className="grid gap-6 xl:grid-cols-2">
       <Card>
         <CardHeader>
-          <CardTitle>Meta tags</CardTitle>
+          <CardTitle>Meta tags <InfoTip text="The title and description Google shows in results, plus canonical and robots tags that control indexing." className="ml-1" /></CardTitle>
           <CardDescription>What search engines read from the head</CardDescription>
         </CardHeader>
         <CardContent>
@@ -119,7 +120,7 @@ function OverviewTab({ page }) {
 
         <Card>
           <CardHeader>
-            <CardTitle>Social previews</CardTitle>
+            <CardTitle>Social previews <InfoTip text="Open Graph and Twitter tags: the title, description and picture shown when the page is shared." className="ml-1" /></CardTitle>
             <CardDescription>Open Graph & Twitter Card tags</CardDescription>
           </CardHeader>
           <CardContent>
@@ -141,7 +142,7 @@ function OverviewTab({ page }) {
         {meta.hreflang.length > 0 && (
           <Card>
             <CardHeader>
-              <CardTitle>hreflang</CardTitle>
+              <CardTitle>hreflang <InfoTip text="Tags telling Google which language or country each version of the page is for." className="ml-1" /></CardTitle>
             </CardHeader>
             <CardContent>
               <dl>
@@ -162,7 +163,7 @@ function HeadingsTab({ headings }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Heading outline</CardTitle>
+        <CardTitle>Heading outline <InfoTip text="The H1–H6 structure. One H1, then H2s and H3s in order, helps search engines and AI follow the page." className="ml-1" /></CardTitle>
         <CardDescription className="flex flex-wrap gap-2 pt-1">
           {Object.entries(headings.counts).map(([tag, count]) => (
             <Badge key={tag} variant="outline" className={cn('uppercase', tag === 'h1' && count !== 1 && 'border-amber-500/30 text-amber-700')}>
@@ -358,7 +359,7 @@ function SchemaTab({ schema }) {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Detected types</CardTitle>
+          <CardTitle>Detected types <InfoTip text="The schema.org types found on the page (Article, FAQPage, Organization…). They tell search engines and AI what the page is." className="ml-1" /></CardTitle>
           <CardDescription>
             {schema.jsonLdCount} JSON-LD block(s) · {schema.microdata.length} Microdata type(s) · {schema.rdfa.length} RDFa type(s)
           </CardDescription>

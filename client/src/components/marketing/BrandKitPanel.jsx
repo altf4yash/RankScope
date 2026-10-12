@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { PremiumKitSection } from './PremiumKitSection';
 import { MusicLibrarySection } from './MusicLibrarySection';
 import { confirmAction } from '@/components/confirm';
+import { useAssistantFields } from '@/lib/assistant';
 
 /**
  * Brand → Brand kit (M8): how the images the agent draws look. The preview is drawn by the server from
@@ -131,22 +132,40 @@ export function BrandKitPanel({ siteId }) {
 
   useEffect(() => () => previewUrl.current && URL.revokeObjectURL(previewUrl.current), []);
 
-  if (!data || !draft) return null;
-  const setColor = (key, value) => setDraft((current) => ({ ...current, colors: { ...current.colors, [key]: value } }));
-
+  // Saved from the latest draft: the assistant's "Apply & save" saves right after applying
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const save = async () => {
     setBusy('save');
     try {
-      const next = await api.saveBrandKit(siteId, draft);
+      const next = await api.saveBrandKit(siteId, draftRef.current);
       setData(next);
       setDraft(editable(next.kit));
       toast.success('Brand kit saved');
+      return true;
     } catch (err) {
       toast.error(err.message);
+      return false;
     } finally {
       setBusy(null);
     }
   };
+
+  const put = (key) => (value) => setDraft((current) => (current ? { ...current, [key]: String(value) } : current));
+  useAssistantFields(
+    draft
+      ? [
+          { id: 'kit.footer', label: 'Brand kit: footer line printed on every image', value: draft.footer ?? '', limit: 120, apply: put('footer') },
+          // A handle and a phone number belong to the business: only what it gave
+          { id: 'kit.handle', label: 'Brand kit: social handle', value: draft.handle ?? '', limit: 60, fact: true, apply: put('handle') },
+          { id: 'kit.phone', label: 'Brand kit: phone on the poster', value: draft.phone ?? '', limit: 30, fact: true, apply: put('phone') },
+        ]
+      : [],
+    { save, dirty: Boolean(dirty) },
+  );
+
+  if (!data || !draft) return null;
+  const setColor = (key, value) => setDraft((current) => ({ ...current, colors: { ...current.colors, [key]: value } }));
 
   const uploadLogo = async (file) => {
     if (!file) return;
@@ -179,6 +198,7 @@ export function BrandKitPanel({ siteId }) {
   return (
     <Panel>
       <PanelHeader
+        info="Colours, fonts, logo, voice and music the media agent uses for cards, slides and videos."
         title="Brand kit"
         description="How the slides and cards the agent draws look. Every image uses these colours, fonts, your logo and the footer line."
         actions={

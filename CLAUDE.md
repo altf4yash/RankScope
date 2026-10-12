@@ -558,6 +558,13 @@ client/src/
   being told the provider may treat a second free account as getting around its limit) is tried only when the main one
   answers with a used-up allowance (429); the main one is then skipped until 00:00 UTC (`spentUntil`, in memory). Any other
   refusal (a bad token) is reported as it is, without trying the backup.
+- **Google Flow cannot be automated (tried and removed, 2026-10-12).** A worker driving a signed-in Chrome (Puppeteer) got
+  everything up to Generate right (Video · 9:16 · Veo 3.1 Lite · x1, 10 credits), and the first real clip came back "Failed:
+  We noticed some unusual activity": Google's bot detection. **Never work around it** (stealth plugins, hiding the automation
+  flag, Selenium instead, faking a person), on any account, even a throwaway one. All of it was removed at the user's request,
+  with its migration 024 (run only on the dev machine; table and `schema_migrations` row dropped), so 024 is free. The
+  allowed automatic route is Veo on Vertex AI (paid per second; the $300 Google Cloud trial covers it); the free route is a
+  person pressing Generate in Flow and uploading the clips.
 - **A video's scenes are chosen automatically (2026-10-09)** (`video/scenes.js` `pickScenes`, called by the render; nothing
   stored, nothing to review). Found live: scenes got stock clips unrelated to their line, because a clip was taken when its
   tags named one searched word and the searches fell back to "dog". Each scene now gets: a stock clip on a **strong match**
@@ -599,7 +606,42 @@ client/src/
 - **A task can only use the frequencies it declares** (`frequencies` in `automation/schedule.js`); `continuous` (every
   tick) exists for publishing only.
 - **For multi-line patches with backticks, use a quoted heredoc** (`cat > file <<'EOF'`) or the Write/Edit tools.
+- **The toolkit is self-filling** (`services/marketing/tools/suggest.js`): a new tool needs a `FILLERS` entry (what the app
+  can fill, with where it came from) and, if it should be suggested, a rule in `recommendTools`. A tool is recommended only
+  when every required field is filled, and never twice for the same input. Only actions that add to-do rows may be `auto: true`.
+- **Every screen explains itself through one glossary, `client/src/lib/help.js`.** `PageTitle` shows the screen's entry
+  (`helpForPath`, matched on the URL; the sidebar's hover hint reads the same text). `PanelHeader`, `Metric`, `StatCard` and `Th`
+  look their label up in `TERMS` (`termHelp`), so a known term (SEO, CTR, LCP, Strength…) gets its "i" everywhere. A new screen
+  needs a `PAGES` entry; a label that means something particular on one screen takes `info="…"` where it is used (`info={null}`
+  removes one). Only add a word to `TERMS` if it means the same thing on every screen.
+- **A click must show its result where the person is looking.** Anything that opens or changes content off-screen (a form
+  further down, a result that arrives, an editor opening in place of a row) goes through `lib/reveal.js`: `reveal(el)` after it
+  renders, or `useRevealOnMount()` on an inline editor, which scrolls it fully into view and puts the cursor in it (desktop only).
+  Found 2026-10-12: Tools → Review changed the form below the fold and looked like it did nothing; editing the last fact
+  opened its editor at the top of the list. Test such clicks at a short window (1349×600), not only 1440×900.
+- **Directories are code's, never a model's** (`services/marketing/directories/catalog.js`). Add one only after opening its
+  `submitUrl` live (a 403 is bot protection; a 404 or a bad certificate is not added: Yellow Pages India failed TLS). Industry
+  words must be specific phrases: "agency" matched "Insurance agency" to Clutch, and a "Health" category matched a doctors'
+  directory. Match on industry, categories, offering names and the keyword, never on summaries or descriptions.
+- **Never let a model decide who is a competitor.** Asked to flag rivals, it dropped Indiatimes and Moneycontrol from the
+  Backlink Planner. Exclusion is the Competitors screen's list (`kind: 'competitor'`, `status: 'tracked'`) and a one-click
+  "It's a competitor" that adds to it.
+- **A tool must meet the M10 standard** (ROADMAP): real targets (catalog or grounded search, every link opened), each target's
+  own fields filled from verified data, one click to act, tracked and verified, paginated. A tool that only writes advice is
+  not done.
+- **No hover pop-ups on controls.** Explanations go in a small `InfoTip` "i" (opens after a delay or on a tap, never on focus)
+  or as a line of text; wrapping tabs, nav items or chips in tooltips was tried and rejected as noise, and so was flashing a
+  ring around a section after a jump. Also: Radix `asChild` joins `className` as a string, so it breaks NavLink's function
+  `className`; and `setSearchParams` updates a URL-derived tab one render later, so an effect waiting on the new tab must check it.
   Inside `node -e "..."`, Bash runs backticks as commands and silently drops the text between them.
+
+- **The AI assistant (M11, `services/assistant/`) reads through tools and acts through actions, never around them.** The model
+  misreads or skips lookups, so `chooseLookups` prefetches by the question's words and the screen (at most 3) before the loop.
+  A value for a field that is on the screen is a **fill** (the person applies it and saves); `cleanAnswer` turns an
+  `update_brand` for an on-screen field into a fill and drops unknown actions, tool ids not in `TOOL_IDS`, and links that are not
+  app paths (`isAppPath`/`APP_PATHS`: add a new screen there). A fact found on the web is never "verified": only the person's
+  answer to a question card is saved as a fact. New screens register fields with `useAssistantFields` (mark a field only the business can supply `fact: true`: code drops a fill not in a verified fact or the person's words; a modal dialog cannot be filled; label as "Name (instructions)", the card shows the name only; a list of rows declares `columns` (`services/assistant/rows.js` shapes every line in code: found live, the model sent objectives as plain sentences and every metric came out blank), and comma lists of choices go through `pickChoices`; a screen passes `{ save, dirty }` so the card offers "Apply & save" and shows Saved; a tool run's values go through `toolValues`/`missingFor` (the model keyed them "tool.news"); assistant confirmations are never `destructive`); a screen whose data an
+  action changes listens with `useDataChanged(kind, reload)`. Its spend is feature `assistant`, capped daily (`assistant.dailyUsd`).
 
 ## Verifying UI changes
 

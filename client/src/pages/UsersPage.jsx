@@ -242,7 +242,7 @@ export function UsersSection() {
       <AddPerson busy={busy} run={run} onLink={setLink} />
 
       <Panel>
-        <PanelHeader title={`People (${data.users.length})`} />
+        <PanelHeader info="Viewers can look, editors can change things, approvers can also approve content for publishing, and admins manage keys and people." title={`People (${data.users.length})`} />
         <ul className="divide-y">
           {data.users.map((user) => {
             const me = user.id === actor?.id;

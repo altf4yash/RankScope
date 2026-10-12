@@ -17,6 +17,8 @@ import { generatePlan, listPlans } from '../marketing/planning/index.js';
 import { runResearch } from '../marketing/research/index.js';
 import { runPublishing } from '../marketing/publishing/index.js';
 import { runLinkChecks } from '../marketing/links/index.js';
+import { runRecommendedTools } from '../marketing/tools/index.js';
+import { runInbox } from '../marketing/inbox/index.js';
 import { runBacklinkTask, runMentionTask } from '../offpage/index.js';
 import { metricsStore } from '../../store/metricsStore.js';
 import { isTrendResearchConfigured } from '../marketing/research/trends.js';
@@ -194,6 +196,14 @@ const RUNNERS = {
     const run = await runResearch(site, { includeTrends: isTrendResearchConfigured(), actor });
     const { plan, items } = await generatePlan(site, { weekStart: nextMonday, weeks: 1, researchRunId: run.id }, actor);
     return `planned ${items.length} posts for the week of ${plan.periodStart}, waiting for review`;
+  },
+  // Nothing new is a finished run, not a skip (a skip is re-checked every 15 minutes)
+  inbox: (site) => runInbox(site, agentActor('marketing-inbox')),
+  toolkit: async (site) => {
+    const result = await runRecommendedTools(site, agentActor('marketing-tools'));
+    // Nothing new is a finished run, not a skip: a skip is re-checked every 15 minutes, and each check builds the brand context
+    if (!result.recommended) return 'no tool had anything new to work on';
+    return result.ran.length ? `ran ${result.ran.join(', ')}` : `${result.recommended} recommended tool(s) could not run`;
   },
   // Confirms scheduled posts went out, recovers interrupted ones, retries passing failures. Only ever
   // acts on pieces a person approved and scheduled

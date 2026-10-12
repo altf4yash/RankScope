@@ -79,6 +79,7 @@ export const humaniserTool = {
     { key: 'platform', label: 'Platform', kind: 'platform', default: 'instagram' },
     { key: 'who', label: 'Who is it from?', kind: 'select', options: HUMANISE_VOICES, default: HUMANISE_VOICES[0] },
     { key: 'text', label: 'Text to humanise', kind: 'textarea', required: true, max: 6000 },
+    { key: 'piece', label: 'Draft', kind: 'piece' },
   ],
   schema: humaniseSchema,
   prompt: (values, context) =>
@@ -97,6 +98,8 @@ export const humaniserTool = {
       '"""',
     ].join('\n'),
   finish: finishHumanise,
+  // Only offered when the text came from a draft (the app filled `piece`)
+  actions: [{ id: 'applyToPiece', label: 'Apply the rewrite to the draft', needsInput: 'piece' }],
   title: (values) => `Humanised ${platformName(values.platform)} text · ${values.text.slice(0, 50)}`,
 };
 
@@ -170,6 +173,7 @@ export const viralityTool = {
     { key: 'platform', label: 'Platform', kind: 'platform', options: VIRALITY_PLATFORMS, default: 'instagram' },
     { key: 'draft', label: 'Your draft post', kind: 'textarea', required: true, max: 6000 },
     { key: 'keyword', label: 'Search keyword (optional)', kind: 'text', placeholder: 'What people type to find this' },
+    { key: 'piece', label: 'Draft', kind: 'piece' },
   ],
   schema: viralitySchema,
   prompt: (values, context) => {
@@ -195,5 +199,6 @@ export const viralityTool = {
       .join('\n');
   },
   finish: finishVirality,
+  actions: [{ id: 'applyToPiece', label: 'Apply the stronger version to the draft', needsInput: 'piece' }],
   title: (values) => `Virality check: ${platformName(values.platform)} · ${values.draft.slice(0, 50)}`,
 };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronDown, Lightbulb, Loader2, Plus, Trash2, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { AreaField, SelectField, TextField, humanize } from './fields';
 import { PlatformBadge } from './PlanCalendar';
 import { confirmAction } from '@/components/confirm';
+import { useAssistantFields } from '@/lib/assistant';
 
 /**
  * Every idea, wherever it is: in the backlog waiting for a plan, scheduled in one, rejected, or done.
@@ -30,19 +31,36 @@ function NewIdea({ siteId, platforms, onDone }) {
   const [form, setForm] = useState({ title: '', angle: '', platform: platforms[0] ?? 'linkedin', priority: 'medium' });
   const [saving, setSaving] = useState(false);
   const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  useAssistantFields([
+    { id: 'idea.title', label: 'New idea: the idea', value: form.title, limit: 200, apply: set('title') },
+    { id: 'idea.angle', label: 'New idea: angle (what the post shows or argues)', value: form.angle, limit: 600, apply: set('angle') },
+    { id: 'idea.platform', label: 'New idea: platform', value: form.platform, options: platforms, apply: set('platform') },
+    { id: 'idea.priority', label: 'New idea: priority', value: form.priority, options: ['high', 'medium', 'low'], apply: set('priority') },
+  ], { save: () => persist(), dirty: true });
 
-  const submit = async (event) => {
-    event.preventDefault();
+  const formRef = useRef(form);
+  formRef.current = form;
+  const persist = async () => {
+    if (!formRef.current.title.trim()) {
+      toast.error('An idea needs a title before it can be added.');
+      return false;
+    }
     setSaving(true);
     try {
-      await api.createMarketingIdea(siteId, form);
+      await api.createMarketingIdea(siteId, formRef.current);
       toast.success('Idea added to the backlog; the next plan schedules it first');
       await onDone(true);
+      return true;
     } catch (err) {
       toast.error(err.message);
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+  const submit = (event) => {
+    event.preventDefault();
+    persist();
   };
 
   return (
@@ -146,6 +164,7 @@ export function IdeasPanel({ siteId, ideas, platforms, onChanged }) {
   return (
     <Panel>
       <PanelHeader
+        info="Post ideas from the planner, each tied to an opportunity. Accept one and it goes on the calendar for the content agent."
         title="Ideas"
         description="Each one points at the research evidence behind it"
         actions={

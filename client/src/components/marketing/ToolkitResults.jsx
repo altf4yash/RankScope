@@ -7,6 +7,12 @@ import { DataTable, Panel, PanelHeader, Td, Th, scoreTone } from '@/components/s
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { PlatformBadge } from './PlanCalendar';
+import { DirectoryKitResult } from './DirectoryKit';
+import { BacklinkPlannerResult } from './BacklinkPlanner';
+import { SocialProfilesResult } from './SocialProfiles';
+import { KeywordMapResult } from './KeywordMap';
+import { PressOutlets } from './PressOutlets';
+import { ConversationsResult } from './Conversations';
 
 /** The run a result belongs to, so a ready-to-paste post can be sent to Content from wherever it is shown. */
 export const ToolRunContext = createContext(null);
@@ -69,7 +75,7 @@ function SendToContent({ block }) {
  * a rewrite added or dropped. None of it is the model grading itself.
  */
 
-async function copyText(text) {
+export async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
     toast.success('Copied');
@@ -78,7 +84,7 @@ async function copyText(text) {
   }
 }
 
-function CopyButton({ text, label = 'Copy' }) {
+export function CopyButton({ text, label = 'Copy' }) {
   const [done, setDone] = useState(false);
   return (
     <Button
@@ -517,6 +523,8 @@ function QualifyResult({ output }) {
 }
 
 function DirectoryResult({ output }) {
+  // Version 2: the catalog with each directory's own form; older runs keep the view they were made for
+  if (output.version === 2) return <DirectoryKitResult output={output} />;
   const napText = Object.values(output.nap).join('\n');
   return (
     <div className="space-y-4">
@@ -586,6 +594,8 @@ function DirectoryResult({ output }) {
 }
 
 function BacklinksResult({ output }) {
+  // Version 2: real pages with their contacts and tracker steps; older runs keep the view they were made for
+  if (output.version === 2) return <BacklinkPlannerResult output={output} />;
   return (
     <div className="space-y-4">
       <Panel>
@@ -645,4 +655,15 @@ export const TOOLKIT_RENDERERS = {
   qualify: QualifyResult,
   directory: DirectoryResult,
   backlinks: BacklinksResult,
+  // Version 2 reads the live profiles; older runs answered in the sections shape
+  // Version 2 adds the outlets and wire services under the release
+  pr: ({ output }) => (
+    <div className="space-y-4">
+      <SectionsResult output={output} />
+      {output.version === 2 && <PressOutlets output={output} />}
+    </div>
+  ),
+  comment: ({ output }) => (output.version === 2 ? <ConversationsResult output={output} /> : <SectionsResult output={output} />),
+  keywords: ({ output }) => (output.version === 2 ? <KeywordMapResult output={output} /> : <SectionsResult output={output} />),
+  socialseo: ({ output }) => (output.version === 2 ? <SocialProfilesResult output={output} /> : <SectionsResult output={output} />),
 };

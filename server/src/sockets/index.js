@@ -18,5 +18,12 @@ export function registerSocketHandlers(io) {
     socket.on('crawl:unsubscribe', (jobId) => {
       if (typeof jobId === 'string') socket.leave(jobRoom(jobId));
     });
+    // M11: an assistant question's live status ("Reading Search Console…")
+    socket.on('assistant:subscribe', (requestId) => {
+      if (typeof requestId === 'string' && /^[a-z0-9-]{8,64}$/i.test(requestId)) socket.join(`assistant:${requestId}`);
+    });
+    socket.on('assistant:unsubscribe', (requestId) => {
+      if (typeof requestId === 'string') socket.leave(`assistant:${requestId}`);
+    });
   });
 }

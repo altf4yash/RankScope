@@ -1,6 +1,7 @@
 import { newFigures } from '../quality/reach.js';
 import { sectionsTool } from './sections.js';
 import { humanTells, platformName, platformNames } from './style.js';
+import { findDiscussions } from '../comments/index.js';
 
 /**
  * Toolkit, "Create": Viral Kit, Hook Extractor, Comment Drafter and Story Builder (Postroom's VK, HX,
@@ -56,6 +57,8 @@ export const viralKitTool = sectionsTool({
     'Post and test: bullets on when to post, two variants to test against each other (Trial Reels shows a Reel to non-followers first), and what number at 24 hours means it is working.',
   ],
   postsIn: /caption/i,
+  // M10: the answer becomes ideas in the plan, not text to copy
+  actions: [{ id: 'addIdeas', label: 'Add to the plan' }],
   title: (values) => `Viral kit: ${values.format} · ${values.topic.slice(0, 60)}`,
 });
 
@@ -89,6 +92,8 @@ export const hookExtractorTool = sectionsTool({
     }
     return out;
   },
+  // M10: the answer becomes ideas in the plan, not text to copy
+  actions: [{ id: 'addIdeas', label: 'Add to the plan' }],
   title: (values) => `Hooks (${values.count}) for ${platformNames(values.platforms)}`,
 });
 
@@ -97,7 +102,7 @@ export const hookExtractorTool = sectionsTool({
 
 export const COMMENT_INTENTS = ['Add value / insight', 'Ask a smart question', 'Respectfully disagree', 'Congratulate', 'Share a related experience'];
 
-export const commentDrafterTool = sectionsTool({
+const commentSections = sectionsTool({
   id: 'comment',
   group: 'Create',
   name: 'Comment Drafter',
@@ -129,6 +134,64 @@ export const commentDrafterTool = sectionsTool({
   },
   title: (values) => `Comments for a ${platformName(values.platform)} post · ${values.intent}`,
 });
+
+/** Find mode: a comment for each conversation found. Pure. */
+const discussionSchema = {
+  type: 'object',
+  properties: {
+    comments: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }, why: { type: 'string' } }, required: ['id', 'options', 'why'] } },
+  },
+  required: ['comments'],
+};
+
+/** Code's pass in find mode: links removed from every comment, the conversations kept as found. Pure. */
+export function finishDiscussions(data, values, context = {}) {
+  const targets = context.prepared?.targets ?? [];
+  const written = new Map((data?.comments ?? []).map((row) => [String(row.id), row]));
+  return {
+    version: 2,
+    topic: values.topic || null,
+    note: context.prepared?.note ?? null,
+    targets: targets.map((target) => {
+      const row = written.get(target.id);
+      const options = (row?.options ?? []).map((text) => String(text ?? '').replace(URL_IN_TEXT, '').replace(/[ \t]{2,}/g, ' ').trim()).filter(Boolean).slice(0, 3);
+      return { ...target, options, why: String(row?.why ?? '').trim() || null };
+    }),
+  };
+}
+
+/**
+ * Comment Drafter (M10): with a pasted post, comments for it (as before); with none, it finds recent
+ * conversations where the audience is and writes a comment for each, to open and post.
+ */
+export const commentDrafterTool = {
+  ...commentSections,
+  job: 'Finds recent public conversations where your audience talks about your topics (Reddit, Quora, LinkedIn, forums, blogs) and drafts a helpful comment for each, with a link to open it. Or paste one post and get comments for it.',
+  note: 'Comments never pitch and never carry links; any link the model adds is removed. Post them yourself: no platform lets an app comment on other people’s posts.',
+  fields: [
+    { key: 'topic', label: 'What to look for', kind: 'text', placeholder: 'e.g. pet insurance claims', hint: 'Used when no post is pasted below.' },
+    { key: 'platform', label: 'Platform', kind: 'platform', default: 'linkedin' },
+    { key: 'post', label: 'Or paste one post to comment on (optional)', kind: 'textarea' },
+    { key: 'author', label: 'Who wrote it? (optional)', kind: 'text', placeholder: 'e.g. a vet with 40k followers' },
+    { key: 'intent', label: 'Your intent', kind: 'select', options: COMMENT_INTENTS, default: COMMENT_INTENTS[0] },
+  ],
+  prepare: async (values, context, site) => (values.post ? { targets: [], note: null, costUsd: null } : findDiscussions(site, { topic: values.topic, country: context.brand.country, audience: (context.brand.personas ?? []).map((persona) => persona.name).join(', ') })),
+  schema: (values) => (values.post ? commentSections.schema : discussionSchema),
+  prompt: (values, context) => {
+    if (values.post) return commentSections.prompt(values, context);
+    const targets = context.prepared?.targets ?? [];
+    return [
+      context.digest,
+      '',
+      `# Task: comments to join these conversations, as ${context.brand?.name ?? 'the business'}. Intent: ${values.intent}.`,
+      'For each conversation: 2 or 3 comment options (one short, one fuller) that answer or add something specific from what the business knows, in the voice of a helpful expert. Never pitch, never include a link, never claim a figure that is not in the digest. why: one line on why this one is worth joining.',
+      targets.length ? '' : 'There are no conversations: return an empty list.',
+      ...targets.map((target) => `- ${target.id} | ${target.where} | ${target.title} | ${(target.summary || target.snippet || '').slice(0, 300)}`),
+    ].join('\n');
+  },
+  finish: (data, values, context) => (values.post ? commentSections.finish(data, values, context) : finishDiscussions(data, values, context)),
+  title: (values) => (values.post ? commentSections.title(values) : `Conversations to join: ${values.topic || 'brand topics'}`),
+};
 
 // ---------------------------------------------------------------------------------------------------
 // Story Builder (structured: frames)
@@ -220,5 +283,7 @@ export const storyBuilderTool = {
       'Also: a Highlight to save it to (name of 15 characters or fewer, and a cover idea), the DM to send people who vote, reply or react, and when to post as a starting point to test.',
     ].join('\n'),
   finish: finishStories,
+  // M10: the answer becomes ideas in the plan, not text to copy
+  actions: [{ id: 'addIdeas', label: 'Add to the plan' }],
   title: (values) => `${platformName(values.platform)} Story (${values.frames} frames) · ${values.topic.slice(0, 50)}`,
 };

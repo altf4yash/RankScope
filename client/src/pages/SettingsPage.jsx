@@ -208,6 +208,7 @@ function SiteSettings({ siteId, sites }) {
 
       <Panel>
         <PanelHeader
+          info="Each task, how often it runs for this site and what it costs. Paid tasks are off until you turn them on; Pause all stops everything."
           title="What the agent does on its own"
           description="Checked every 15 minutes. A task that has never run goes first."
           actions={

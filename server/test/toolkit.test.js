@@ -73,9 +73,14 @@ describe('the sections shape', () => {
     assert.deepEqual(hooks.sections[0].copy[0].invented, ['73%']);
     assert.equal(hooks.sections[0].copy[1].invented, undefined);
 
-    const comments = commentDrafterTool.finish({ summary: '', sections: [{ heading: 'Comments', text: '', bullets: [], table: { columns: [], rows: [] }, copy: [{ label: 'Short', platform: 'linkedin', text: 'Great point, more at https://acme.in/blog' }] }] }, {}, {});
+    const comments = commentDrafterTool.finish({ summary: '', sections: [{ heading: 'Comments', text: '', bullets: [], table: { columns: [], rows: [] }, copy: [{ label: 'Short', platform: 'linkedin', text: 'Great point, more at https://acme.in/blog' }] }] }, { post: 'Their post' }, {});
     assert.equal(comments.sections[0].copy[0].text, 'Great point, more at');
     assert.match(comments.sections[0].copy[0].removed, /link was removed/);
+    // Find mode (no post pasted): one entry per conversation found, links removed from every option
+    const found = commentDrafterTool.finish({ comments: [{ id: 't1', options: ['Good question, see www.acme.in', 'Claims take 7 days'], why: 'Active thread' }, { id: 'zz', options: ['invented'], why: '' }] }, { topic: 'claims' }, { prepared: { targets: [{ id: 't1', title: 'How long do claims take?', url: 'https://reddit.com/r/x', where: 'Reddit' }] } });
+    assert.equal(found.version, 2);
+    assert.equal(found.targets.length, 1, 'only conversations the app found');
+    assert.equal(found.targets[0].options[0], 'Good question, see');
   });
 
   test('a press release figure nobody gave is flagged, and so is an unmarked quote', () => {
@@ -201,38 +206,42 @@ describe('structured tools: code fixes what the model cannot be trusted with', (
     assert.equal(finishQualify({ segment: '', intent: 'maybe' }, { platform: 'x', message: 'hi' }, {}).intent, 'warm');
   });
 
-  test('directory kit: name, address and phone from verified facts; real domains only, one each', () => {
-    const brand = { name: 'Acme', domain: 'acme.in', facts: [{ key: 'phone', label: 'Phone', value: '+91 20 1234 5678' }] };
+  test('directory kit: every directory from the catalog, its fields from verified facts, the tracker marked', () => {
+    const brand = { name: 'Acme', domain: 'acme.in', market: 'IN', industry: 'Insurance', categories: ['pet'], facts: [{ key: 'phone', label: 'Phone', value: '+91 20 1234 5678' }] };
     assert.deepEqual(napFrom(brand), { name: 'Acme', address: '[add in Brand → Facts]', phone: '+91 20 1234 5678', email: '[add in Brand → Facts]', website: 'https://acme.in' });
     const out = finishDirectory(
-      {
-        descriptions: { short: 'x'.repeat(170), medium: 'ok', long: 'ok' },
-        categories: [],
-        keywords: [],
-        directories: [
-          { name: 'JustDial', url: 'https://www.justdial.com/', type: 'Local', priority: 'low', cost: 'free', fill: '' },
-          { name: 'JustDial again', url: 'justdial.com', type: 'Local', priority: 'High', cost: 'Free', fill: '' },
-          { name: 'Made up', url: 'not a domain', type: 'Local', priority: 'High', cost: 'Free', fill: '' },
-          { name: 'Crunchbase', url: 'crunchbase.com', type: 'Startup', priority: 'High', cost: 'Freemium', fill: '' },
-        ],
-        rules: [],
-      },
-      {},
-      { brand, links: [{ siteUrl: 'crunchbase.com' }] },
+      { descriptions: [{ limit: 750, text: 'Acme helps pet owners compare insurance. Visit acme.in or call +91 20 1234 5678.' }], taglines: [], categories: [{ id: 'google-business', category: 'Insurance broker' }], defaultCategory: 'Insurance agency', services: ['Pet insurance'], keywords: [] },
+      { keyword: 'pet insurance' },
+      { brand, links: [{ siteUrl: 'justdial.com' }] },
     );
-    assert.deepEqual(out.directories.map((row) => row.url), ['crunchbase.com', 'justdial.com']);
-    assert.equal(out.directories[0].tracked, true);
-    assert.equal(out.dropped, 2);
-    assert.equal(out.descriptions.short.over, true);
-    assert.deepEqual(out.napMissing, ['address', 'email']);
+    assert.equal(out.version, 2);
+    const google = out.directories.find((row) => row.id === 'google-business');
+    assert.equal(google.fields.find((field) => field.key === 'category').value, 'Insurance broker');
+    assert.doesNotMatch(google.fields.find((field) => field.key === 'description').value, /acme\.in|1234/, 'no links or phone numbers on Google');
+    assert.equal(google.fields.find((field) => field.key === 'phone').value, '+91 20 1234 5678');
+    assert.ok(google.missing.includes('address'));
+    assert.equal(out.directories.find((row) => row.id === 'justdial').tracked, true);
+    assert.equal(out.directories.find((row) => row.id === 'facebook-page').fields.find((field) => field.key === 'category').value, 'Insurance agency');
   });
 
-  test('backlinks: the avoid list is always complete', () => {
-    const out = finishBacklinks({ opportunities: [{ site: 'petsworld.in', type: 'guest post', how: 'pitch', target: '', effort: 'tiny' }], outreach: [], linkableAsset: '', avoid: ['Never buy links'] }, { target: 'https://acme.in/x' });
-    assert.equal(out.opportunities[0].type, 'Guest article');
-    assert.equal(out.opportunities[0].domain, 'petsworld.in');
-    assert.equal(out.opportunities[0].target, 'https://acme.in/x');
-    assert.equal(out.opportunities[0].effort, 'Medium');
+  test('backlinks: targets are code\'s, emails the model\'s, the avoid list always complete', () => {
+    const prepared = {
+      candidates: [{ id: 'search-petsworld.in', name: 'Pets World', url: 'https://petsworld.in/resources', domain: 'petsworld.in', root: 'petsworld.in', type: 'Resource page', source: 'search', why: 'Lists insurers', tracked: false }],
+      reads: { 'search-petsworld.in': { readable: true, finalUrl: 'https://petsworld.in/resources', title: 'Pet resources', emails: ['editor@petsworld.in'], contactUrl: null, guidelinesUrl: null, linksHere: false } },
+      strengths: { 'petsworld.in': 4.2 },
+    };
+    const out = finishBacklinks(
+      { outreach: [{ id: 'search-petsworld.in', subject: 'Your resources page', body: 'Subject: Your resources page\n\nHello, your list of pet resources...', angle: 'Their readers compare cover' }, { id: 'invented', subject: 'x', body: 'y', angle: '' }], expertTopics: ['Claims'], linkableAsset: 'A claims study', avoid: ['Never buy links'] },
+      { target: 'https://acme.in/x' },
+      { prepared },
+    );
+    assert.equal(out.version, 2);
+    assert.equal(out.opportunities.length, 1, 'only the opportunities the app found, never one the model adds');
+    assert.equal(out.opportunities[0].contact.emails[0], 'editor@petsworld.in');
+    assert.equal(out.opportunities[0].strength, 4.2);
+    assert.equal(out.opportunities[0].outreach.subject, 'Your resources page');
+    assert.match(out.opportunities[0].outreach.body, /^Hello/, 'the subject is not repeated in the body');
+    assert.equal(out.opportunities[0].watch, true, 'a resource page is where the link will appear');
     assert.equal(out.avoid.length, 5, 'one line per never-do, without doubling the one already there');
   });
 
@@ -275,10 +284,13 @@ describe('running M7 tools and their actions (fake AI provider, no spend)', () =
 
   test('every tool is listed with its fields and actions, never a prompt or schema', () => {
     const tools = listTools();
-    assert.equal(tools.length, 19);
-    assert.equal(new Set(tools.map((tool) => tool.id)).size, 19);
+    // 18 since M10: Social Profile SEO reads the live profile, so Profile Optimizer is no longer a separate tool
+    assert.equal(tools.length, 18);
+    assert.equal(new Set(tools.map((tool) => tool.id)).size, 18);
+    assert.ok(!tools.some((tool) => tool.id === 'profile'));
     for (const tool of tools) assert.equal('prompt' in tool || 'schema' in tool, false, tool.id);
-    assert.deepEqual(tools.find((tool) => tool.id === 'qualify').actions, [{ id: 'saveLead', label: 'Save to leads' }]);
+    assert.deepEqual(tools.find((tool) => tool.id === 'qualify').actions, [{ id: 'saveLead', label: 'Save to leads', needsInput: null }]);
+    assert.equal(tools.find((tool) => tool.id === 'humanise').actions[0].needsInput, 'piece', 'apply is offered only for a text that came from a draft');
   });
 
   test('a qualified lead is saved to the pipeline, with the message as its first activity', async () => {
@@ -296,15 +308,18 @@ describe('running M7 tools and their actions (fake AI provider, no spend)', () =
   });
 
   test('a directory kit fills the link tracker once, however often it is pressed', async () => {
-    const run = await runTool(site, 'directory', { scope: 'All relevant directories' }, person);
-    assert.equal(run.output.nap.website, 'https://acme.in');
+    // Web search off: a test never spends (the .env has a real Perplexity key)
+    const run = await runTool(site, 'directory', { discover: 'No, only the known directories' }, person);
+    assert.equal(run.output.facts.website, 'https://acme.in');
+    const total = run.output.directories.length;
+    assert.ok(total >= 15, 'the catalog, not a model, decides the directories');
     const first = await runAction(site, run.id, 'addLinks', person);
-    assert.equal(first.added, 2);
+    assert.equal(first.added, total);
     const again = await runAction(site, run.id, 'addLinks', person);
     assert.equal(again.added, 0);
-    assert.equal(again.skipped, 2);
+    assert.equal(again.skipped, total);
     const { counts } = await listLinks(site);
-    assert.equal(counts.todo, 2);
+    assert.equal(counts.todo, total);
   });
 
   test('personas built from leads are saved to the brand, and not twice', async () => {

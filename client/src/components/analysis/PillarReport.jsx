@@ -8,6 +8,7 @@ import { CheckRow, EmptyState } from '@/components/shared';
 import { pathOf } from '@/lib/format';
 import { pillarMeta } from '@/lib/pillars';
 import { cn } from '@/lib/utils';
+import { InfoTip } from '@/components/InfoTip';
 
 const COUNT_STYLES = [
   ['high', 'High', 'text-red-600'],
@@ -94,7 +95,7 @@ function LowestPages({ pages, jobId, pillar }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Pages needing the most work</CardTitle>
+        <CardTitle>Pages needing the most work <InfoTip text="The lowest-scoring pages for this pillar. Fixing these lifts the site score the most." className="ml-1" /></CardTitle>
         <CardDescription>Lowest {pillarMeta(pillar).label} scores first</CardDescription>
       </CardHeader>
       <CardContent className="space-y-1">
@@ -120,7 +121,7 @@ function TopKeywords({ keywords }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Top keywords</CardTitle>
+        <CardTitle>Top keywords <InfoTip text="The phrases used most across the crawled pages: what search engines will think the site is about." className="ml-1" /></CardTitle>
         <CardDescription>Most frequent phrases and words in the crawled content</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2">
@@ -147,6 +148,7 @@ function AiAccessCard({ aiCrawlers, llmsTxt }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Bot className="size-4 text-muted-foreground" /> AI crawler access
+          <InfoTip text="Whether robots.txt lets AI crawlers (GPTBot, PerplexityBot, Google-Extended…) read the site. A blocked crawler cannot cite you." />
         </CardTitle>
         <CardDescription>
           {aiCrawlers

@@ -85,6 +85,27 @@ export function growthPrompt(values, context) {
 const whole = (value) => (Number.isFinite(Number(value)) ? Math.max(0, Math.round(Number(value))) : 0);
 
 /** Code's finishing pass over the model's plan. Pure. */
+/**
+ * How a plan is going (M10): each platform's real followers now against where the plan said it would be
+ * by today, a straight line from the start to the low end of the 90-day range. Pure.
+ * @returns {{ days: number, platforms: { platform, start, now, expected, target90, status }[] }}
+ */
+export function growthProgress(output, followersNow = {}, { createdAt, now = new Date() } = {}) {
+  const days = Math.max(0, Math.floor((new Date(now).getTime() - new Date(createdAt).getTime()) / 86_400_000));
+  const share = Math.min(1, days / 90);
+  const platforms = (output?.realityCheck ?? []).map((row) => {
+    const current = followersNow[row.platform] ?? null;
+    if (row.now == null || current == null) return { platform: row.platform, start: row.now, now: current, expected: null, target90: row.range90, status: 'unknown' };
+    const expected = Math.round(row.now + (row.range90[0] ?? 0) * share);
+    const gained = current - row.now;
+    const wanted = expected - row.now;
+    // Within 15% of the line is on track; the first week is too early to call
+    const status = days < 7 ? 'early' : gained >= wanted * 1.15 ? 'ahead' : gained >= wanted * 0.85 ? 'on track' : 'behind';
+    return { platform: row.platform, start: row.now, now: current, expected, target90: row.range90, status };
+  });
+  return { days, platforms };
+}
+
 export function finishGrowth(data, values, context) {
   const known = new Map((context.performance?.platforms ?? []).map((row) => [row.platform, row.followers]));
   const byLabel = Object.fromEntries(Object.entries(LABEL).map(([id, label]) => [label.toLowerCase(), id]));

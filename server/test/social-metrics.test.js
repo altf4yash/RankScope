@@ -60,6 +60,10 @@ describe('what is asked, and how the answer is read (pure)', () => {
   test('two Pages add up to the brand\'s Facebook; a workflow without the branch is told to rebuild', () => {
     const read = readMetricsAnswer({ ok: true, accounts: [{ platform: 'facebook', targetId: 'a', followers: 100 }, { platform: 'facebook', targetId: 'b', followers: '250' }, { platform: 'linkedin', followers: 9 }], posts: [{ platform: 'instagram', externalId: 'm1', likes: 3 }, { platform: 'instagram', likes: 1 }], errors: ['Instagram post m2: deleted'] }, { today: '2026-10-07' });
     assert.deepEqual(read.accounts, [{ platform: 'facebook', date: '2026-10-07', followers: 350 }]);
+    assert.deepEqual(read.profiles, [], 'an older workflow answers no profiles');
+    const withProfile = readMetricsAnswer({ ok: true, accounts: [{ platform: 'instagram', targetId: 'IG1', followers: 5, profile: { name: 'Acme', bio: 'Pet cover', website: 'https://acme.in', extra: 'ignored' } }], posts: [] });
+    assert.equal(withProfile.profiles[0].bio, 'Pet cover');
+    assert.equal(withProfile.profiles[0].extra, undefined, 'only the known profile fields are kept');
     assert.equal(read.posts.length, 1);
     assert.deepEqual(read.errors, ['Instagram post m2: deleted']);
     assert.match(readMetricsAnswer({ ok: true, externalId: 'x' }).errors[0], /Rebuild it in n8n/);
@@ -72,7 +76,11 @@ describe('the workflow\'s metrics branch', () => {
 
   test('a metrics event takes its own branch before the platform switch; Meta reads carry the Meta credential', () => {
     assert.deepEqual(workflow.connections['Is it a ping?'].main[1], [{ node: 'Is it a metrics run?', type: 'main', index: 0 }]);
-    assert.deepEqual(workflow.connections['Is it a metrics run?'].main.map((output) => output[0].node), ['Metrics: what to measure', 'Which platform?']);
+    assert.deepEqual(workflow.connections['Is it a metrics run?'].main.map((output) => output[0].node), ['Metrics: what to measure', 'Is it a reply?']);
+    // A reply (the Inbox) takes its own branch too, before the platform switch
+    assert.deepEqual(workflow.connections['Is it a reply?'].main.map((output) => output[0].node), ['Reply: which platform?', 'Which platform?']);
+    assert.deepEqual(byName['Reply on Instagram'].credentials, { httpQueryAuth: { id: 'm1', name: 'Meta' } });
+    assert.equal(byName['Reply on YouTube'].parameters.nodeCredentialType, 'youTubeOAuth2Api');
     for (const name of ['Metrics: Page token', 'Metrics: read Instagram', 'Metrics: Instagram views']) assert.deepEqual(byName[name].credentials, { httpQueryAuth: { id: 'm1', name: 'Meta' } }, name);
     assert.equal(byName['Metrics: read Facebook'].parameters.authentication, 'none', 'Facebook is read with the Page\'s own token');
     assert.equal(byName['Metrics: read YouTube channel'].parameters.nodeCredentialType, 'youTubeOAuth2Api');
@@ -85,7 +93,8 @@ describe('the workflow\'s metrics branch', () => {
       'Your account IDs': [{ graphVersion: 'v26.0' }],
     });
     const { facebook, instagram, youtube } = plan.json;
-    assert.equal(facebook[0].url, 'https://graph.facebook.com/v26.0/111?fields=followers_count,fan_count');
+    // The account read fetches the profile too (bio, website…), for Social Profile SEO
+    assert.equal(facebook[0].url, 'https://graph.facebook.com/v26.0/111?fields=followers_count,fan_count,name,username,about,description,website,phone,emails,category,single_line_address,link');
     assert.deepEqual([facebook[1].kind, facebook[1].page], ['post', '111']);
     assert.match(facebook[1].url, /\/111_9\?fields=reactions\.summary\(total_count\)/);
     assert.match(instagram[1].extraUrl, /\/M1\/insights\?metric=views,reach,shares,saved$/);
@@ -100,11 +109,18 @@ describe('the workflow\'s metrics branch', () => {
     };
     const [out] = runCode(METRICS_ANSWER_CODE, {
       'Metrics: what to measure': [plan],
-      'Metrics: read Facebook': [{ followers_count: 1200 }, { reactions: { summary: { total_count: 14 } }, comments: { summary: { total_count: 3 } }, shares: { count: 2 } }],
+      'Metrics: read Facebook': [{ followers_count: 1200, name: 'Acme', about: 'Pet cover, explained.', website: 'https://acme.in' }, { reactions: { summary: { total_count: 14 } }, comments: { summary: { total_count: 3 } }, shares: { count: 2 } }],
       'Metrics: read Instagram': [{ like_count: 40, comments_count: 5 }, { error: { message: 'Object does not exist' } }],
       'Metrics: Instagram views': [{ data: [{ name: 'views', values: [{ value: 900 }] }, { name: 'shares', values: [{ value: 7 }] }] }, { error: { message: 'x' } }],
     });
-    assert.deepEqual(out.json.accounts, [{ platform: 'facebook', targetId: '111', followers: 1200 }]);
+    assert.deepEqual(out.json.accounts, [
+      {
+        platform: 'facebook',
+        targetId: '111',
+        followers: 1200,
+        profile: { name: 'Acme', username: null, bio: 'Pet cover, explained.', description: null, website: 'https://acme.in', phone: null, email: null, category: null, address: null, link: null },
+      },
+    ]);
     assert.deepEqual(out.json.posts, [
       { platform: 'facebook', externalId: '111_9', contentId: 'p1', likes: 14, comments: 3, shares: 2 },
       { platform: 'instagram', externalId: 'M1', contentId: 'p2', likes: 40, comments: 5, views: 900, shares: 7 },

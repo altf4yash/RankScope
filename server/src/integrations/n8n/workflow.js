@@ -635,18 +635,20 @@ const graph = 'https://graph.facebook.com/' + ids.graphVersion;
 const facebook = [];
 const instagram = [];
 for (const account of body.accounts ?? []) {
-  if (account.platform === 'facebook') facebook.push({ kind: 'account', id: account.targetId, page: account.targetId, url: graph + '/' + account.targetId + '?fields=followers_count,fan_count' });
-  if (account.platform === 'instagram') instagram.push({ kind: 'account', id: account.targetId, url: graph + '/' + account.targetId + '?fields=followers_count,media_count', extraUrl: graph + '/' + account.targetId + '?fields=id' });
+  // The profile is read with the numbers, so the Social Profile SEO tool can compare against what is live
+  if (account.platform === 'facebook') facebook.push({ kind: 'account', id: account.targetId, page: account.targetId, url: graph + '/' + account.targetId + '?fields=followers_count,fan_count,name,username,about,description,website,phone,emails,category,single_line_address,link' });
+  if (account.platform === 'instagram') instagram.push({ kind: 'account', id: account.targetId, url: graph + '/' + account.targetId + '?fields=followers_count,media_count,name,username,biography,website', extraUrl: graph + '/' + account.targetId + '?fields=id' });
 }
 for (const post of body.posts ?? []) {
   if (post.platform === 'facebook') {
     const page = post.account || String(post.externalId).split('_')[0];
     // A Reel answers its video id (no underscore): a video has reactions and comments but no shares field
     const video = !String(post.externalId).includes('_');
-    facebook.push({ kind: 'post', id: post.externalId, contentId: post.contentId, page, video, url: graph + '/' + post.externalId + '?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)' + (video ? '' : ',shares') });
+    // The latest comments come back too, for the Inbox (each is answered from RankScope, never automatically)
+    facebook.push({ kind: 'post', id: post.externalId, contentId: post.contentId, page, video, url: graph + '/' + post.externalId + '?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(25){id,message,from,created_time}' + (video ? '' : ',shares') });
   }
   if (post.platform === 'instagram') {
-    instagram.push({ kind: 'post', id: post.externalId, contentId: post.contentId, url: graph + '/' + post.externalId + '?fields=like_count,comments_count', extraUrl: graph + '/' + post.externalId + '/insights?metric=views,reach,shares,saved' });
+    instagram.push({ kind: 'post', id: post.externalId, contentId: post.contentId, url: graph + '/' + post.externalId + '?fields=like_count,comments_count,comments.limit(25){id,text,username,timestamp}', extraUrl: graph + '/' + post.externalId + '/insights?metric=views,reach,shares,saved' });
   }
 }
 const channel = (body.accounts ?? []).find((account) => account.platform === 'youtube')?.targetId ?? null;
@@ -671,13 +673,21 @@ const reason = (data) => {
 };
 const fail = (label, data) => errors.push(label + ': ' + reason(data));
 const number = (value) => (value == null || value === '' ? null : Number(value));
+const comments = [];
+const ownInstagram = new Set();
 
 const facebook = all('Metrics: read Facebook');
 if (facebook.length) plan.facebook.forEach((request, index) => {
   const data = facebook[index] ?? {};
   if (data.error) return fail('Facebook ' + request.kind + ' ' + request.id, data);
-  if (request.kind === 'account') accounts.push({ platform: 'facebook', targetId: request.id, followers: number(data.followers_count ?? data.fan_count) });
-  else posts.push({ platform: 'facebook', externalId: request.id, contentId: request.contentId, likes: number(data.reactions?.summary?.total_count), comments: number(data.comments?.summary?.total_count), shares: request.video ? null : number(data.shares?.count ?? 0) });
+  if (request.kind === 'account') accounts.push({ platform: 'facebook', targetId: request.id, followers: number(data.followers_count ?? data.fan_count), profile: { name: data.name ?? null, username: data.username ?? null, bio: data.about ?? null, description: data.description ?? null, website: data.website ?? null, phone: data.phone ?? null, email: (data.emails ?? [])[0] ?? null, category: data.category ?? null, address: data.single_line_address ?? null, link: data.link ?? null } });
+  else {
+    posts.push({ platform: 'facebook', externalId: request.id, contentId: request.contentId, likes: number(data.reactions?.summary?.total_count), comments: number(data.comments?.summary?.total_count), shares: request.video ? null : number(data.shares?.count ?? 0) });
+    for (const comment of data.comments?.data ?? []) {
+      if (comment.from?.id && comment.from.id === request.page) continue;
+      comments.push({ platform: 'facebook', id: comment.id, postId: request.id, contentId: request.contentId, account: request.page, author: comment.from?.name ?? null, text: comment.message ?? '', at: comment.created_time ?? null });
+    }
+  }
 });
 
 const instagram = all('Metrics: read Instagram');
@@ -685,7 +695,14 @@ const insights = all('Metrics: Instagram views');
 if (instagram.length) plan.instagram.forEach((request, index) => {
   const data = instagram[index] ?? {};
   if (data.error) return fail('Instagram ' + request.kind + ' ' + request.id, data);
-  if (request.kind === 'account') return accounts.push({ platform: 'instagram', targetId: request.id, followers: number(data.followers_count) });
+  if (request.kind === 'account') {
+    if (data.username) ownInstagram.add(data.username);
+    return accounts.push({ platform: 'instagram', targetId: request.id, followers: number(data.followers_count), profile: { name: data.name ?? null, username: data.username ?? null, bio: data.biography ?? null, website: data.website ?? null } });
+  }
+  for (const comment of data.comments?.data ?? []) {
+    if (ownInstagram.has(comment.username)) continue;
+    comments.push({ platform: 'instagram', id: comment.id, postId: request.id, contentId: request.contentId, author: comment.username ?? null, text: comment.text ?? '', at: comment.timestamp ?? null });
+  }
   const figures = {};
   for (const metric of insights[index]?.data ?? []) figures[metric.name] = metric.values?.[0]?.value ?? metric.total_value?.value ?? null;
   posts.push({ platform: 'instagram', externalId: request.id, contentId: request.contentId, likes: number(data.like_count), comments: number(data.comments_count), views: number(figures.views ?? figures.reach), shares: number(figures.shares) });
@@ -694,7 +711,10 @@ if (instagram.length) plan.instagram.forEach((request, index) => {
 const channel = all('Metrics: read YouTube channel')[0];
 if (plan.youtube.channel) {
   if (!channel || channel.error) fail('YouTube channel', channel);
-  else if (channel.items?.[0]) accounts.push({ platform: 'youtube', targetId: channel.items[0].id, followers: number(channel.items[0].statistics?.subscriberCount), views: number(channel.items[0].statistics?.viewCount) });
+  else if (channel.items?.[0]) {
+    const item = channel.items[0];
+    accounts.push({ platform: 'youtube', targetId: item.id, followers: number(item.statistics?.subscriberCount), views: number(item.statistics?.viewCount), profile: { name: item.snippet?.title ?? null, username: item.snippet?.customUrl ?? null, bio: item.snippet?.description ?? null, keywords: item.brandingSettings?.channel?.keywords ?? null } });
+  }
 }
 const videos = all('Metrics: read YouTube videos')[0];
 if (plan.youtube.videos.length) {
@@ -708,7 +728,16 @@ if (plan.youtube.videos.length) {
     for (const asked of plan.youtube.videos) if (!(videos.items ?? []).some((video) => video.id === asked.id)) errors.push('YouTube video ' + asked.id + ': not found (deleted?)');
   }
 }
-return [{ json: { ok: true, accounts, posts, errors } }];`;
+const threads = all('Metrics: read YouTube comments')[0];
+const ownChannel = channel?.items?.[0]?.id ?? null;
+for (const thread of threads?.items ?? []) {
+  const top = thread.snippet?.topLevelComment;
+  const said = top?.snippet ?? {};
+  if (said.authorChannelId?.value && said.authorChannelId.value === ownChannel) continue;
+  const asked = plan.youtube.videos.find((entry) => entry.id === said.videoId);
+  comments.push({ platform: 'youtube', id: top?.id, postId: said.videoId ?? null, contentId: asked?.contentId ?? null, author: said.authorDisplayName ?? null, text: said.textOriginal ?? said.textDisplay ?? '', at: said.publishedAt ?? null });
+}
+return [{ json: { ok: true, accounts, posts, comments, errors } }];`;
 
 const codeNode = (name, position, jsCode) => node(name, 'n8n-nodes-base.code', 2, position, { jsCode });
 
@@ -745,7 +774,7 @@ function metricsBranch(credentials) {
   const youtube = { predefined: 'youTubeOAuth2Api' };
   const readChannel = httpNode('Metrics: read YouTube channel', [4040, y - 160], {
     method: 'GET',
-    url: `'https://www.googleapis.com/youtube/v3/channels?part=statistics&' + (${PLAN}.youtube.channel ? 'id=' + ${PLAN}.youtube.channel : 'mine=true')`,
+    url: `'https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet,brandingSettings&' + (${PLAN}.youtube.channel ? 'id=' + ${PLAN}.youtube.channel : 'mine=true')`,
     auth: youtube,
     continueOnFail: true,
     credentials,
@@ -758,10 +787,17 @@ function metricsBranch(credentials) {
     credentials,
   });
 
+  const readComments = httpNode('Metrics: read YouTube comments', [4260, y + 60], {
+    method: 'GET',
+    url: `'https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=50&order=time&allThreadsRelatedToChannelId=' + ($('Metrics: read YouTube channel').first().json.items?.[0]?.id ?? '')`,
+    auth: youtube,
+    continueOnFail: true,
+    credentials,
+  });
   const result = codeNode('Metrics: the answer', [4480, y], METRICS_ANSWER_CODE);
   const reply = answer('Answer: metrics', [4700, y], '$json');
   return {
-    nodes: [plan, anyFacebook, fb.set, fb.split, pageToken, readFacebook, facebookDone, anyInstagram, ig.set, ig.split, readInstagram, igViews, instagramDone, anyYoutube, readChannel, readVideos, result, reply],
+    nodes: [plan, anyFacebook, fb.set, fb.split, pageToken, readFacebook, facebookDone, anyInstagram, ig.set, ig.split, readInstagram, igViews, instagramDone, anyYoutube, readChannel, readVideos, readComments, result, reply],
     first: plan.name,
     connections: {
       [plan.name]: { main: [[to(anyFacebook.name)]] },
@@ -779,8 +815,63 @@ function metricsBranch(credentials) {
       [instagramDone.name]: { main: [[to(anyYoutube.name)]] },
       [anyYoutube.name]: { main: [[to(readChannel.name)], [to(result.name)]] },
       [readChannel.name]: { main: [[to(readVideos.name)]] },
-      [readVideos.name]: { main: [[to(result.name)]] },
+      [readVideos.name]: { main: [[to(readComments.name)]] },
+      [readComments.name]: { main: [[to(result.name)]] },
       [result.name]: { main: [[to(reply.name)]] },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// A reply (the Inbox): RankScope sends { event: 'reply', platform, target, text, account } after a person
+// approved the words. `target` is the comment to answer, or the post itself for a first comment
+// (`kind: 'comment'`, e.g. a pinned comment). Nothing here decides what to say.
+
+function replyBranch(credentials) {
+  const y = -1500;
+  const route = node('Reply: which platform?', 'n8n-nodes-base.switch', 3, [960, y], {
+    rules: {
+      values: ['facebook', 'instagram', 'youtube'].map((platform) => ({
+        conditions: {
+          options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' },
+          conditions: [{ id: randomUUID(), leftValue: `={{ ${POST}.platform }}`, rightValue: platform, operator: { type: 'string', operation: 'equals' } }],
+          combinator: 'and',
+        },
+        renameOutput: true,
+        outputKey: N8N_PLATFORMS[platform],
+      })),
+    },
+    options: { fallbackOutput: 'extra' },
+  });
+  const pageToken = httpNode('Reply: Page token', [1200, y - 200], { method: 'GET', url: `${GRAPH} + '/' + ${POST}.account + '?fields=access_token'`, credentials });
+  const facebook = httpNode('Reply on Facebook', [1440, y - 200], {
+    url: `${GRAPH} + '/' + ${POST}.target + '/comments'`,
+    auth: { queryToken: "$('Reply: Page token').first().json.access_token" },
+    jsonBody: `{ message: ${POST}.text }`,
+  });
+  const instagram = httpNode('Reply on Instagram', [1200, y], {
+    url: `${GRAPH} + '/' + ${POST}.target + (${POST}.kind === 'comment' ? '/comments' : '/replies')`,
+    jsonBody: `{ message: ${POST}.text }`,
+    credentials,
+  });
+  const youtube = httpNode('Reply on YouTube', [1200, y + 200], {
+    url: `${POST}.kind === 'comment' ? 'https://www.googleapis.com/youtube/v3/commentThreads?part=snippet' : 'https://www.googleapis.com/youtube/v3/comments?part=snippet'`,
+    auth: { predefined: 'youTubeOAuth2Api' },
+    jsonBody: `${POST}.kind === 'comment' ? { snippet: { videoId: ${POST}.target, topLevelComment: { snippet: { textOriginal: ${POST}.text } } } } : { snippet: { parentId: ${POST}.target, textOriginal: ${POST}.text } }`,
+    credentials,
+  });
+  const ok = answer('Answer: replied', [1700, y - 60], '{ "ok": true, "externalId": $json.id ?? null }');
+  const no = answer('The platform refused the reply', [1700, y + 120], refusal('Reply'));
+  const unknown = answer('Answer: no reply step', [1200, y + 380], `{ "ok": false, "error": "This workflow cannot reply on " + ${POST}.platform }`);
+  return {
+    nodes: [route, pageToken, facebook, instagram, youtube, ok, no, unknown],
+    first: route.name,
+    connections: {
+      [route.name]: { main: [[to(pageToken.name)], [to(instagram.name)], [to(youtube.name)], [to(unknown.name)]] },
+      [pageToken.name]: { main: [[to(facebook.name)], [to(no.name)]] },
+      [facebook.name]: { main: [[to(ok.name)], [to(no.name)]] },
+      [instagram.name]: { main: [[to(ok.name)], [to(no.name)]] },
+      [youtube.name]: { main: [[to(ok.name)], [to(no.name)]] },
     },
   };
 }
@@ -825,6 +916,8 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
   const pong = answer('Answer the ping', [720, 40], '{ "ok": true }');
   const isMetrics = ifNode('Is it a metrics run?', [720, -300], `${POST}.event === 'metrics'`);
   const metrics = metricsBranch(credentials);
+  const isReply = ifNode('Is it a reply?', [720, -1500], `${POST}.event === 'reply'`);
+  const replies = replyBranch(credentials);
   const route = node('Which platform?', 'n8n-nodes-base.switch', 3, [720, 320], {
     rules: {
       values: chosen.map((platform) => ({
@@ -864,7 +957,8 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
     ...(has('x') ? ['**X**: an "X OAuth2 API" credential per account (scopes `tweet.write`, `users.read`, `offline.access`). Select each on its "Post to X" node.'] : []),
     ...(has('youtube') ? ['**YouTube**: a "YouTube OAuth2 API" credential per channel (signed in to that channel). Select it on its "Start the YouTube upload", "Upload to YouTube" and "Set the YouTube thumbnail" nodes (custom thumbnails need the channel to be phone-verified).'] : []),
     ...(has('google_business') ? ['**Google Business Profile**: in Google Cloud, enable the "My Business Business Information" and "Google My Business" APIs (Google approves Business Profile API access per project first). Then a "Google Business Profile OAuth2 API" credential, signed in with a manager of the profile, selected on "Post to Google Business Profile". An account\'s ID in RankScope is `accounts/<account id>/locations/<location id>`.'] : []),
-    '**Results** (the "Metrics:" nodes, top): Facebook and Instagram read with the Meta credential; select the YouTube credential on "Metrics: read YouTube channel" and "Metrics: read YouTube videos". RankScope asks for numbers once a day.',
+    '**Results** (the "Metrics:" nodes, top): Facebook and Instagram read with the Meta credential; select the YouTube credential on "Metrics: read YouTube channel", "Metrics: read YouTube videos" and "Metrics: read YouTube comments". RankScope asks for numbers (and new comments) once a day.',
+    '**Replies** (the "Reply" nodes, top): Instagram and the Page token use the Meta credential (it needs `pages_manage_engagement` and `instagram_manage_comments`); select the YouTube credential on "Reply on YouTube". RankScope sends a reply only after a person approves it.',
     '**Save, then Publish** (top right). n8n runs only the *published* version. Then press **Connect** in RankScope.',
   ];
   const note = node('How to finish this workflow', 'n8n-nodes-base.stickyNote', 1, [-40, -560], {
@@ -888,15 +982,17 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
     [webhook.name]: { main: [[to(ids.name)]] },
     [ids.name]: { main: [[to(isPing.name)]] },
     [isPing.name]: { main: [[to(pong.name)], [to(isMetrics.name)]] },
-    [isMetrics.name]: { main: [[to(metrics.first)], [to(route.name)]] },
+    [isMetrics.name]: { main: [[to(metrics.first)], [to(isReply.name)]] },
     ...metrics.connections,
+    [isReply.name]: { main: [[to(replies.first)], [to(route.name)]] },
+    ...replies.connections,
     [route.name]: { main: branches.map((branch) => [to(branch.first)]) },
     ...Object.assign({}, ...branches.map((branch) => branch.connections)),
   };
 
   return {
     name: `RankScope – publish (${siteName})`,
-    nodes: [note, webhook, ids, isPing, pong, isMetrics, ...metrics.nodes, route, ...branches.flatMap((branch) => branch.nodes)],
+    nodes: [note, webhook, ids, isPing, pong, isMetrics, ...metrics.nodes, isReply, ...replies.nodes, route, ...branches.flatMap((branch) => branch.nodes)],
     connections,
     settings: { executionOrder: 'v1' },
     pinData: {},

@@ -34,6 +34,7 @@ import { useCrawlJob } from '@/hooks/useCrawlJob';
 import { api } from '@/lib/api';
 import { duration, formatMs, formatNumber, hostnameOf } from '@/lib/format';
 import { PILLARS } from '@/lib/pillars';
+import { InfoTip } from '@/components/InfoTip';
 
 function LiveProgress({ job }) {
   const { progress } = job;
@@ -268,6 +269,7 @@ export function CrawlDetailPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Code2 className="size-4 text-muted-foreground" /> Structured data
+                <InfoTip text="Schema.org markup (JSON-LD, Microdata, RDFa) found across the pages: it tells search engines and AI exactly what each page is." />
               </CardTitle>
               <CardDescription>
                 {summary.pagesWithSchema} of {summary.pagesSucceeded} pages include schema markup

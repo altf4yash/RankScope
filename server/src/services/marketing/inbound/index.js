@@ -8,6 +8,7 @@ import { agentActor, recordEvent, redact } from '../../audit/index.js';
 import { open } from '../../vault/index.js';
 import { leadFromInbound } from '../leads/index.js';
 import { applyPublishResult } from '../publishing/index.js';
+import { ingestHookComment } from '../inbox/index.js';
 
 /**
  * What automation tools send into the app: n8n reporting a publish result, pushing metrics, or handing
@@ -122,7 +123,15 @@ export async function receive(site, connection, kind, payload = {}) {
     return { ok: true, leadId: lead.id };
   }
 
-  // Comments and anything else: kept as received
+  // A comment also goes to the Inbox, where a reply is drafted and approved
+  if (kind === 'comment') {
+    const added = await ingestHookComment(site, payload);
+    await log(added ? 'processed' : 'stored');
+    recordEvent({ actor: HOOK_ACTOR, siteId: site.id, action: 'marketing.inbound.comment', entityType: 'site', entityId: site.id, summary: added ? 'n8n sent a comment (in the Inbox)' : 'n8n sent a comment (already in the Inbox, or without text)' });
+    return { ok: true, inbox: added };
+  }
+
+  // Anything else: kept as received
   await log('stored');
   recordEvent({ actor: HOOK_ACTOR, siteId: site.id, action: `marketing.inbound.${kind}`, entityType: 'site', entityId: site.id, summary: `n8n sent a ${kind}` });
   return { ok: true, stored: true };

@@ -130,10 +130,10 @@ function Queue({ siteId, params, setParam }) {
   return (
     <>
       <MetricRow>
-        <Metric label="Approved" value={counts.approved} hint="not scheduled yet" />
-        <Metric label="Scheduled" value={counts.scheduled} hint={counts.due ? `${counts.due} due to post by hand` : 'with a time'} tone={counts.due ? 'text-amber-600 dark:text-amber-400' : undefined} />
-        <Metric label="Failed" value={counts.failed} hint="need a decision" tone={counts.failed ? 'text-red-600 dark:text-red-400' : undefined} />
-        <Metric label="Published" value={counts.published} hint="all time" tone={counts.published ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
+        <Metric info="Approved pieces not yet given a time." label="Approved" value={counts.approved} hint="not scheduled yet" />
+        <Metric info="Pieces with a time, waiting to go out." label="Scheduled" value={counts.scheduled} hint={counts.due ? `${counts.due} due to post by hand` : 'with a time'} tone={counts.due ? 'text-amber-600 dark:text-amber-400' : undefined} />
+        <Metric info="Posts the platform refused. A passing failure is retried; an unclear one is not, because the post may exist." label="Failed" value={counts.failed} hint="need a decision" tone={counts.failed ? 'text-red-600 dark:text-red-400' : undefined} />
+        <Metric info="Pieces confirmed live on at least one platform." label="Published" value={counts.published} hint="all time" tone={counts.published ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
       </MetricRow>
 
       <div className="flex flex-wrap gap-1.5">
@@ -279,6 +279,7 @@ function Channels({ siteId }) {
         return (
           <Panel key={connector.id}>
             <PanelHeader
+              info="The connection that posts for you. n8n holds the platform sign-ins and posts what this app sends it; only approved pieces are sent."
               title={connector.label}
               description={
                 connection
@@ -378,7 +379,7 @@ function Channels({ siteId }) {
       })}
 
       <Panel>
-        <PanelHeader title="Post by hand" description="Always available, for every platform and format." />
+        <PanelHeader info="For a platform with no automatic connection: copy the approved text and media, post it yourself, then mark it published." title="Post by hand" description="Always available, for every platform and format." />
         <p className="p-4 text-[13px] text-muted-foreground">
           Schedule an approved piece without a channel and it waits here until its time, then shows as “Due to post”. Copy it, post it yourself, and
           mark it posted with the link. Stories, and anything no connected service can post, go this way. The approval check is the

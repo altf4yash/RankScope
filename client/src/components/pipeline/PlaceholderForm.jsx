@@ -18,7 +18,7 @@ export function PlaceholderForm({ fields, busy, onFill }) {
   if (!fields?.length) {
     return (
       <Panel>
-        <PanelHeader title="Facts to supply" description="Nothing outstanding" />
+        <PanelHeader info="Facts the draft needs and the AI must not invent. Fill them in before approving." title="Facts to supply" description="Nothing outstanding" />
         <p className="flex items-center gap-2 px-4 py-4 text-[13px] text-muted-foreground">
           <Check className="size-4 text-emerald-600" />
           The generator did not need any figures it could not verify.
@@ -37,6 +37,7 @@ export function PlaceholderForm({ fields, busy, onFill }) {
   return (
     <Panel>
       <PanelHeader
+        info="Facts the draft needs and the AI must not invent. Fill them in before approving."
         title="Facts to supply"
         description={`${fields.length} thing${fields.length === 1 ? '' : 's'} the generator would not invent — publishing is blocked until each is filled`}
       />

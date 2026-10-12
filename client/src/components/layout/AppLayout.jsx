@@ -8,6 +8,8 @@ import { PageLabelProvider } from '@/components/shell';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { AppSidebar } from './AppSidebar';
+import { AssistantWidget } from '@/components/assistant/AssistantWidget';
+import { AssistantProvider } from '@/lib/assistant';
 
 /**
  * Application shell.
@@ -159,59 +161,63 @@ export function AppLayout() {
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
   return (
-    <div className="min-h-svh bg-background">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 border-r bg-sidebar lg:block">
-        <AppSidebar />
-      </aside>
+    <AssistantProvider>
+      <div className="min-h-svh bg-background">
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 border-r bg-sidebar lg:block">
+          <AppSidebar />
+        </aside>
 
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-64 border-r bg-sidebar shadow-xl">
+        {mobileOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden">
+            <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
+            <aside className="absolute inset-y-0 left-0 w-64 border-r bg-sidebar shadow-xl">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="absolute right-2 top-2.5 size-7"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close menu"
+              >
+                <X className="size-4" />
+              </Button>
+              <AppSidebar onNavigate={() => setMobileOpen(false)} />
+            </aside>
+          </div>
+        )}
+
+        <div className="lg:pl-56">
+          <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur sm:px-6">
             <Button
               variant="ghost"
               size="icon"
-              className="absolute right-2 top-2.5 size-7"
-              onClick={() => setMobileOpen(false)}
-              aria-label="Close menu"
+              className="size-7 lg:hidden"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open menu"
             >
-              <X className="size-4" />
+              <Menu className="size-4" />
             </Button>
-            <AppSidebar onNavigate={() => setMobileOpen(false)} />
-          </aside>
+            <Breadcrumbs pathname={location.pathname} pageLabel={pageLabel} />
+            <div className="ml-auto flex items-center gap-2">
+              <CurrentUser />
+              <ApiStatus />
+              <Button asChild needs="write" size="sm" className="h-7 text-[13px]">
+                <Link to="/crawl/new">
+                  <Plus className="size-3.5" /> New crawl
+                </Link>
+              </Button>
+            </div>
+          </header>
+
+          {/* Wider and tighter than a centred marketing column: tables want the horizontal room */}
+          <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6">
+            <PageLabelProvider value={setPageLabel}>
+              <Outlet />
+            </PageLabelProvider>
+          </main>
         </div>
-      )}
-
-      <div className="lg:pl-56">
-        <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur sm:px-6">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 lg:hidden"
-            onClick={() => setMobileOpen(true)}
-            aria-label="Open menu"
-          >
-            <Menu className="size-4" />
-          </Button>
-          <Breadcrumbs pathname={location.pathname} pageLabel={pageLabel} />
-          <div className="ml-auto flex items-center gap-2">
-            <CurrentUser />
-            <ApiStatus />
-            <Button asChild needs="write" size="sm" className="h-7 text-[13px]">
-              <Link to="/crawl/new">
-                <Plus className="size-3.5" /> New crawl
-              </Link>
-            </Button>
-          </div>
-        </header>
-
-        {/* Wider and tighter than a centred marketing column: tables want the horizontal room */}
-        <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6">
-          <PageLabelProvider value={setPageLabel}>
-            <Outlet />
-          </PageLabelProvider>
-        </main>
+        {/* M11: the assistant, on every screen */}
+        <AssistantWidget pageLabel={pageLabel} />
       </div>
-    </div>
+    </AssistantProvider>
   );
 }

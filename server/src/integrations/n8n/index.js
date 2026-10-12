@@ -71,6 +71,14 @@ export async function requestMetrics(context, body) {
   return send(context, { version: 1, event: 'metrics', ...body }, TIMEOUT_MS);
 }
 
+/**
+ * Posts one approved reply (the Inbox): `{ platform, target, text, account, kind }`. The workflow answers
+ * `{ ok, externalId }` or `{ ok: false, error }`. Only a workflow built with the replies branch is asked.
+ */
+export async function requestReply(context, body) {
+  return send(context, { version: 1, event: 'reply', ...body }, TIMEOUT_MS);
+}
+
 export const n8nConnector = {
   id: 'n8n',
   label: 'n8n',

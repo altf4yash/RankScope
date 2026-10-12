@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { marketingController as controller } from '../controllers/marketingController.js';
 import { marketingContentController as content } from '../controllers/marketingContentController.js';
 import { marketingLeadsController as leads } from '../controllers/marketingLeadsController.js';
+import { marketingInboxController as inbox } from '../controllers/marketingInboxController.js';
 import { marketingMediaController as media } from '../controllers/marketingMediaController.js';
 import { marketingPublishingController as publishing } from '../controllers/marketingPublishingController.js';
 import { marketingToolsController as tools } from '../controllers/marketingToolsController.js';
@@ -114,14 +115,28 @@ export function createMarketingRouter() {
   router.put('/dashboard/targets', publishing.saveTargets);
   router.post('/dashboard/numbers', publishing.saveNumbers);
   router.post('/dashboard/collect', publishing.collect);
+  // M10: the live social profiles, for Social Profile SEO
+  router.get('/profiles', publishing.profiles);
+  router.post('/profiles/refresh', publishing.refreshProfiles);
 
   // M6/M7: the toolkit (runs before /:toolId, or "runs" reads as a tool id)
   router.get('/tools', tools.tools);
   router.get('/tools/runs', tools.runs);
   router.get('/tools/runs/:runId', tools.getRun);
+  router.get('/tools/runs/:runId/progress', tools.progress);
   router.delete('/tools/runs/:runId', tools.deleteRun);
   router.post('/tools/runs/:runId/actions/:actionId', tools.action);
   router.post('/tools/:toolId/run', tools.run);
+
+  // M10: the Inbox (comments in, approved replies out) and scoring new leads
+  router.get('/inbox', inbox.inbox);
+  router.post('/inbox/draft', inbox.draft);
+  router.patch('/inbox/:itemId', inbox.update);
+  router.post('/inbox/:itemId/send', inbox.send);
+  router.post('/inbox/:itemId/replied', inbox.replied);
+  router.post('/inbox/:itemId/dismiss', inbox.dismiss);
+  router.get('/leads-to-qualify', inbox.toQualify);
+  router.post('/leads-to-qualify', inbox.qualify);
 
   // M7: the leads pipeline and the link tracker
   router.get('/leads', leads.leads);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ChevronDown, Circle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Circle } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { Panel, PanelHeader, ScoreCell } from '@/components/shell';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -30,25 +30,32 @@ export function CompletenessPanel({ completeness, onJump }) {
         </div>
         <Progress value={completeness.score} className="h-1.5" />
         <div className="flex flex-wrap gap-1.5">
-          {completeness.sections.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              title={section.hint}
-              onClick={() => onJump?.(section.id)}
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors hover:bg-muted/60',
-                section.done ? 'text-foreground' : 'text-muted-foreground',
-              )}
-            >
-              {section.done ? (
-                <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-              ) : (
-                <Circle className="size-3.5" />
-              )}
-              {section.label}
-            </button>
-          ))}
+          {completeness.sections.map((section) => {
+            // Facts are the one thing only a person can supply: missing, the chip is red so it is seen first
+            const urgent = section.id === 'facts' && !section.done;
+            return (
+              <button
+                key={section.id}
+                type="button"
+                title={section.hint}
+                onClick={() => onJump?.(section.id)}
+                className={cn(
+                  'inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors hover:bg-muted/60',
+                  section.done ? 'text-foreground' : 'text-muted-foreground',
+                  urgent && 'border-red-500/60 bg-red-500/10 font-medium text-red-700 hover:bg-red-500/15 dark:text-red-300',
+                )}
+              >
+                {section.done ? (
+                  <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                ) : urgent ? (
+                  <AlertTriangle className="size-3.5" />
+                ) : (
+                  <Circle className="size-3.5" />
+                )}
+                {section.label}
+              </button>
+            );
+          })}
         </div>
       </div>
     </Panel>

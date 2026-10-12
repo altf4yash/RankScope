@@ -96,10 +96,10 @@ function SiteLinks({ siteId, sites }) {
       />
 
       <MetricRow>
-        <Metric label="Tracked" value={data.total} hint="all statuses" />
-        <Metric label="Live" value={data.counts.live ?? 0} hint="checked by the crawler" tone={data.counts.live ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
+        <Metric info="Every place in the tracker: directories, outreach targets, press coverage and partners." label="Tracked" value={data.total} hint="all statuses" />
+        <Metric info="Places where the crawler found a working link to your site." label="Live" value={data.counts.live ?? 0} hint="checked by the crawler" tone={data.counts.live ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
         <Metric label="Followed" value={data.followed} hint="links that pass search value" />
-        <Metric label="To do" value={data.counts.todo ?? 0} hint="not submitted yet" tone={data.counts.todo ? 'text-amber-600 dark:text-amber-400' : undefined} />
+        <Metric info="Places not yet submitted or contacted." label="To do" value={data.counts.todo ?? 0} hint="not submitted yet" tone={data.counts.todo ? 'text-amber-600 dark:text-amber-400' : undefined} />
       </MetricRow>
 
       <div className="flex flex-wrap gap-1.5">

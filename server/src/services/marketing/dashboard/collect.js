@@ -6,6 +6,7 @@ import { publishingStore } from '../../../store/publishingStore.js';
 import { HttpError } from '../../../utils/errors.js';
 import { recordMetrics } from '../inbound/index.js';
 import { connectionContext } from '../publishing/connections.js';
+import { ingestComments } from '../inbox/index.js';
 
 /**
  * Results back from the platforms (M8): RankScope asks the site's n8n workflow for the latest numbers
@@ -54,9 +55,14 @@ export async function collectResults(site, actor) {
   const parsed = parseMetrics({ accounts: read.accounts.map((row) => ({ ...row })), posts: read.posts });
   const recorded = parsed.accounts.length || parsed.posts.length ? await recordMetrics(site, parsed, 'n8n') : { accounts: 0, posts: 0, matched: 0 };
   const collectedAt = new Date().toISOString();
-  const summary = { ...recorded, errors: read.errors, asked: { accounts: request.accounts.length, posts: request.posts.length }, collectedAt };
+  // New comments on our posts go to the Inbox (a rebuilt workflow returns them)
+  const comments = read.comments?.length ? await ingestComments(site, read.comments, 'collect') : 0;
+  const summary = { ...recorded, comments, errors: read.errors, asked: { accounts: request.accounts.length, posts: request.posts.length }, collectedAt };
 
-  await publishingStore.connections.update(site.id, connection.id, { settings: { ...connection.settings, n8n: { ...connection.settings.n8n, lastMetrics: summary } } });
+  const n8n = { ...connection.settings.n8n, lastMetrics: summary };
+  // Live profiles (bio, website…) from a workflow that reads them; an older workflow leaves the last ones alone
+  if (read.profiles.length) n8n.profiles = { readAt: collectedAt, accounts: read.profiles };
+  await publishingStore.connections.update(site.id, connection.id, { settings: { ...connection.settings, n8n } });
   recordEvent({
     actor,
     siteId: site.id,
@@ -68,6 +74,27 @@ export async function collectResults(site, actor) {
     details: { errors: read.errors.slice(0, 5) },
   });
   return summary;
+}
+
+export const PROFILES_FEATURE = 'profiles';
+
+/**
+ * The live social profiles n8n last read (Facebook Page, Instagram, YouTube), and why there are none
+ * when there are none. Read by the Social Profile SEO tool to compare against what is live.
+ */
+export async function liveProfiles(site) {
+  const connection = await n8nConnection(site);
+  const blocker = collectBlocker(connection) ?? (connection.settings?.n8n?.features?.includes(PROFILES_FEATURE) ? null : 'the n8n workflow does not read profiles yet: rebuild it (Publishing → Rebuild the workflow in n8n)');
+  const saved = connection?.settings?.n8n?.profiles ?? null;
+  return { blocker, readAt: saved?.readAt ?? null, accounts: saved?.accounts ?? [] };
+}
+
+/** Reads the profiles again now (one metrics run through n8n), for "Check again" after a person edits a bio. */
+export async function refreshProfiles(site, actor) {
+  const { blocker } = await liveProfiles(site);
+  if (blocker) throw new HttpError(409, `Profiles cannot be read: ${blocker}.`);
+  await collectResults(site, actor);
+  return liveProfiles(site);
 }
 
 /** When results were last collected, and whether they can be, for the Performance page. */

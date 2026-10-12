@@ -1,24 +1,36 @@
+import { brandKitStore } from '../../../store/brandKitStore.js';
 import { contentStore } from '../../../store/contentStore.js';
+import { editContent, getContent } from '../content/index.js';
+import { createIdea, listIdeas } from '../planning/index.js';
+import { ideasFromRun } from './ideas.js';
+import { giveawayFrom, magnetDocumentHtml } from './magnetDoc.js';
+import { assetsFor, getKit } from '../media/index.js';
+import { renderDocumentPdf } from '../media/render.js';
+import { storePdf } from '../publishing/uploads.js';
+import { createHash } from 'node:crypto';
+import { currentMediaUrl, mediaFile } from '../publishing/uploads.js';
 import { metricsStore } from '../../../store/metricsStore.js';
 import { HttpError } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
 import { generateJson, isAiConfigured, nonSearchingProvider } from '../../ai/aiClient.js';
 import { describeProviderError } from '../../ai/providers.js';
 import { recordEvent } from '../../audit/index.js';
-import { createPersona } from '../brand/index.js';
+import { createPersona, getBrand, updateProfile } from '../brand/index.js';
 import { brandDigest, buildBrandContext } from '../brand/context.js';
 import { getDashboard, saveTargets } from '../dashboard/index.js';
+import { postFirstComment } from '../inbox/index.js';
 import { leadFromQualifier } from '../leads/index.js';
 import { addLinks } from '../links/index.js';
 import { commentDrafterTool, hookExtractorTool, storyBuilderTool, viralKitTool } from './create.js';
 import { engagementLoopTool, leadMagnetTool, leadQualifierTool, replyHandlerTool } from './engage.js';
 import { publicField, validateInput } from './fields.js';
-import { keywordMapperTool, profileOptimizerTool, socialProfileSeoTool } from './grow.js';
-import { growthTool } from './growth.js';
+import { keywordMapperTool, socialProfileSeoTool } from './grow.js';
+import { growthProgress, growthTool } from './growth.js';
 import { gridPlannerTool, personaBuilderTool } from './plan.js';
 import { humaniserTool, viralityTool } from './rewrite.js';
 import { backlinkPlannerTool, directoryKitTool, pressReleaseTool } from './search.js';
 import { HUMAN_STYLE } from './style.js';
+import { autoRunsFor, gatherSignals, prefillTool, recommendTools } from './suggest.js';
 
 /**
  * The marketing toolkit: Postroom's modules, each a spec rather than a screen.
@@ -47,7 +59,6 @@ const TOOLS = [
   viralityTool,
   personaBuilderTool,
   gridPlannerTool,
-  profileOptimizerTool,
   keywordMapperTool,
   pressReleaseTool,
   directoryKitTool,
@@ -57,6 +68,18 @@ const TOOLS = [
 const DAY_MS = 86_400_000;
 
 const toolById = (id) => TOOLS.find((tool) => tool.id === id) ?? null;
+const COUNTRY_NAMES = { IN: 'India', US: 'United States', GB: 'United Kingdom', AU: 'Australia', CA: 'Canada', AE: 'United Arab Emirates', SG: 'Singapore', NZ: 'New Zealand', IE: 'Ireland' };
+const addCosts = (...costs) => (costs.some((cost) => cost != null) ? costs.reduce((sum, cost) => sum + (cost ?? 0), 0) : null);
+
+/** The brand kit's logo at today's public address, for listings that ask for one. */
+async function logoUrlFor(site) {
+  try {
+    const kit = (await brandKitStore.find({ siteId: site.id }))[0]?.kit;
+    return kit?.logo?.url ? currentMediaUrl(kit.logo.url) : null;
+  } catch {
+    return null;
+  }
+}
 const actorName = (actor) => actor?.username ?? actor?.name ?? null;
 
 /** What the screen needs to render every tool: no prompts, no schemas. */
@@ -67,9 +90,48 @@ export function listTools() {
     name: tool.name,
     job: tool.job,
     note: tool.note ?? null,
+    // Tools that search the web and open pages first take up to a minute
+    slow: Boolean(tool.prepare),
     fields: tool.fields.map(publicField),
-    actions: (tool.actions ?? []).map(({ id, label }) => ({ id, label })),
+    actions: (tool.actions ?? []).map(({ id, label, needsInput }) => ({ id, label, needsInput: needsInput ?? null })),
   }));
+}
+
+/**
+ * The toolkit for one site: every tool with its fields pre-filled from what the app already holds, and
+ * the tools worth running now (`suggest.js`). The screen asks a person only for what is still missing.
+ */
+export async function toolkitFor(site) {
+  const signals = await gatherSignals(site);
+  return {
+    tools: listTools().map((entry) => ({ ...entry, prefill: prefillTool(toolById(entry.id), signals) })),
+    recommended: recommendTools(TOOLS, signals),
+    personas: signals.personas,
+  };
+}
+
+/**
+ * The scheduler's `toolkit` task: runs the top recommendations (capped per tick) with their pre-filled
+ * inputs, then applies the actions that only add to-do rows (the link tracker de-duplicates). Actions that
+ * change the brand or the targets stay a person's click.
+ */
+export async function runRecommendedTools(site, actor) {
+  const signals = await gatherSignals(site);
+  const picks = autoRunsFor(recommendTools(TOOLS, signals));
+  const done = [];
+  for (const pick of picks) {
+    const tool = toolById(pick.toolId);
+    try {
+      const run = await runTool(site, tool.id, prefillTool(tool, signals).values, actor);
+      for (const action of tool.actions ?? []) {
+        if (action.auto) await runAction(site, run.id, action.id, actor).catch((err) => logger.warn(`Tools: auto ${tool.id}:${action.id} failed: ${err.message}`));
+      }
+      done.push(tool.name);
+    } catch (err) {
+      logger.warn(`Tools: scheduled ${tool.id} for ${site.domain} failed: ${err.message}`);
+    }
+  }
+  return { ran: done, recommended: picks.length };
 }
 
 /**
@@ -92,6 +154,14 @@ async function loadContext(site, needs = []) {
       personas: brandContext.brand?.personas ?? [],
       facts: (brandContext.brand?.facts ?? []).filter((fact) => fact.verifiedAt),
       platforms: profile.contentPreferences?.platforms ?? [],
+      // What the Directory Kit matches directories on and fills listings from
+      market: profile.contentPreferences?.market ?? 'IN',
+      country: COUNTRY_NAMES[profile.contentPreferences?.market ?? 'IN'] ?? null,
+      industry: site.industry ?? null,
+      categories: site.categories ?? [],
+      summary: profile.summary ?? null,
+      offerings: (brandContext.brand?.offerings ?? []).filter((offering) => offering.active !== false),
+      logoUrl: await logoUrlFor(site),
     },
   };
   if (needs.includes('leads')) context.leads = await metricsStore.leads.find({ siteId: site.id });
@@ -116,13 +186,15 @@ export async function runTool(site, toolId, body = {}, actor) {
   if (error) throw new HttpError(400, error);
 
   const context = await loadContext(site, tool.context);
+  // A spec may do work before the AI call (the Directory Kit searches the web for more directories)
+  if (tool.prepare) context.prepared = await tool.prepare(values, context, site);
   const provider = providerForTools();
   const title = tool.title?.(values) ?? tool.name;
   try {
     const generated = await generateJson({
       label: `marketing:tool:${tool.id}`,
       system: 'You are a senior marketing strategist for the business described below. Be specific to it and honest about what is realistic. Never invent statistics, studies or results.',
-      schema: tool.schema,
+      schema: typeof tool.schema === 'function' ? tool.schema(values, context) : tool.schema,
       // Every tool that writes copy carries the house style; planning tools do not need it
       prompt: tool.writes ? `${tool.prompt(values, context)}\n\n${HUMAN_STYLE}` : tool.prompt(values, context),
       provider,
@@ -138,7 +210,7 @@ export async function runTool(site, toolId, body = {}, actor) {
       status: 'done',
       provider: generated.provider,
       model: generated.model,
-      costUsd: generated.usage?.cost?.total_cost ?? null,
+      costUsd: addCosts(generated.usage?.cost?.total_cost, context.prepared?.costUsd),
       createdBy: actorName(actor),
     });
     recordEvent({ actor, agent: 'marketing-tools', siteId: site.id, action: 'marketing.tool.run', entityType: 'marketing_tool_run', entityId: run.id, summary: `Ran ${tool.name}`, details: { toolId: tool.id, costUsd: run.costUsd } });
@@ -166,6 +238,15 @@ export async function getRun(site, runId) {
   return run;
 }
 
+/** How a Growth Planner run is going, from the dashboard's latest follower numbers. */
+export async function runProgress(site, runId) {
+  const run = await getRun(site, runId);
+  if (run.toolId !== 'growth' || run.status !== 'done') throw new HttpError(409, 'Only a finished growth plan has progress.');
+  const dashboard = await getDashboard(site);
+  const followersNow = Object.fromEntries((dashboard.platforms ?? []).filter((row) => row.followers != null).map((row) => [row.platform, row.followers]));
+  return growthProgress(run.output, followersNow, { createdAt: run.createdAt });
+}
+
 export async function deleteRun(site, runId, actor) {
   const run = await getRun(site, runId);
   await metricsStore.toolRuns.remove(site.id, runId);
@@ -189,22 +270,89 @@ const ACTIONS = {
     return { lead, message: `Saved "${lead.name}" to leads.` };
   },
   'directory:addLinks': async (site, run, actor) => {
-    const items = (run.output?.directories ?? []).map((row) => ({ siteName: row.name, siteUrl: row.url, type: 'Directory', notes: [`Priority: ${row.priority}`, row.cost, row.fill].filter(Boolean).join(' · ') }));
+    const items = (run.output?.directories ?? []).map((row) =>
+      run.output?.version === 2
+        ? { siteName: row.name, siteUrl: row.domain, type: 'Directory', notes: [`${row.priority} · ${row.cost}`, `Sign up: ${row.submitUrl}`].join(' · ') }
+        : { siteName: row.name, siteUrl: row.url, type: 'Directory', notes: [`Priority: ${row.priority}`, row.cost, row.fill].filter(Boolean).join(' · ') },
+    );
     const result = await addLinks(site, items, actor, 'Directory Kit');
     return { ...result, message: `Added ${result.added} to the link tracker${result.skipped ? `, ${result.skipped} already there` : ''}.` };
   },
   'backlinks:addLinks': async (site, run, actor) => {
-    const items = (run.output?.opportunities ?? []).map((row) => ({ siteName: row.site, siteUrl: row.domain, type: row.type, target: row.target, notes: [`Effort: ${row.effort}`, row.how].filter(Boolean).join(' · ') }));
+    const items = (run.output?.opportunities ?? []).map((row) =>
+      run.output?.version === 2
+        ? {
+            siteName: row.name,
+            siteUrl: row.domain,
+            type: row.type,
+            target: run.output.target,
+            contact: row.contact.emails[0] ?? row.contact.contactUrl ?? null,
+            // A resource page or an article that names us is where the link will appear: the crawler watches it
+            url: row.watch ? row.url : null,
+            notes: [`${row.sourceLabel} · effort ${row.effort}`, row.angle, `Page: ${row.url}`].filter(Boolean).join(' · '),
+          }
+        : { siteName: row.site, siteUrl: row.domain, type: row.type, target: row.target, notes: [`Effort: ${row.effort}`, row.how].filter(Boolean).join(' · ') },
+    );
     const result = await addLinks(site, items, actor, 'Backlink Planner');
     return { ...result, message: `Added ${result.added} to the link tracker${result.skipped ? `, ${result.skipped} already there` : ''}.` };
   },
   'pr:addOutlets': async (site, run, actor) => {
+    if (run.output?.outlets?.length) {
+      const items = run.output.outlets.map((row) => ({ siteName: row.name, siteUrl: row.domain, type: 'News coverage', contact: row.emails[0] ?? row.contactUrl ?? null, notes: [row.beat, row.why, `Page: ${row.url}`].filter(Boolean).join(' · ') }));
+      const result = await addLinks(site, items, actor, 'Press Release');
+      return { ...result, message: `Added ${result.added} outlet(s) to the link tracker; coverage is matched by the news-mentions task.` };
+    }
     const table = (run.output?.sections ?? []).map((section) => section.table).find((entry) => entry && /outlet/i.test(entry.columns[0] ?? ''));
     if (!table) throw new HttpError(409, 'This release has no list of outlets.');
     const items = table.rows.map((cells) => ({ siteName: cells[0], type: 'News coverage', notes: cells.slice(1).filter(Boolean).join(' · ') }));
     const result = await addLinks(site, items, actor, 'Press Release');
     return { ...result, message: `Added ${result.added} outlet(s) to the link tracker to log coverage against.` };
   },
+  'keywords:addTopics': async (site, run, actor) => {
+    const top = (run.output?.keywords ?? []).slice(0, 10).map((row) => row.keyword);
+    if (!top.length) throw new HttpError(409, 'This map has no measured keywords to add.');
+    const { profile } = await getBrand(site);
+    const prefs = profile.contentPreferences ?? {};
+    const current = prefs.topicsToPrioritize ?? [];
+    const merged = [...new Set([...current, ...top])].slice(0, 20);
+    const added = merged.length - current.length;
+    await updateProfile(site, { contentPreferences: { ...prefs, topicsToPrioritize: merged } }, actor);
+    return { added, message: added ? `Added ${added} keyword(s) to Brand → topics to prioritise. The planner uses them from the next plan.` : 'They are already in the plan’s topics.' };
+  },
+  'loop:postComment': async (site, run, actor) => {
+    const pinned = (run.output?.sections ?? []).find((section) => /pinned/i.test(section.heading ?? ''))?.copy?.[0]?.text;
+    const posted = await postFirstComment(site, { contentId: run.input?.piece, platform: run.input?.platform, text: pinned }, actor);
+    return { ...posted, message: 'Comment posted. Open the post and pin it (no platform lets an app pin a comment).' };
+  },
+  'magnet:addIdeas': (site, run, actor) => addIdeas(site, run, actor),
+  'magnet:makePdf': async (site, run, actor, { force = false } = {}) => {
+    // Made once per run: a second click opens the same file instead of drawing it again. "Remake"
+    // (force) draws a new version, for after the brand kit or the facts changed.
+    const made = run.output?.pdf;
+    if (made?.url && !force && (await mediaFile(String(made.url).split('/').pop()))) {
+      return { url: currentMediaUrl(made.url), pdf: made, existing: true, message: `"${made.title}" is already made: opening it.` };
+    }
+    const doc = giveawayFrom(run.output);
+    if (!doc?.items?.length) throw new HttpError(409, 'This run has no giveaway to print (runs made before it was added). Run the Lead Magnet again.');
+    const { kit } = await getKit(site);
+    const brand = await getBrand(site);
+    const html = magnetDocumentHtml({ doc, brand: { name: brand.profile.brandName || site.name, domain: site.domain }, kit, assets: await assetsFor(kit), facts: brand.facts.filter((fact) => fact.verifiedAt) });
+    const pdf = await renderDocumentPdf(html);
+    // A new file per version: a stored file is never overwritten, and a link already shared keeps working
+    const version = (made?.version ?? 0) + 1;
+    const key = createHash('md5').update(version === 1 ? `magnet:${run.id}` : `magnet:${run.id}:${version}`).digest('hex');
+    const stored = await storePdf(pdf, { key, name: `${doc.title}.pdf` });
+    const record = { url: stored.url, title: doc.title, version, at: new Date().toISOString() };
+    await metricsStore.toolRuns.update(site.id, run.id, { output: { ...run.output, pdf: record } });
+    recordEvent({ actor, siteId: site.id, action: 'marketing.tool.pdf', entityType: 'marketing_tool_run', entityId: run.id, summary: `${version > 1 ? 'Remade' : 'Made'} the lead magnet PDF "${doc.title}"` });
+    return { url: stored.url, pdf: record, message: `"${doc.title}" is ready as a PDF. Link to it from the landing page or the DM that delivers the offer.` };
+  },
+  'viral:addIdeas': (site, run, actor) => addIdeas(site, run, actor),
+  'hooks:addIdeas': (site, run, actor) => addIdeas(site, run, actor),
+  'stories:addIdeas': (site, run, actor) => addIdeas(site, run, actor),
+  'grid:addIdeas': (site, run, actor) => addIdeas(site, run, actor),
+  'humanise:applyToPiece': (site, run, actor) => applyRewrite(site, run, run.input?.text, run.output?.rewrite?.text, actor),
+  'virality:applyToPiece': (site, run, actor) => applyRewrite(site, run, run.input?.draft, run.output?.rewrite?.text, actor),
   'personas:savePersonas': async (site, run, actor) => {
     const fresh = (run.output?.personas ?? []).filter((persona) => !persona.exists);
     if (!fresh.length) throw new HttpError(409, 'Every persona here is already on the brand.');
@@ -226,13 +374,46 @@ const ACTIONS = {
   },
 };
 
+/** A creative tool's answer as backlog ideas, skipping titles the plan already has. */
+async function addIdeas(site, run, actor) {
+  const ideas = ideasFromRun(run).filter((idea) => idea.title);
+  if (!ideas.length) throw new HttpError(409, 'This run has nothing to add to the plan.');
+  const existing = new Set((await listIdeas(site)).map((idea) => String(idea.title).toLowerCase().trim()));
+  let added = 0;
+  for (const idea of ideas) {
+    if (existing.has(idea.title.toLowerCase())) continue;
+    await createIdea(site, idea, actor);
+    existing.add(idea.title.toLowerCase());
+    added += 1;
+  }
+  return { added, message: added ? `Added ${added} idea(s) to Plan → Ideas. Accept them there and the content agent writes them.` : 'They are already in the plan.' };
+}
+
+/**
+ * Writes a rewrite back onto the piece its text came from. The field holding the original words is found
+ * in the piece's body; if the piece changed since the run, or its words are spread over several parts,
+ * it is refused in words rather than guessed. The edit clears any approval (the words changed).
+ */
+async function applyRewrite(site, run, original, rewrite, actor) {
+  const pieceId = run.input?.piece;
+  if (!pieceId) throw new HttpError(409, 'This text did not come from a draft, so there is nothing to apply it to. Copy it instead.');
+  if (!String(rewrite ?? '').trim()) throw new HttpError(409, 'This run has no rewrite to apply.');
+  const piece = await getContent(site, pieceId);
+  const same = (a, b) => String(a ?? '').replace(/\s+/g, ' ').trim() === String(b ?? '').replace(/\s+/g, ' ').trim();
+  const fields = Object.entries(piece.body ?? {}).filter(([, value]) => typeof value === 'string' && value.trim());
+  const field = fields.find(([, value]) => same(value, original))?.[0] ?? fields.filter(([, value]) => String(original ?? '').includes(value.trim()) && value.trim().length >= String(original ?? '').trim().length * 0.6).sort((a, b) => b[1].length - a[1].length)[0]?.[0];
+  if (!field) throw new HttpError(409, 'The draft has changed since this run, or its text is in several parts: open the draft and paste the rewrite where it belongs.');
+  await editContent(site, pieceId, { body: { [field]: String(rewrite).trim() } }, actor);
+  return { pieceId, message: `Applied to "${piece.title ?? 'the draft'}". It goes back for approval, since the words changed.` };
+}
+
 /** A tool's follow-up action on one of its runs. */
-export async function runAction(site, runId, actionId, actor) {
+export async function runAction(site, runId, actionId, actor, options = {}) {
   const run = await getRun(site, runId);
   if (run.status !== 'done') throw new HttpError(409, 'Only a finished run has actions.');
   const action = ACTIONS[`${run.toolId}:${actionId}`];
   if (!action) throw new HttpError(404, `No action "${actionId}" for this tool.`);
-  return action(site, run, actor);
+  return action(site, run, actor, options);
 }
 
 export { toolById as _toolById };

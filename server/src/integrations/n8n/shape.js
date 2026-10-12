@@ -343,7 +343,21 @@ export function readMetricsAnswer(answer, { today = new Date().toISOString().sli
   }
   const posts = (body.posts ?? []).filter((row) => MEASURED_PLATFORMS.includes(row?.platform) && row.externalId);
   const errors = (Array.isArray(body.errors) ? body.errors : []).map((error) => String(error).slice(0, 300)).slice(0, 20);
-  return { accounts: [...totals.values()], posts, errors };
+  // A rebuilt workflow returns each account's live profile beside its numbers (M10: Social Profile SEO)
+  const text = (value, max = 3000) => (value == null || value === '' ? null : String(value).slice(0, max));
+  const profiles = (body.accounts ?? [])
+    .filter((row) => MEASURED_PLATFORMS.includes(row?.platform) && row.profile && typeof row.profile === 'object')
+    .map((row) => ({
+      platform: row.platform,
+      targetId: String(row.targetId ?? ''),
+      ...Object.fromEntries(['name', 'username', 'bio', 'description', 'website', 'phone', 'email', 'category', 'address', 'link', 'keywords'].map((key) => [key, text(row.profile[key])])),
+    }));
+  // New comments on the brand's posts (a rebuilt workflow), for the Inbox
+  const comments = (Array.isArray(body.comments) ? body.comments : [])
+    .filter((row) => MEASURED_PLATFORMS.includes(row?.platform) && row.id && String(row.text ?? '').trim())
+    .slice(0, 300)
+    .map((row) => ({ platform: row.platform, id: String(row.id).slice(0, 190), postId: row.postId ? String(row.postId).slice(0, 190) : null, contentId: row.contentId ?? null, account: row.account ? String(row.account) : null, author: text(row.author, 120), text: String(row.text).trim().slice(0, 2000), at: text(row.at, 40) }));
+  return { accounts: [...totals.values()], posts, profiles, comments, errors };
 }
 
 /** Validates a late publish result (a workflow that answered `accepted` earlier). Pure. */

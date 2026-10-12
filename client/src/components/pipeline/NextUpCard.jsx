@@ -53,6 +53,7 @@ export function NextUpCard({ nextUp, busy, onWrite }) {
   return (
     <Panel>
       <PanelHeader
+        info="The top gap in the queue, and the evidence for it. Draft it now, or let the scheduled task do it."
         title="What the agent would write next"
         description="Chosen from the gap queue by priority, not by guess"
         actions={

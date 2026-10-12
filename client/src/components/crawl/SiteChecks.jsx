@@ -4,6 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { CheckRow } from '@/components/shared';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { InfoTip } from '@/components/InfoTip';
 
 const yesNo = (value, { warnOnFalse = false } = {}) => {
   if (value === true) return 'pass';
@@ -11,7 +12,7 @@ const yesNo = (value, { warnOnFalse = false } = {}) => {
   return 'na';
 };
 
-function CheckCard({ icon: Icon, title, passed, summary, children }) {
+function CheckCard({ icon: Icon, title, info, passed, summary, children }) {
   return (
     <Card>
       <CardHeader className="flex flex-row items-start gap-3">
@@ -24,7 +25,10 @@ function CheckCard({ icon: Icon, title, passed, summary, children }) {
           <Icon className="size-4.5" />
         </div>
         <div className="min-w-0">
-          <CardTitle>{title}</CardTitle>
+          <CardTitle className="flex items-center gap-1.5">
+            {title}
+            <InfoTip text={info} />
+          </CardTitle>
           <CardDescription className="truncate">{summary}</CardDescription>
         </div>
       </CardHeader>
@@ -51,6 +55,7 @@ export function SiteChecks({ siteChecks }) {
       <CheckCard
         icon={Lock}
         title="HTTPS & Security"
+        info="A secure connection, a valid certificate, HTTP sent on to HTTPS, and HSTS. Google prefers secure pages and browsers warn on insecure ones."
         passed={https.passed}
         summary={https.passed ? 'Secure connection configured' : 'HTTPS setup needs attention'}
       >
@@ -63,6 +68,7 @@ export function SiteChecks({ siteChecks }) {
       <CheckCard
         icon={FileCode2}
         title="robots.txt"
+        info="The file that tells crawlers what they may read. A wrong rule can hide the whole site from Google or AI."
         passed={robots.exists && !robots.blocksAllCrawlers}
         summary={robots.exists ? robots.url : `Not found${robots.status ? ` (HTTP ${robots.status})` : ''}`}
       >
@@ -83,6 +89,7 @@ export function SiteChecks({ siteChecks }) {
       <CheckCard
         icon={MapIcon}
         title="XML Sitemap"
+        info="The list of pages you want indexed. It helps search engines find new and deep pages quickly."
         passed={sitemap.exists}
         summary={sitemap.exists ? sitemap.url : 'No sitemap found'}
       >

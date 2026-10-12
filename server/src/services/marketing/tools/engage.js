@@ -55,6 +55,7 @@ export const engagementLoopTool = sectionsTool({
     { key: 'platform', label: 'Platform', kind: 'platform', default: 'instagram' },
     { key: 'post', label: 'The post that just went live', kind: 'textarea', required: true },
     { key: 'goal', label: 'What do you want from it?', kind: 'select', options: LOOP_GOALS, default: LOOP_GOALS[0] },
+    { key: 'piece', label: 'Post', kind: 'piece' },
   ],
   task: (values, context) =>
     [`A post just went live on ${platformName(values.platform)}. Goal: ${values.goal}. The brand also posts on: ${platformNames(context.brand?.platforms ?? [])}.`, 'POST:', '"""', values.post, '"""'].join('\n'),
@@ -67,6 +68,8 @@ export const engagementLoopTool = sectionsTool({
     '48-hour follow-up: `text` with one follow-up post idea that builds on the replies.',
     'What to measure: a table Number to check at 24 hours | What it tells you, 3 rows.',
   ],
+  // M10: the pinned comment is posted on the live post, not copied; only for a post the app published
+  actions: [{ id: 'postComment', label: 'Post the pinned comment', needsInput: 'piece' }],
   title: (values) => `Engagement loop: ${platformName(values.platform)} · ${values.goal}`,
 });
 
@@ -79,7 +82,7 @@ export const leadMagnetTool = sectionsTool({
   id: 'magnet',
   group: 'Engage & leads',
   name: 'Lead Magnet',
-  job: 'Designs an offer people will swap their contact details for: the landing copy, promo posts, the comment-keyword DM flow and the follow-ups around it.',
+  job: 'Designs an offer people will swap their contact details for, and makes it: the giveaway itself as a branded PDF, the landing copy, promo posts that go into the plan, the comment-keyword DM flow and the follow-ups around it.',
   fields: [
     persona,
     { key: 'type', label: 'Offer type', kind: 'select', options: MAGNET_TYPES, default: MAGNET_TYPES[0] },
@@ -97,8 +100,14 @@ export const leadMagnetTool = sectionsTool({
     `Promo posts: one \`copy\` block per platform (${platformNames(values.platforms)}), ready to paste.`,
     'Comment-keyword DM flow: `bullets` with the keyword and the one question that qualifies the lead; `copy` blocks for the public reply and the DM that delivers the offer.',
     'Follow-up sequence: 3 `copy` blocks over 7 days, each labelled "Day N · channel · goal". Stop if the person asks.',
+    'The giveaway itself (headed "The giveaway"): `text` with its title on the first line and one plain sentence on who it is for, then `bullets` with 8 to 12 short, useful items (the checklist, the steps, or exactly what the free check covers). Only facts from the brand digest: no figures, prices or promises it does not give.',
   ],
   postsIn: /promo/i,
+  // M10: the giveaway is made, not described; the promo posts go into the plan
+  actions: [
+    { id: 'makePdf', label: 'Make the branded PDF' },
+    { id: 'addIdeas', label: 'Add the promo posts to the plan' },
+  ],
   title: (values) => `Lead magnet: ${values.type} · ${values.segment || 'main audience'}`,
 });
 

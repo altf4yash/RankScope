@@ -30,10 +30,15 @@ const RULES = [
   // Approve and publish
   ['approve', new RegExp(`^POST ${S}/marketing/content/[^/]+/(approve|reject|withdraw|schedule|publish|unschedule|retry|posted)$`)],
   ['approve', new RegExp(`^POST ${S}/pipeline/drafts/[^/]+/publish$`)],
+  // A reply posted on the brand's behalf (the Inbox)
+  ['approve', new RegExp(`^POST ${S}/marketing/inbox/[^/]+/send$`)],
   ['approve', new RegExp(`^POST ${S}/pipeline/published/[^/]+/withdraw$`)],
   // Spends money on a schedule nobody else reviews
   ['approve', new RegExp(`^POST ${S}/(visibility/sweep|automation/run)$`)],
 ];
+
+/** Requests that are a viewer's although they are POST/DELETE: they change nothing but the person's own conversation. */
+const READ = [new RegExp(`^POST ${S}/assistant/ask$`), new RegExp(`^DELETE ${S}/assistant$`)];
 
 /** Requests anyone may make, signed in or not. */
 const PUBLIC = [/^\/api\/health$/, /^\/api\/auth(\/|$)/, /^\/api\/public\//, /^\/api\/hooks\//];
@@ -45,6 +50,7 @@ export function levelFor(method, path) {
   const verb = String(method).toUpperCase();
   const key = `${verb === 'HEAD' ? 'GET' : verb} ${path.replace(/\/+$/, '') || '/'}`;
   for (const [level, pattern] of RULES) if (pattern.test(key)) return level;
+  if (READ.some((pattern) => pattern.test(key))) return 'read';
   return verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS' ? 'read' : 'write';
 }
 

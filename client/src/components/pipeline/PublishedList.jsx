@@ -40,22 +40,25 @@ export function PublishedList({ data, siteId, busy, onCheckAll, onCheck }) {
       <MetricRow>
         <Metric label="Published" value={live.length} hint="served by the content API" />
         <Metric
+          info="Articles the app opened on the live site and found as published."
           label="On the website"
           value={data.onWebsite ?? 0}
           tone={data.onWebsite === live.length ? 'text-emerald-600 dark:text-emerald-400' : undefined}
           hint="confirmed on the real page"
         />
         <Metric
+          info="Articles missing from the site, different from what was approved, or still live after a withdrawal."
           label="Need attention"
           value={attention}
           tone={attention ? 'text-amber-600 dark:text-amber-400' : undefined}
           hint="not showing, or withdrawn but still served"
         />
-        <Metric label="Not checked" value={unchecked} hint="checked daily, or press Check all" />
+        <Metric info="Published articles not yet opened on the live site. The daily check does this." label="Not checked" value={unchecked} hint="checked daily, or press Check all" />
       </MetricRow>
 
       <Panel>
         <PanelHeader
+          info="Every article handed to the website, and whether it is really there."
           title="Published articles"
           description="Checked after every publish, once a day, and on demand"
           actions={

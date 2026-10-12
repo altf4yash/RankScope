@@ -17,6 +17,8 @@ import { useMySqlBrandKits } from './brandKitStore.js';
 import { useMySqlMediaSpend } from './mediaSpendStore.js';
 import { useMySqlAiSpend } from './aiSpendStore.js';
 import { useMySqlOffpage } from './offpageStore.js';
+import { useMySqlInbox } from './inboxStore.js';
+import { useMySqlAssistant } from './assistantStore.js';
 import { useMySqlCompetitors } from './competitorStore.js';
 import { useMySqlDrafts } from './draftStore.js';
 import { useMySqlFocus } from './focusStore.js';
@@ -81,6 +83,8 @@ export async function initStore() {
     useMySqlMediaSpend(pool);
     useMySqlAiSpend(pool);
     useMySqlOffpage(pool);
+    useMySqlInbox(pool);
+    useMySqlAssistant(pool);
     useMySqlAudit(pool);
     useMySqlMarketing(pool);
     useMySqlPlanning(pool);

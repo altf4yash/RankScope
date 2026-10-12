@@ -169,4 +169,8 @@ export const config = {
       model: process.env.PERPLEXITY_MODEL || 'sonar-pro',
     },
   },
+  // M11: the AI assistant. Each question is a few AI calls; the cap stops a site spending more than this a day
+  assistant: {
+    dailyUsd: num(process.env.ASSISTANT_DAILY_USD, 2),
+  },
 };

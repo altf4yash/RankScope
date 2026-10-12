@@ -64,6 +64,7 @@ export const SETTINGS = [
   { key: 'ai.gemini.model', group: 'ai', label: 'Gemini model', type: 'model', env: 'GEMINI_MODEL' },
   { key: 'ai.openai.apiKey', group: 'ai', label: 'OpenAI API key', type: 'secret', env: 'OPENAI_API_KEY' },
   { key: 'ai.openai.model', group: 'ai', label: 'OpenAI model', type: 'model', env: 'OPENAI_MODEL' },
+  { key: 'assistant.dailyUsd', group: 'ai', label: 'Assistant: most to spend per site per day (USD)', type: 'number', min: 0, max: 100, env: 'ASSISTANT_DAILY_USD', hint: 'Each question costs about $0.01–$0.05. 0 turns the assistant off.' },
 
   {
     key: 'google.serviceAccountJson',

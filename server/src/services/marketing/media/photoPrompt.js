@@ -138,17 +138,20 @@ const PLACES = { home: 'at home', house: 'at home', room: 'in a living room', so
  * So the agent leaves the person out whenever there is an animal, for every brand; nobody has to set it.
  */
 export function withoutPeople(subject) {
-  const kinds = animalsIn(subject);
-  if (!kinds.length) return null;
+  const named = namedAnimals(subject);
+  if (!named.length) return null;
   const place = concreteWords(subject, 10).map((word) => PLACES[word]).find(Boolean) ?? 'at home';
-  // The breed or coat when one is named ("golden retriever", "tabby cat"), else the kind
-  const named = kinds.map((kind) => {
+  return `A happy, healthy ${named.join(' and a ')} ${place}`;
+}
+
+/** The animals a subject names, by breed or coat when it gives one ("golden retriever", "tabby cat"), else by kind. Pure. */
+export function namedAnimals(subject) {
+  return animalsIn(subject).map((kind) => {
     const breed = kind === 'dog' && String(subject).match(/\b(golden\s+)?(beagle|labrador|retriever|pug|spaniel|terrier|poodle|husky)s?\b/i);
     if (breed) return `${breed[1] ? 'golden ' : ''}${breed[2].toLowerCase()}`;
     const coat = kind === 'cat' && String(subject).match(/\b(tabby|ginger|persian|siamese|white|black|grey)\s+(cat|kitten)\b/i);
     return coat ? `${coat[1].toLowerCase()} cat` : kind;
   });
-  return `A happy, healthy ${named.join(' and a ')} ${place}`;
 }
 
 /**

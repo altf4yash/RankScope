@@ -70,6 +70,15 @@ html, body { background: #fff; }
   });
 }
 
+/** A document (HTML with its own @page rules) as an A4 PDF of as many pages as it needs. */
+export async function renderDocumentPdf(html) {
+  return withPage(794, 1123, async (page) => {
+    await page.setContent(html, { waitUntil: 'load', timeout: TIMEOUT_MS });
+    await page.evaluate(() => document.fonts.ready);
+    return Buffer.from(await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true, timeout: TIMEOUT_MS }));
+  });
+}
+
 /** The longest side an image is converted at; Instagram shows at most 1440px wide. */
 const MAX_SIDE = 2160;
 

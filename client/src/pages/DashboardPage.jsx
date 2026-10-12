@@ -79,7 +79,7 @@ export function DashboardPage() {
 
       {issues.length > 0 && (
         <Panel className="mb-5 border-amber-500/30">
-          <PanelHeader title="Needs attention" description={`${issues.length} blocking ${issues.length === 1 ? 'issue' : 'issues'}`} />
+          <PanelHeader info="Problems that block a site from ranking or being cited: failed crawls, low scores, blocked crawlers. Each links to where to fix it." title="Needs attention" description={`${issues.length} blocking ${issues.length === 1 ? 'issue' : 'issues'}`} />
           <ul className="divide-y">
             {issues.map(({ site, text, href }) => (
               <li key={`${site.id}-${text}`}>

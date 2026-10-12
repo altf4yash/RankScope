@@ -2,6 +2,7 @@ import { Check } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { InfoTip } from '@/components/InfoTip';
 import { cn } from '@/lib/utils';
 
 /**
@@ -122,11 +123,15 @@ export function humanize(value) {
 }
 
 /** A section heading inside a long form, so it scans as groups rather than one wall of inputs. */
-export function FormSection({ title, description, children }) {
+/** `id` makes the section a jump target (`brand-section-<id>`), used by the completeness chips. */
+export function FormSection({ id, title, description, info, children }) {
   return (
-    <section className="space-y-4 border-b pb-5 last:border-b-0 last:pb-0">
+    <section id={id ? `brand-section-${id}` : undefined} className="scroll-mt-24 space-y-4 border-b pb-5 last:border-b-0 last:pb-0">
       <div>
-        <h3 className="text-[13px] font-semibold">{title}</h3>
+        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold">
+          {title}
+          <InfoTip text={info} />
+        </h3>
         {description && <p className="text-xs text-muted-foreground">{description}</p>}
       </div>
       {children}
