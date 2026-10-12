@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ExternalLink, Pencil, Play, Trash2, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
@@ -31,6 +31,7 @@ import { useJobs } from '@/hooks/useJobs';
 import { useBlockedReason } from '@/lib/auth';
 import { formatNumber, timeAgo } from '@/lib/format';
 import { confirmAction } from '@/components/confirm';
+import { reveal } from '@/lib/reveal';
 
 const STATUS_TONE = {
   completed: 'success',
@@ -51,6 +52,10 @@ export function SiteDetailPage() {
   const editBlocked = useBlockedReason('admin');
 
   useEffect(() => setEditing(false), [siteId]);
+  const form = useRef(null);
+  useEffect(() => {
+    if (editing) requestAnimationFrame(() => reveal(form.current, { focus: true }));
+  }, [editing]);
 
   const siteJobs = useMemo(() => (jobs ?? []).filter((job) => job.siteId === siteId), [jobs, siteId]);
 
@@ -98,7 +103,7 @@ export function SiteDetailPage() {
       />
 
       {editing ? (
-        <div className="mb-5">
+        <div ref={form} className="mb-5 scroll-mt-20">
           <SiteForm
             site={site}
             onSubmit={async (body) => {
@@ -138,6 +143,7 @@ export function SiteDetailPage() {
           <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Panel>
               <PanelHeader
+                info="Overall, SEO, AEO and GEO after each crawl, so you can see whether changes helped."
                 title="Score history"
                 description={
                   site.history?.length > 1
@@ -152,7 +158,7 @@ export function SiteDetailPage() {
             </Panel>
 
             <Panel>
-              <PanelHeader title="Agent context" description="What the agent knows about this site" />
+              <PanelHeader info="What the agents read about this site before they plan or write: audit, Search Console, AI visibility and gaps." title="Agent context" description="What the agent knows about this site" />
               <dl className="divide-y text-[13px]">
                 {[
                   ['Industry', site.industry],

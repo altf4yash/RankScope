@@ -40,8 +40,8 @@ function PageGaps({ rows }) {
             <tr>
               <Th>Missing page</Th>
               <Th numeric>Coverage</Th>
-              <Th>Who has it</Th>
-              <Th>What it must contain</Th>
+              <Th info="The competitors that have this kind of page.">Who has it</Th>
+              <Th info="What the competitors’ pages of this kind have in common, so yours is not thinner.">What it must contain</Th>
             </tr>
           </thead>
           <tbody>
@@ -103,7 +103,7 @@ function KeywordGaps({ rows }) {
               <Th className="min-w-[160px]">Cited instead</Th>
               <Th numeric>Impressions</Th>
               <Th numeric>Our position</Th>
-              <Th>Signal</Th>
+              <Th info="Read, not quoted: the AI read your page but cited a competitor (nearest win). Not retrieved: your site was not even read.">Signal</Th>
             </tr>
           </thead>
           <tbody>

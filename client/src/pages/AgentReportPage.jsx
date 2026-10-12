@@ -161,6 +161,7 @@ function SiteReport({ siteId, sites }) {
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel>
               <PanelHeader
+                info="Things only a person can do: approve a draft or a post, supply a fact, reconnect an account. The agents wait for these."
                 title="Needs you"
                 description="Waiting for a person: nothing here goes out without one"
                 actions={
@@ -174,13 +175,13 @@ function SiteReport({ siteId, sites }) {
             </Panel>
 
             <Panel>
-              <PanelHeader title="Published" description={`Articles and posts that went out ${span}`} />
+              <PanelHeader info="What went live in this period: articles on the website and posts on social platforms." title="Published" description={`Articles and posts that went out ${span}`} />
               <Published report={report} />
             </Panel>
           </div>
 
           <Panel>
-            <PanelHeader title="What it did on its own" description={`Scheduled runs and agent actions ${span}, each with the reason it runs${report.spentUsd ? ` · spent $${report.spentUsd.toFixed(2)}` : ''}`} />
+            <PanelHeader info="Every scheduled task that ran (syncs, crawls, checks, plans), with what it found. Set in Settings → Automation." title="What it did on its own" description={`Scheduled runs and agent actions ${span}, each with the reason it runs${report.spentUsd ? ` · spent $${report.spentUsd.toFixed(2)}` : ''}`} />
             <DidOnItsOwn did={report.did} />
           </Panel>
         </>
@@ -208,6 +209,7 @@ function Moved({ report, span }) {
         tone={changeTone(search?.positionGain)}
       />
       <Metric
+        info="Tracked questions where an AI assistant cited your site as a source, in the latest sweep."
         label="Cited by AI answers"
         value={visibility?.latest.share != null ? `${Math.round(visibility.latest.share * 100)}%` : '—'}
         hint={visibility ? `${visibility.latest.cited} of ${visibility.latest.asked} questions${shareChange != null ? ` · ${shareChange >= 0 ? '+' : ''}${Math.round(shareChange * 100)} pts` : ''}` : 'no sweep yet'}

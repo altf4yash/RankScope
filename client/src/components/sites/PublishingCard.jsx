@@ -74,6 +74,7 @@ export function PublishingCard({ site }) {
   return (
     <Panel className="mb-5">
       <PanelHeader
+        info="How approved articles reach this website: the site pulls them (content API), a webhook, GitHub, or by hand."
         title="Publishing"
         description={`How approved articles from the content pipeline reach ${site.domain}`}
         actions={

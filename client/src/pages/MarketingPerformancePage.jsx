@@ -209,7 +209,7 @@ function SitePerformance({ siteId, sites }) {
             </Panel>
           ) : (
             <Panel>
-              <PanelHeader title="By platform" description="The latest numbers each platform reported" />
+              <PanelHeader info="The latest numbers per account, collected from the platforms through n8n." title="By platform" description="The latest numbers each platform reported" />
               <DataTable>
                 <thead>
                   <tr>
@@ -295,7 +295,7 @@ function SitePerformance({ siteId, sites }) {
             </Panel>
 
             <Panel>
-              <PanelHeader title="This week" description="Published in the last 7 days" />
+              <PanelHeader info="What was planned and posted this week against the posting rhythm set in Brand." title="This week" description="Published in the last 7 days" />
               <div className="space-y-2 p-4">
                 <div className="text-2xl font-semibold tabular-nums">{data.week.posts}</div>
                 {Object.keys(data.week.perPlatform).length ? (
@@ -349,6 +349,7 @@ function PostsAgainstTarget({ siteId, data, onSaved }) {
   return (
     <Panel>
       <PanelHeader
+        info="Each published post’s results against the per-post targets. Posts are followed for 30 days."
         title="Posts against target"
         description={`${data.kpis.postsHit} of ${data.kpis.postsMeasured} measured posts hit every target (${formatNumber(data.targets.viewsPerPost)} views, ${formatNumber(data.targets.likesPerPost)} likes, ${formatNumber(data.targets.watchMinutesPerVideo)} watch minutes for video)`}
       />

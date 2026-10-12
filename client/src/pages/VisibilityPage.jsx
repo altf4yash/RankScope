@@ -334,7 +334,7 @@ function Categories({ rows }) {
   if (!rows.length) return null;
   return (
     <Panel>
-      <PanelHeader title="By category" description="Cited / asked, latest sweep" />
+      <PanelHeader info="Share of voice split by the site’s categories, to see where you are strong and where competitors win." title="By category" description="Cited / asked, latest sweep" />
       <dl className="divide-y text-[13px]">
         {rows.map((row) => (
           <div key={row.category} className="flex items-center justify-between gap-3 px-4 py-2">
@@ -355,7 +355,7 @@ function SweepTrend({ sweeps }) {
   const recent = sweeps.slice(-12);
   return (
     <Panel>
-      <PanelHeader title="Over time" description={recent.length > 1 ? `${recent.length} sweeps` : 'Run more sweeps to see a trend'} />
+      <PanelHeader info="How often you were cited in each sweep. The trend matters more than any one sweep." title="Over time" description={recent.length > 1 ? `${recent.length} sweeps` : 'Run more sweeps to see a trend'} />
       <div className="flex h-24 items-end gap-1.5 px-4 pb-3 pt-2">
         {recent.map((sweep) => {
           const share = sweep.succeeded ? sweep.cited / sweep.succeeded : 0;
@@ -424,8 +424,8 @@ function Questions({ data, siteId, onChange }) {
           <thead>
             <tr>
               <Th>Question</Th>
-              <Th>Result</Th>
-              <Th className="hidden md:table-cell">History</Th>
+              <Th info="Cited, read but not cited, named without a link, or absent, for this question in the last sweep.">Result</Th>
+              <Th className="hidden md:table-cell" info="This question’s result in earlier sweeps, oldest first.">History</Th>
               <Th className="hidden lg:table-cell">Cited instead</Th>
               <Th className="w-8" />
             </tr>

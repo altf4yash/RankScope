@@ -239,7 +239,7 @@ export async function setupN8n(site, body = {}, actor) {
   const ids = {
     managed: true,
     // What this workflow answers besides posts: RankScope asks only a workflow that has the branch
-    features: ['metrics'],
+    features: ['metrics', 'profiles', 'comments', 'replies'],
     workflowId,
     secretCredentialId: secretCredential.id,
     secretCredentialName: secretCredential.name,

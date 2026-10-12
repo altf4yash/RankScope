@@ -9,6 +9,7 @@ import { siteController as controller } from '../controllers/siteController.js';
 import { siteOpsController as ops } from '../controllers/siteOpsController.js';
 import { visibilityController } from '../controllers/visibilityController.js';
 import { createMarketingRouter } from './marketingRoutes.js';
+import { assistantController as assistant } from '../controllers/assistantController.js';
 
 export function createSiteRouter() {
   const router = Router();
@@ -90,6 +91,11 @@ export function createSiteRouter() {
 
   // Marketing agent: brand intelligence and, in later phases, planning, content and approvals
   router.use('/:id/marketing', createMarketingRouter());
+  // M11: the AI assistant
+  router.get('/:id/assistant', assistant.state);
+  router.post('/:id/assistant/ask', assistant.ask);
+  router.post('/:id/assistant/act', assistant.act);
+  router.delete('/:id/assistant', assistant.clear);
 
   return router;
 }

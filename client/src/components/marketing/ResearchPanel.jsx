@@ -87,13 +87,13 @@ export function ResearchPanel({ run, runs, onSelectRun, trendsConfigured }) {
       </Panel>
 
       <Panel>
-        <PanelHeader title="Opportunities" description="Ranked by the strength of the evidence and how soon it matters" />
+        <PanelHeader info="Topics ranked from your own data: Search Console near-wins, content gaps, AI questions you lose, and the season. The planner must pick from these." title="Opportunities" description="Ranked by the strength of the evidence and how soon it matters" />
         <DataTable>
           <thead>
             <tr>
               <Th numeric className="w-14">Score</Th>
               <Th className="min-w-[240px]">Opportunity</Th>
-              <Th className="min-w-[120px]">From</Th>
+              <Th className="min-w-[120px]" info="Where the opportunity came from: Search Console, a content gap, AI visibility, a trend or the calendar.">From</Th>
               <Th className="min-w-[260px]">Why</Th>
             </tr>
           </thead>
@@ -132,7 +132,7 @@ export function ResearchPanel({ run, runs, onSelectRun, trendsConfigured }) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel>
-          <PanelHeader title="Live trends" description="Kept only when a cited source is among the pages the engine read" />
+          <PanelHeader info="Current trends found by Perplexity. Only trends with a source the engine really read are kept." title="Live trends" description="Kept only when a cited source is among the pages the engine read" />
           <div className="space-y-3 p-4 text-[13px]">
             {!trends.available ? (
               <p className="text-muted-foreground">
@@ -186,7 +186,7 @@ export function ResearchPanel({ run, runs, onSelectRun, trendsConfigured }) {
         </Panel>
 
         <Panel>
-          <PanelHeader title="Calendar" description="Dates and seasons that match this business" />
+          <PanelHeader info="Fixed-date events and seasons coming up for your market." title="Calendar" description="Dates and seasons that match this business" />
           <div className="space-y-2 p-4 text-[13px]">
             {moments.length ? (
               moments.map((moment) => (

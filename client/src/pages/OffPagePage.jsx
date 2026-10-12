@@ -262,8 +262,8 @@ function SiteOffPage({ siteId, sites }) {
               value={profile.averageStrength == null ? '—' : `${profile.averageStrength}/10`}
               hint={profile.scoredDomains ? `Open PageRank, ${profile.scoredDomains} site(s) scored` : setup.openPageRank ? 'Scored at the next collect' : 'Needs the Open PageRank key'}
             />
-            <Metric label="New sites · 30 days" value={formatNumber(profile.newDomains30)} tone={profile.newDomains30 ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
-            <Metric label="Lost · 30 days" value={formatNumber(profile.lost30)} tone={profile.lost30 ? 'text-red-600 dark:text-red-400' : undefined} hint={profile.lost30 ? 'Ask those sites to restore them' : 'Nothing lost'} />
+            <Metric info="Websites that started linking to you in the last 30 days." label="New sites · 30 days" value={formatNumber(profile.newDomains30)} tone={profile.newDomains30 ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
+            <Metric info="Links that disappeared in the last 30 days. Each one raises an alert so you can ask for it back." label="Lost · 30 days" value={formatNumber(profile.lost30)} tone={profile.lost30 ? 'text-red-600 dark:text-red-400' : undefined} hint={profile.lost30 ? 'Ask those sites to restore them' : 'Nothing lost'} />
           </MetricRow>
 
           {profile.notes.length > 0 && (
@@ -289,7 +289,7 @@ function SiteOffPage({ siteId, sites }) {
               <Bars rows={ANCHORS.map((kind) => ({ label: kind.label, value: profile.anchorKinds[kind.id] ?? 0, tone: kind.id === 'keyword' ? 'bg-amber-400' : 'bg-primary' }))} />
             </Panel>
             <Panel>
-              <PanelHeader title="Most linked pages" description="Your pages with the most links" />
+              <PanelHeader info="Your pages with the most links pointing at them: usually the best ones to link onward from." title="Most linked pages" description="Your pages with the most links" />
               {profile.topPages.length ? (
                 <ul className="divide-y text-[13px]">
                   {profile.topPages.map((page) => (
@@ -332,6 +332,7 @@ function SiteOffPage({ siteId, sites }) {
       {tab === 'backlinks' && (
         <Panel>
           <PanelHeader
+            info="Every linking page found (Bing Webmaster Tools, a Search Console export, the link tracker, news), each opened by the crawler to confirm."
             title="Pages that link to you"
             description="Strongest live links first. Each is opened by our crawler: a link added by JavaScript is not seen."
             actions={
@@ -367,8 +368,8 @@ function SiteOffPage({ siteId, sites }) {
                     <Th>Status</Th>
                     <Th>Link</Th>
                     <Th>Anchor text</Th>
-                    <Th>Found by</Th>
-                    <Th>Checked</Th>
+                    <Th info="Where the link was reported: Bing, a Search Console export, the link tracker or news.">Found by</Th>
+                    <Th info="When the crawler last opened the page to confirm the link is still there.">Checked</Th>
                     <Th />
                   </tr>
                 </thead>
@@ -427,7 +428,7 @@ function SiteOffPage({ siteId, sites }) {
 
       {tab === 'outreach' && (
         <Panel>
-          <PanelHeader title="Outreach" description="The link tracker holds every site to ask for a link, with its contact and follow-up date" />
+          <PanelHeader info="Sites to ask for a link, who to write to, and when to follow up." title="Outreach" description="The link tracker holds every site to ask for a link, with its contact and follow-up date" />
           <div className="grid gap-4 px-4 py-3 text-[13px] sm:grid-cols-3">
             <OutreachFact label="In the link tracker" value={data.outreach.tracked} />
             <OutreachFact label="Unlinked mentions to ask about" value={data.outreach.unlinkedMentions} tone={data.outreach.unlinkedMentions ? 'text-amber-600 dark:text-amber-400' : undefined} />
@@ -545,6 +546,7 @@ function Listings({ siteId, data, busy, run }) {
   return (
     <Panel>
       <PanelHeader
+        info="Your business listings, checked for the same name, address and phone as Brand → Facts. Mismatches confuse Google and AI."
         title="Directory listings"
         description="Google trusts a business more when its name, address and phone are the same everywhere"
         actions={
@@ -585,7 +587,7 @@ function Listings({ siteId, data, busy, run }) {
               <Th>Name</Th>
               <Th>Address</Th>
               <Th>Phone</Th>
-              <Th>Checked</Th>
+              <Th info="When the crawler last opened the page to confirm the link is still there.">Checked</Th>
             </tr>
           </thead>
           <tbody>

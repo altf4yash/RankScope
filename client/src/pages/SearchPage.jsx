@@ -302,7 +302,7 @@ function Report({ data, siteId }) {
 
       <div className="mb-5 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel>
-          <PanelHeader title="Clicks and impressions" description={`${chartDays[0]?.day} to ${period.to}`} />
+          <PanelHeader info="Daily clicks and impressions from Google Search Console. Search Console runs about two days behind." title="Clicks and impressions" description={`${chartDays[0]?.day} to ${period.to}`} />
           <div className="p-3">
             <TrafficChart days={chartDays} />
           </div>

@@ -1,5 +1,4 @@
-import { deleteRun, getRun, listRuns, listTools, runAction, runTool } from '../services/marketing/tools/index.js';
-import { marketingStore } from '../store/marketingStore.js';
+import { deleteRun, getRun, listRuns, runAction, runProgress, runTool, toolkitFor } from '../services/marketing/tools/index.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -12,12 +11,17 @@ async function findSite(id) {
 }
 
 export const marketingToolsController = {
+  /** GET /tools/runs/:runId/progress — a growth plan against today's followers. */
+  async progress(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await runProgress(site, req.params.runId));
+  },
+
   /** GET /tools — every tool with its fields, for the screen to render. */
   async tools(req, res) {
     const site = await findSite(req.params.id);
-    // The brand's personas, offered by every "Audience" field
-    const personas = (await marketingStore.listPersonas(site.id)).map((persona) => persona.name);
-    res.json({ tools: listTools(), personas });
+    // Every tool pre-filled from what the app holds, the ones worth running now, and the brand's personas
+    res.json(await toolkitFor(site));
   },
 
   /** POST /tools/:toolId/run `{ ...the tool's fields }` — one AI call; answers with the stored run. */
@@ -46,6 +50,6 @@ export const marketingToolsController = {
   /** POST /tools/runs/:runId/actions/:actionId — e.g. use a growth plan as the follower target. */
   async action(req, res) {
     const site = await findSite(req.params.id);
-    res.json(await runAction(site, req.params.runId, req.params.actionId, req.actor));
+    res.json(await runAction(site, req.params.runId, req.params.actionId, req.actor, { force: req.body?.force === true }));
   },
 };

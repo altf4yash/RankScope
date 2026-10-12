@@ -224,10 +224,10 @@ function SiteContent({ siteId, sites }) {
       />
 
       <MetricRow className="lg:grid-cols-5">
-        <Metric label="Pieces" value={counts.total} hint={status || campaignId || platform ? 'in this filter' : 'all content'} />
+        <Metric info="Every post, carousel, script and article the content agent has written for this site." label="Pieces" value={counts.total} hint={status || campaignId || platform ? 'in this filter' : 'all content'} />
         <Metric label="Pending approval" value={counts.pending} hint="passed the AI review" tone={counts.pending ? 'text-primary' : undefined} />
         <Metric label="Needs changes" value={counts.changes} hint="did not pass the AI review" tone={counts.changes ? 'text-amber-600 dark:text-amber-400' : undefined} />
-        <Metric label="Approved / scheduled" value={counts.ready} hint={`${counts.published} published`} tone={counts.ready ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
+        <Metric info="Approved pieces, and those already given a time to go out." label="Approved / scheduled" value={counts.ready} hint={`${counts.published} published`} tone={counts.ready ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
         <Metric
           label="Spent on writing"
           value={spent ? `$${spent.totalUsd.toFixed(2)}` : '—'}
@@ -301,7 +301,7 @@ function SiteContent({ siteId, sites }) {
                 <Th className="w-24">Date</Th>
                 <Th className="min-w-[260px]">Piece</Th>
                 <Th className="min-w-[140px]">Status</Th>
-                <Th numeric>Review</Th>
+                <Th numeric info="The automatic quality and compliance review: length, banned terms, disclaimers, AI-sounding phrases, reach.">Review</Th>
               </tr>
             </thead>
             <tbody>

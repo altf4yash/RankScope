@@ -7,6 +7,7 @@ import { ScoreRing } from '@/components/analysis/ScoreRing';
 import { KeyValue } from '@/components/shared';
 import { pillarMeta } from '@/lib/pillars';
 import { cn } from '@/lib/utils';
+import { InfoTip } from '@/components/InfoTip';
 
 const PLACEMENTS = [
   ['title', 'Title tag'],
@@ -55,7 +56,7 @@ function KeywordPlacementCard({ keywords }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Primary keyword</CardTitle>
+        <CardTitle>Primary keyword <InfoTip text="The phrase this page seems to target (your target keyword, or the one detected from its title and H1), and where it appears." className="ml-1" /></CardTitle>
         <CardDescription>
           {primary
             ? `Appears ${primary.count} time(s) · ${primary.density}% of ${keywords.wordCount} words`
@@ -87,7 +88,7 @@ function KeywordTablesCard({ keywords }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Keyword frequency</CardTitle>
+        <CardTitle>Keyword frequency <InfoTip text="The most used words and phrases on the page. The topic should be clear from the top few." className="ml-1" /></CardTitle>
         <CardDescription>Most repeated terms in this page's content (stopwords excluded)</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6 md:grid-cols-2">
@@ -109,7 +110,7 @@ function QuestionsCard({ questions }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Questions answered</CardTitle>
+        <CardTitle>Questions answered <InfoTip text="Questions the page asks and answers in its headings. Answer engines lift these as direct answers." className="ml-1" /></CardTitle>
         <CardDescription>
           {questions.length
             ? 'Question headings and the first paragraph below each. Snippet-sized answers are 40–60 words.'
@@ -152,7 +153,7 @@ function SignalsCard({ signals }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Citation signals</CardTitle>
+        <CardTitle>Citation signals <InfoTip text="What makes AI trust a page enough to cite it: sources, statistics, an author, dates and clear facts." className="ml-1" /></CardTitle>
         <CardDescription>
           What generative engines look for before citing a page
           {signals.editorial ? ' · treated as an editorial page' : ''}

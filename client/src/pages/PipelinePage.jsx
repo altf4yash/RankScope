@@ -257,10 +257,10 @@ function SitePipeline({ siteId, sites }) {
       )}
 
       <MetricRow>
-        <Metric label="In review" value={data.counts.draft} hint="waiting for a person" />
+        <Metric info="Drafts written and scored, waiting for a person." label="In review" value={data.counts.draft} hint="waiting for a person" />
         <Metric label="Approved" value={data.counts.approved} hint="cleared to publish, not live" />
-        <Metric label="Gaps left" value={data.nextUp.queueSize - data.nextUp.alreadyDrafted} hint={`${data.nextUp.queueSize} in the queue`} />
-        <Metric label="Spent" value={usd(data.costUsd)} hint="every draft is a paid model call" />
+        <Metric info="Content gaps still open in the competitor queue, which the agent can write next." label="Gaps left" value={data.nextUp.queueSize - data.nextUp.alreadyDrafted} hint={`${data.nextUp.queueSize} in the queue`} />
+        <Metric info="AI spend on drafts this month, from the spend ledger." label="Spent" value={usd(data.costUsd)} hint="every draft is a paid model call" />
       </MetricRow>
 
       <FocusBar
@@ -343,14 +343,14 @@ function DraftQueue({ drafts, siteId, busy, onReview, onRemove, liveByDraft = ne
 
   return (
     <Panel>
-      <PanelHeader title="Review queue" description="Every draft is scored before it reaches this list" />
+      <PanelHeader info="Drafts the agent wrote, scored with the same rules as a crawled page. Open one to review, edit and approve it." title="Review queue" description="Every draft is scored before it reaches this list" />
       <DataTable>
         <thead>
           <tr>
             {/* Without floors these collapse to one word per line on a phone; the table scrolls
                 inside its own container, so giving them room costs nothing */}
             <Th className="min-w-[240px]">Draft</Th>
-            <Th className="min-w-[110px]">Kind</Th>
+            <Th className="min-w-[110px]" info="A new page, a topic added to an existing page, or a rewrite.">Kind</Th>
             <Th numeric>SEO</Th>
             <Th numeric>AEO</Th>
             <Th numeric>GEO</Th>

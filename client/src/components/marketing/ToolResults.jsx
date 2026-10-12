@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { humanize } from './fields';
 import { PlatformBadge } from './PlanCalendar';
 import { SectionsResult, TOOLKIT_RENDERERS } from './ToolkitResults';
+import { GrowthProgress } from './GrowthProgress';
 
 /**
  * How each tool's output is shown. A tool with its own renderer gets it; any other falls back to a
@@ -22,9 +23,10 @@ function Section({ title, description, children }) {
   );
 }
 
-function GrowthResult({ output }) {
+function GrowthResult({ output, run }) {
   return (
     <div className="space-y-4">
+      <GrowthProgress runId={run?.id} />
       {output.summary && <p className="rounded-md border bg-card p-4 text-[13px] leading-relaxed">{output.summary}</p>}
 
       <Panel>
@@ -233,7 +235,7 @@ export function ToolResult({ run }) {
   // Tools answering in the shared sections shape share one view
   const Renderer = RENDERERS[run.toolId] ?? (Array.isArray(run.output?.sections) ? SectionsResult : null);
   return Renderer ? (
-    <Renderer output={run.output} />
+    <Renderer output={run.output} run={run} />
   ) : (
     <div className={cn('rounded-md border bg-card p-4')}>
       <GenericValue value={run.output} />

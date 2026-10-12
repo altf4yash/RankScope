@@ -469,6 +469,97 @@ The earlier M5–M7 (PR, links, analytics) are folded into M6 and M10.
 
 ---
 
+## Phase M10: Toolkit 2, real automation ✅ (done 2026-10-12)
+
+(The numbers M10 and M11 were free: the old plan's M7–M10 were condensed into M7 on 2026-10-05.)
+
+**Why.** The toolkit still behaves like a set of prompts: a person types inputs, the AI writes generic advice, and the
+person does the work elsewhere. The product is an agent that needs almost no human input, so every tool is rebuilt to the
+standard the Directory Kit now meets (done 2026-10-12, see M7 in [MARKETING_AGENT.md](MARKETING_AGENT.md)).
+
+**The standard a tool must meet**
+
+1. **Real targets, not advice.** Actual places, pages, people and posts, from a code-owned catalog or a grounded web search.
+   Every link is opened by the crawler before it is shown. Never a list a model wrote from memory.
+2. **Each target's own requirements, filled.** Fields, limits and rules per target (a directory's form, a platform's bio
+   limit, a journalist's beat), filled from verified data. A missing fact links to where it is added, never guessed.
+3. **One click to act, then tracked and verified.** Open the exact page, copy everything, mark done. The app records the
+   status and confirms the outcome itself (crawler, platform data through n8n, Search Console).
+4. **Long lists page and filter.** No arbitrary cap of 20; search, filters and pagination.
+5. **Inputs from the app's own data** (done 2026-10-12, `tools/suggest.js`) and **runs on a schedule** (the `toolkit` task).
+
+**Each tool against the standard** (in the recommended order)
+
+| Tool | Today | Real automation |
+|---|---|---|
+| Directory Kit | ✅ Done 2026-10-12 | Catalog of 62 checked directories by country and industry, plus grounded search (city and industry); each listing's own fields within its limits; sign-up link; tracker status; crawler checks the live listing and its name, address and phone |
+| Backlink Planner | ✅ Done 2026-10-12 | Opportunities from data: sites AI answers cite (visibility), unlinked mentions (the `mentions` task), resource and partner pages by grounded search, each page opened; the contact found on the page; outreach email written from that page's content; follow-ups scheduled; crawler confirms the link |
+| Social Profile SEO + Profile Optimizer (merge) | ✅ Done 2026-10-12 (live read needs the n8n workflow rebuilt) | Reads each connected profile's live bio and fields (n8n / public page), scores them against the keyword, gives each platform's fields within its limits like a directory listing, and re-reads after the change to confirm |
+| Reply Handler | ✅ Done 2026-10-12 (the Inbox) | An inbox of comments and DMs from n8n; a draft per item; approve, and the reply is posted through n8n; risky ones escalated |
+| Lead Qualifier | ✅ Done 2026-10-12 | Runs on every inbound lead automatically (n8n lead hook): scores, writes the next message, sets follow-ups by the leads rules |
+| Keyword Mapper | ✅ Done 2026-10-12 | Keywords from Search Console, AI-visibility questions and competitor gaps, with impressions; mapped to real pages (crawl) and planned posts; one click adds them to the plan |
+| Humaniser, Virality Engine | ✅ Done 2026-10-12 | Run inside the content review; **Apply** writes the rewrite onto the piece (approval cleared, audited) |
+| Viral Kit, Story Builder, Grid Planner, Hook Extractor | ✅ Done 2026-10-12 (Add to the plan) | Output becomes calendar items in the content engine and the media agent draws them; Grid Planner reads the account's last nine posts (n8n) before planning the next |
+| Growth Planner | ✅ Done 2026-10-12 (live progress) | Real follower numbers (`socialmetrics`), weekly progress against the plan, an alert when it falls behind |
+| Persona Builder | ✅ Done 2026-10-12 (recommended after 5 new leads) | Rebuilt from leads, comments and search queries when the evidence changes; proposes updates |
+| Lead Magnet | ✅ Done 2026-10-12 (branded PDF; landing page draft and DM flow in n8n not built) | Builds the asset (a branded PDF checklist with the media renderer), a landing-page draft through the pipeline, and the comment-keyword DM flow in n8n |
+| Engagement Loop | ✅ Done 2026-10-12 (pinned comment posted; started by the toolkit task) | Starts when a post is published (publish result): pinned comment posted where the API allows, reply reminders as tasks |
+| Press Release | ✅ Done 2026-10-12 | Outlets and desks by grounded search, each page opened; wire services with their submit links and cost; coverage tracked by the `mentions` task |
+| Comment Drafter | ✅ Done 2026-10-12 | Finds recent posts worth commenting on (grounded search, platform search where an API allows) with links; a draft per post; tracked |
+
+Not possible, and said so in the app: anything that needs a person's identity or a captcha (creating accounts, posting
+under a personal profile, directory phone/postcard verification). The app prepares everything up to that step.
+
+## Phase M11: Scout, the AI assistant, a floating chat on every screen (✅ A1–A4 done 2026-10-12)
+
+**As built.** `services/assistant/` (tools.js: 18 read tools; actions.js: 8 confirmed actions; prompt.js: the step schema,
+`chooseLookups` prefetch, `cleanAnswer`; index.js: the loop, at most 4 lookups a turn, daily cap), migration 023
+(`assistant_messages`), `/api/sites/:id/assistant` (GET, POST ask, POST act, DELETE), live steps over the socket room
+`assistant:<requestId>`. Client: `lib/assistant.jsx` (`AssistantProvider`, `useAssistantFields`, `useDataChanged`) and
+`components/assistant/AssistantWidget.jsx` (mounted in AppLayout; "Needs you" brief with no AI call, fill/question/action
+cards, links to app screens only, sources, follow-ups; a new answer appears word by word out of a soft blur with a brand-colour glow, Copilot-style, in about two seconds, then its cards appear; "Thinking…" shimmers).
+Fields registered: Brand profile (19), the Tools form, the fact, offering, persona, idea and campaign editors, the site form and the brand kit text (a dialog cannot be filled: it blocks the page behind it). A field marked `fact: true` (a fact value, a page URL, a handle, a phone) keeps a fill only when the value is in a verified fact or the person's own messages (`cleanAnswer` `known`). Spend: feature `assistant`, Settings → AI → daily cap (default $2). The assistant is named **Scout** (`ASSISTANT_NAME` and its reticle-and-spark mark in `components/assistant/ScoutMark.jsx`; the prompt introduces it by name). A field label is "Name (instructions for the model)": the card shows only the part before the bracket. A list of rows declares `columns` (name, options + `match` words, `fact`, `fallback`): `rows.js` `tidyRows` shapes every line in code whatever layout the model used, and empties a `fact` column (an objective's target) the person did not give. Comma lists of choices go through `pickChoices` ("Google Business Profile" → google_business, "Stories" → story).
+
+**The idea (from the user).** A chat button on every screen that knows everything the app knows, answers any question and
+does things. Example: on the Brand page, ask "what should I put in Positioning?" and get a ready answer to review and apply
+with one click. When it cannot know (a licence number), it says so and gives an example. Because it is connected to
+everything, it can act anywhere.
+
+**How it works**
+
+- **The widget.** A floating button at the bottom right of every screen; a side panel on desktop and a full-height sheet on a
+  phone. It always knows the current screen, site and selection, and shows suggested questions for that screen.
+- **Knows everything, like Claude, ChatGPT or Gemini (user, 2026-10-12).** Not just the open screen: general knowledge,
+  **live web search** (Perplexity, cited; the user's "Google, everywhere"), **the website itself** (crawled pages, and any URL read
+  live through the SSRF-safe fetch), **Google data** (Search Console, PageSpeed) and **everything in the app**. The brand digest
+  plus what the screen registers (`useAssistantContext({ screen, siteId, selection })`) start each turn; the rest comes from
+  tools, not from stuffing everything into the prompt.
+- **Works with any provider.** Perplexity has no native tool calls, so the loop is structured JSON: each step the model answers
+  in one schema, a tool call or a final answer. The same loop runs on Gemini, Claude or OpenAI when their keys are added.
+- **Asks for what it cannot know, then uses it (user, 2026-10-12).** For a fact only the business has (a licence number), it
+  shows an example and asks: "Can you give me yours? I'll save it to Brand → Facts." The answer is saved as a verified fact
+  (stamped with the person's name, as Facts does), the screen refreshes, and every agent uses it from then on.
+- **Tools, not a second implementation.** A server endpoint `/api/sites/:id/assistant` runs the step loop over a registry
+  that maps to the existing services:
+  search performance, visibility, crawls and audits, competitors and gaps, content, plan, leads, links, off-page, the
+  toolkit. Each tool declares its policy level (`services/auth/policy.js`); a viewer's assistant is read-only.
+- **Filling fields.** A screen registers its fields: `useAssistantFields([{ id, label, value, set, limit }])`. The assistant
+  answers with a `propose_fill` card per field (the value, why, its source) with **Apply** and **Apply all**; Apply puts the
+  value in the form and the person still saves (or "Apply and save" where the screen allows it). It never fills a fact
+  from nothing: facts come from verified facts or the crawled site, otherwise it gives an example and says what is needed.
+- **Acting.** Run a tool, start a crawl, draft a plan, write a piece, schedule: each shows a confirmation card first, uses the
+  same API and role checks as the screen, and is recorded in the audit trail as the `assistant` agent. Publishing still
+  needs an approval; anything destructive uses `confirmAction`.
+- **Cost and history.** Every call goes in the AI spend ledger (feature `assistant`) with a daily cap in Settings →
+  AI; conversations are kept per user (a migration), and a user can clear them.
+
+**Phases**
+
+1. **A1 Ask:** read-only answers over all data, linking to the screen where each answer lives.
+2. **A2 Fill:** propose-and-apply on the Brand, Facts, Site and Settings forms.
+3. **A3 Act:** run tools, crawls, plans and content with a confirmation card.
+4. **A4 Proactive:** opens with what needs attention (alerts, approvals waiting, missing facts) and offers to do it.
+
 ## Open questions blocking specific phases
 
 1. **What are the three sites built on?** docboyz.in is React; the other two are unidentified and not WordPress.

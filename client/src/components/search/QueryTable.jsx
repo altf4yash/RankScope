@@ -16,7 +16,7 @@ export function QueryTable({ queries, siteId, showGain = false, gainLabel, showP
       <thead>
         <tr>
           <Th>Query</Th>
-          {showPage && <Th className="hidden md:table-cell">Page</Th>}
+          {showPage && <Th className="hidden md:table-cell" info="Your page Google showed for this search.">Page</Th>}
           <Th numeric>Position</Th>
           <Th numeric className="hidden sm:table-cell">Impr.</Th>
           <Th numeric className="hidden sm:table-cell">Clicks</Th>

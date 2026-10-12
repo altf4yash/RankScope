@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Flag, Loader2, PenLine, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -10,12 +10,17 @@ import { api } from '@/lib/api';
 import { BuildCampaignDialog } from './BuildCampaignDialog';
 import { AreaField, Field, SelectField, TextField, humanize } from './fields';
 import { confirmAction } from '@/components/confirm';
+import { reveal } from '@/lib/reveal';
+import { useRevealOnMount } from '@/lib/reveal';
+import { useAssistantFields } from '@/lib/assistant';
 
 /** Campaigns group ideas around one objective. The planner proposes them; people can add their own. */
 
 const STATUS_TONE = { draft: 'info', active: 'success', completed: 'neutral', archived: 'neutral' };
 
 function CampaignEditor({ siteId, campaign, onDone }) {
+  // Opens in place of a row, possibly low on the screen: it shows itself whole, cursor in its first field
+  const shown = useRevealOnMount();
   const [form, setForm] = useState({
     name: campaign?.name ?? '',
     objective: campaign?.objective ?? '',
@@ -26,9 +31,23 @@ function CampaignEditor({ siteId, campaign, onDone }) {
   });
   const [saving, setSaving] = useState(false);
   const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  const date = (key) => (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value).trim()) && set(key)(String(value).trim());
+  useAssistantFields([
+    { id: 'campaign.name', label: 'Campaign: name', value: form.name, limit: 120, apply: set('name') },
+    { id: 'campaign.objective', label: 'Campaign: objective', value: form.objective, limit: 300, apply: set('objective') },
+    { id: 'campaign.description', label: 'Campaign: description', value: form.description, limit: 1000, apply: set('description') },
+    { id: 'campaign.startDate', label: 'Campaign: start date (YYYY-MM-DD)', value: form.startDate, limit: 10, apply: date('startDate') },
+    { id: 'campaign.endDate', label: 'Campaign: end date (YYYY-MM-DD)', value: form.endDate, limit: 10, apply: date('endDate') },
+  ], { save: () => persist(), dirty: true });
 
-  const submit = async (event) => {
-    event.preventDefault();
+  const formRef = useRef(form);
+  formRef.current = form;
+  const persist = async () => {
+    const form = formRef.current;
+    if (!form.name.trim()) {
+      toast.error('A campaign needs a name before it can be saved.');
+      return false;
+    }
     setSaving(true);
     try {
       const body = { ...form, startDate: form.startDate || null, endDate: form.endDate || null };
@@ -36,15 +55,21 @@ function CampaignEditor({ siteId, campaign, onDone }) {
       else await api.createCampaign(siteId, body);
       toast.success(campaign ? 'Campaign saved' : 'Campaign added');
       await onDone(true);
+      return true;
     } catch (err) {
       toast.error(err.message);
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  const submit = (event) => {
+    event.preventDefault();
+    persist();
+  };
 
   return (
-    <form className="space-y-3 border-b bg-muted/20 p-4" onSubmit={submit}>
+    <form ref={shown} className="scroll-mt-20 space-y-3 border-b bg-muted/20 p-4" onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField id="campaign-name" label="Name" value={form.name} onChange={set('name')} />
         <TextField id="campaign-objective" label="Objective" value={form.objective} onChange={set('objective')} />
@@ -156,6 +181,7 @@ export function CampaignsPanel({ siteId, campaigns, onChanged }) {
   return (
     <Panel>
       <PanelHeader
+        info="A goal, a date range and a set of posts built around it. The campaign builder turns a goal into a dated plan."
         title="Campaigns"
         description="Ideas grouped around one objective"
         actions={
@@ -182,7 +208,7 @@ export function CampaignsPanel({ siteId, campaigns, onChanged }) {
                 <CampaignEditor siteId={siteId} campaign={campaign} onDone={done} />
               </li>
             ) : (
-              <li key={campaign.id} className="flex items-start gap-3 px-4 py-3">
+              <li key={campaign.id} id={`campaign-${campaign.id}`} className="flex scroll-mt-20 items-start gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{campaign.name}</span>
@@ -251,6 +277,7 @@ export function CampaignsPanel({ siteId, campaigns, onChanged }) {
           setBuilding(false);
           setExpanded(result.campaign.id);
           await onChanged();
+          requestAnimationFrame(() => reveal(document.getElementById(`campaign-${result.campaign.id}`)));
         }}
       />
     </Panel>

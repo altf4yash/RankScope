@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertTriangle, Loader2, Save, Wand2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
+import { useAssistantFields } from '@/lib/assistant';
 
 /**
  * Add or edit a site.
@@ -49,6 +50,14 @@ export function SiteForm({ site, onSubmit, onCancel }) {
   const [inspection, setInspection] = useState(null);
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const editing = Boolean(site);
+  const put = (key) => (value) => setForm((current) => ({ ...current, [key]: String(value) }));
+  useAssistantFields([
+    { id: 'site.name', label: 'Site: business name', value: form.name, limit: 120, apply: put('name') },
+    { id: 'site.industry', label: 'Site: industry', value: form.industry, limit: 120, apply: put('industry') },
+    { id: 'site.audience', label: 'Site: audience', value: form.audience, limit: 300, apply: put('audience') },
+    { id: 'site.categories', label: 'Site: categories (comma separated)', value: form.categories, limit: 500, apply: put('categories') },
+    { id: 'site.competitors', label: 'Site: competitor domains (one per line, domains only)', value: form.competitors, limit: 1000, apply: put('competitors') },
+  ], { save: () => persist(), dirty: !editing || JSON.stringify(form) !== JSON.stringify(toForm(site)) });
 
   /**
    * Reads the home page and fills what is still blank.
@@ -89,8 +98,19 @@ export function SiteForm({ site, onSubmit, onCancel }) {
     }
   };
 
-  const submit = async (event) => {
+  // Saved from the latest form: the assistant's "Apply & save" saves right after applying
+  const formRef = useRef(form);
+  formRef.current = form;
+  const submit = (event) => {
     event.preventDefault();
+    persist();
+  };
+  const persist = async () => {
+    const form = formRef.current;
+    if (!form.domain.trim()) {
+      toast.error('Enter a domain first');
+      return false;
+    }
     setSaving(true);
     try {
       await onSubmit({
@@ -113,8 +133,10 @@ export function SiteForm({ site, onSubmit, onCancel }) {
         setForm(EMPTY);
         setInspection(null);
       }
+      return true;
     } catch (err) {
       toast.error(err.message);
+      return false;
     } finally {
       setSaving(false);
     }

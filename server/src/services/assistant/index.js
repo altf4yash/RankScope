@@ -1,0 +1,189 @@
+import { config } from '../../config/index.js';
+import { assistantStore } from '../../store/assistantStore.js';
+import { HttpError } from '../../utils/errors.js';
+import { logger } from '../../utils/logger.js';
+import { generateJson, isAiConfigured } from '../ai/aiClient.js';
+import { describeProviderError } from '../ai/providers.js';
+import { aiSpent } from '../ai/spend.js';
+import { brandDigest, buildBrandContext } from '../marketing/brand/context.js';
+import { getBrand } from '../marketing/brand/index.js';
+import { listInbox, unqualifiedLeads } from '../marketing/inbox/index.js';
+import { actionCatalogue, missingFor, runAction, TOOL_IDS, toolValues } from './actions.js';
+import { chooseLookups, cleanAnswer, STEP_SCHEMA, stepArgs, systemPrompt, turnPrompt } from './prompt.js';
+import { safeColumns } from './rows.js';
+import { runAssistantTool, toolCatalogue, TOOLS } from './tools.js';
+
+/**
+ * The AI assistant (M11): a chat on every screen that knows what the app knows, searches the web, and
+ * proposes changes the person confirms.
+ *
+ * One question is a short loop: the model looks things up with read-only tools (at most four), then answers
+ * with the reply and, where it fits, ready values for the fields on the screen, questions for facts only
+ * the business has, actions to confirm, and links. Every provider runs the same loop (structured JSON per
+ * step), so it works on Perplexity today and on Gemini, Claude or OpenAI when their keys are added.
+ * Spend goes in the ledger as feature `assistant`, capped per site per day (Settings → AI).
+ */
+
+const MAX_LOOKUPS = 4;
+const HISTORY = 12;
+const userOf = (actor) => actor?.username ?? actor?.name ?? 'anonymous';
+const startOfDay = () => `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
+
+const LOOKUP_WORDS = {
+  brand: 'Reading the brand',
+  search_performance: 'Reading Search Console',
+  ai_visibility: 'Checking AI visibility',
+  site_audit: 'Reading the site audit',
+  site_pages: 'Searching the site’s pages',
+  read_url: 'Reading the page',
+  web_search: 'Searching the web',
+  competitors: 'Looking at competitors',
+  content: 'Looking at content',
+  plan: 'Reading the plan',
+  leads: 'Reading the leads',
+  links: 'Reading the link tracker',
+  offpage: 'Reading off-page SEO',
+  performance: 'Reading social results',
+  inbox: 'Reading the inbox',
+  agent_report: 'Reading the agent report',
+  toolkit: 'Checking the tools',
+  automation: 'Reading the automation',
+};
+
+/** Whether the assistant can answer now, and why not. */
+export async function assistantStatus(site) {
+  if (!isAiConfigured()) return { ready: false, reason: 'No AI provider is configured (Settings → AI).' };
+  const cap = Number(config.assistant?.dailyUsd ?? 2);
+  if (!(cap > 0)) return { ready: false, reason: 'The assistant is turned off (Settings → AI: daily limit 0).' };
+  const spent = await aiSpent(site.id, { feature: 'assistant', since: startOfDay() }).catch(() => 0);
+  return spent >= cap ? { ready: false, reason: `Today's assistant limit ($${cap}) is used up. It resets at midnight UTC, or raise it in Settings → AI.`, spent, cap } : { ready: true, spent, cap };
+}
+
+/** A person's conversation on one site, oldest first. */
+export async function listMessages(site, actor) {
+  const rows = await assistantStore.find({ siteId: site.id, userName: userOf(actor) });
+  return rows.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(-60);
+}
+
+export async function clearMessages(site, actor) {
+  return { removed: await assistantStore.removeWhere({ siteId: site.id, userName: userOf(actor) }) };
+}
+
+const digestCache = new Map();
+async function digestFor(site) {
+  const cached = digestCache.get(site.id);
+  if (cached && Date.now() - cached.at < 5 * 60_000) return cached.value;
+  const value = brandDigest(await buildBrandContext(site));
+  digestCache.set(site.id, { at: Date.now(), value });
+  return value;
+}
+
+/**
+ * One question. `screen` is where the person is ({ path, title }); `fields` what that screen lets the
+ * assistant fill ({ id, label, value, limit, options }). `onStep` hears each lookup, for a live status line.
+ */
+export async function ask(site, actor, { message, screen = {}, fields = [] }, { onStep = () => {} } = {}) {
+  const text = String(message ?? '').trim();
+  if (!text) throw new HttpError(400, 'Ask something first.');
+  const status = await assistantStatus(site);
+  if (!status.ready) throw new HttpError(409, status.reason);
+
+  const safeFields = (Array.isArray(fields) ? fields : []).slice(0, 40).map((field) => ({
+    id: String(field.id ?? '').slice(0, 60),
+    label: String(field.label ?? field.id ?? '').slice(0, 80),
+    value: String(field.value ?? '').slice(0, 2000),
+    limit: Number(field.limit) || null,
+    options: Array.isArray(field.options) ? field.options.map(String).slice(0, 30) : null,
+    fact: field.fact === true,
+    columns: safeColumns(field.columns),
+  })).filter((field) => field.id);
+  const history = (await listMessages(site, actor)).slice(-HISTORY).map(({ role, content }) => ({ role, content }));
+  await assistantStore.insert({ siteId: site.id, userName: userOf(actor), role: 'user', content: text.slice(0, 4000), data: { screen } });
+
+  const system = systemPrompt({ siteName: site.name ?? site.domain, domain: site.domain, today: new Date().toISOString().slice(0, 10), tools: toolCatalogue(), actions: actionCatalogue() });
+  const digest = await digestFor(site);
+  const lookups = [];
+  const sources = [];
+  let cost = 0;
+  let step = null;
+  // What the question clearly needs is fetched first, so the answer rests on live data whatever the model
+  for (const tool of chooseLookups(text, screen)) {
+    onStep({ label: `${LOOKUP_WORDS[tool] ?? 'Looking it up'}…`, tool });
+    lookups.push({ tool, args: {}, result: await runAssistantTool(site, tool, {}) });
+  }
+  try {
+    for (let round = 0; round <= MAX_LOOKUPS; round += 1) {
+      const final = round === MAX_LOOKUPS;
+      onStep({ label: round === 0 ? 'Thinking' : 'Putting it together' });
+      const generated = await generateJson({
+        label: 'assistant:step',
+        system,
+        prompt: turnPrompt({ siteId: site.id, screen, fields: safeFields, history, lookups, message: text, digest, final }),
+        schema: STEP_SCHEMA,
+        spend: { siteId: site.id, feature: 'assistant' },
+      });
+      cost += generated.usage?.cost?.total_cost ?? 0;
+      for (const source of generated.sources ?? []) if (source?.url) sources.push({ title: String(source.title ?? source.url).slice(0, 120), url: source.url });
+      step = generated.data ?? {};
+      if (step.kind !== 'tool' || final || !TOOLS[step.tool]) break;
+      const args = stepArgs(step);
+      onStep({ label: `${LOOKUP_WORDS[step.tool] ?? 'Looking it up'}…`, tool: step.tool });
+      const result = await runAssistantTool(site, step.tool, args);
+      if (result?.costUsd) cost += result.costUsd;
+      if (step.tool === 'web_search') for (const source of result.sources ?? []) sources.push(source);
+      lookups.push({ tool: step.tool, args, result });
+    }
+  } catch (err) {
+    logger.warn(`Assistant for ${site.domain} failed: ${err.message}`);
+    throw new HttpError(502, `The assistant could not answer: ${describeProviderError(err).message}`);
+  }
+
+  // A fact field may only be filled with a value the business has given: a verified fact (the digest) or the person's own words
+  const known = [digest, ...history.filter((entry) => entry.role === 'user').map((entry) => entry.content), text].join('\n');
+  const answer = cleanAnswer(step ?? {}, { fields: safeFields, siteId: site.id, toolIds: TOOL_IDS, known });
+  // A proposed tool run is shown by the tool's name, with its values as the tool's own fields, and says
+  // up front what it still needs instead of failing after the person confirms it
+  if (answer.actions.some((action) => action.type === 'run_tool')) {
+    const { toolkitFor } = await import('../marketing/tools/index.js');
+    const kit = await toolkitFor(site).catch(() => null);
+    for (const action of answer.actions.filter((entry) => entry.type === 'run_tool')) {
+      const tool = kit?.tools.find((entry) => entry.id === action.params.toolId);
+      if (!tool) continue;
+      action.params.values = toolValues(tool.fields, action.params.values);
+      action.describe = `Run ${tool.name}`;
+      const missing = missingFor(tool.fields, { ...tool.prefill.values, ...action.params.values });
+      if (missing.length) action.missing = missing;
+    }
+  }
+  const seen = new Set();
+  const data = {
+    ...answer,
+    sources: sources.filter((source) => /^https?:\/\//.test(source.url) && !seen.has(source.url) && seen.add(source.url)).slice(0, 6),
+    used: lookups.map((entry) => entry.tool),
+    screen,
+  };
+  const saved = await assistantStore.insert({ siteId: site.id, userName: userOf(actor), role: 'assistant', content: answer.answer, data, costUsd: cost || null });
+  return saved;
+}
+
+/** Runs an action the person confirmed on a card. */
+export async function act(site, actor, { type, params }, io) {
+  return runAction(site, type, params, actor, io);
+}
+
+/**
+ * What needs the person, before they ask anything (A4): no AI, so opening the assistant costs nothing.
+ * Each item names the question to ask or the screen to open.
+ */
+export async function assistantBrief(site) {
+  const [brand, inbox, leads] = await Promise.all([getBrand(site).catch(() => null), listInbox(site).catch(() => null), unqualifiedLeads(site).catch(() => [])]);
+  const items = [];
+  const verified = (brand?.facts ?? []).filter((fact) => fact.verifiedAt).length;
+  if (brand && !verified) items.push({ text: 'No verified facts yet: posts and listings leave out phone, address and licence numbers.', ask: 'Which facts should I add first, and why?', path: `/marketing/${site.id}/brand?tab=facts` });
+  const missing = (brand?.completeness?.sections ?? []).filter((section) => !section.done && section.id !== 'facts').map((section) => section.label);
+  if (missing.length) items.push({ text: `The brand is missing: ${missing.slice(0, 3).join(', ')}.`, ask: `Help me fill in ${missing[0].toLowerCase()}.`, path: `/marketing/${site.id}/brand?tab=profile` });
+  if (inbox?.counts?.new) items.push({ text: `${inbox.counts.new} new comment${inbox.counts.new === 1 ? '' : 's'} with no reply.`, ask: 'Draft replies to the new comments.', path: `/marketing/${site.id}/tools?tool=reply` });
+  if (inbox?.counts?.drafted) items.push({ text: `${inbox.counts.drafted} drafted repl${inbox.counts.drafted === 1 ? 'y waits' : 'ies wait'} for your approval.`, path: `/marketing/${site.id}/tools?tool=reply` });
+  if (leads.length) items.push({ text: `${leads.length} new lead${leads.length === 1 ? '' : 's'} not scored yet.`, ask: 'Score the new leads.', path: `/marketing/${site.id}/tools?tool=qualify` });
+  return { items: items.slice(0, 5) };
+}

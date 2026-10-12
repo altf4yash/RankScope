@@ -57,6 +57,7 @@ export function QuestionManager({ siteId, categories = [], onAdded, onClose }) {
   return (
     <Panel className="mb-4">
       <PanelHeader
+        info="Questions your customers ask AI assistants. Each sweep asks every one, so keep them real and specific."
         title="Add questions"
         description="Phrase them the way a customer would ask ChatGPT or Perplexity"
         actions={

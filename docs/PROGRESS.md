@@ -429,6 +429,19 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**M11 AI assistant done (2026-10-12), on `feature/content-tidy`, not committed.** The chat button at the bottom right of every
+screen: answers from the app's data, the website, Search Console and the web (cited); fills on-screen fields with Apply / Apply all;
+asks for facts it cannot know and saves them to Brand → Facts; runs tools, crawls, syncs, inbox drafts, lead qualifying and ideas
+after a confirmation card; opens with "Needs you". Answers appear word by word out of a soft blur (Copilot-style). Live-tested at $0.002–0.008 an answer. Since then: the fact, offering, persona, idea, campaign, site and brand kit forms are fillable too, with fact-only fields guarded in code. **Next:** commit
+and PR the branch (when asked); unpublish the four old n8n workflows (only `jLF1jTC8nww6mTu6` is used).
+
+**Self-filling toolkit and Brand fixes (2026-10-12), on `feature/content-tidy`, not committed.** To try: Settings → Automation →
+"Run the marketing tools" (off by default; it spends). **Rebuild the n8n workflow** (Publishing) so Social Profile SEO reads the live
+Facebook, Instagram and YouTube profiles. **M10 is done** (every tool; see MARKETING_AGENT.md). The rebuilt n8n workflow also brings comments in and posts approved replies.
+Turn on **Answer the inbox** and **Run the marketing tools** in Settings → Automation for hands-off running. **Next:** M11, the AI assistant. Earlier plan: ROADMAP M10 in its order (Backlink Planner, then Social
+Profile SEO merged with Profile Optimizer, then Reply Handler and Lead Qualifier on inbound), and M11 (the AI assistant). Comment-driven recommendations need n8n to send comments to
+`/api/hooks/n8n/:siteId/comment` (the payload's `text`/`message`, `platform`, `author` are read).
+
 **Free AI photos (Cloudflare) and content fixes (2026-10-09), on `feature/content-tidy`.** M9 is merged and live
 (seo-ai.regtechapi.in). Next: (1) add the Cloudflare account ID and token (Settings → Marketing → Media) and choose free AI
 photos in the brand kit; (2) sign in to LinkedIn in the production n8n (personal profile now; the page after Community
@@ -1159,3 +1172,24 @@ proposed and not built.
   case), with one bright commercial look; a slot naming nothing gets what the piece is about. A brand-kit "AI photo style"
   form was built and removed the same day: the agent decides. Noted for every future change: the dashboard serves any
   business on any domain; TommyAndFurry is only the test site.
+- **2026-10-12:** **The toolkit fills itself in** (`tools/suggest.js`): each tool's fields are pre-filled from the
+  app's own data (brand, plan ideas, drafts waiting for approval, posts just published, comments and leads from n8n,
+  Search Console queries, verified facts, brand kit colours), each with "Filled from …"; a person is asked only for what the
+  app cannot know (someone else's post for Comment Drafter, the news for Press Release). **Recommended now** ranks the tools
+  with something new to work on, with the reason, one-click Run / Run all. New scheduler task `toolkit` (off by default,
+  ~$0.03 a run, at most 3 tools, never the same input twice) runs them alone; Directory/Backlink finds go to the link
+  tracker automatically (`auto: true` actions), personas/targets stay a click. **Brand fixes:** the completeness chips
+  (Business basics, Positioning, Brand voice…) now scroll to their section (they only switched tab before); Facts moved
+  next to Overview and turn red with a banner until something is verified; each tab's purpose is a line under the tabs.
+  A small "i" (`components/InfoTip.jsx`) explains tools and form sections; it opens only on a deliberate hover or a tap
+  (hover pop-ups on every tab and nav item were tried and removed the same day at the user's direction as noise, as was
+  a ring flashed around the section after a jump).
+  **Then app-wide:** one help glossary (`client/src/lib/help.js`) gives every screen an "i" on its title (24 screens checked) and
+  explains known terms wherever they appear (SEO/AEO/GEO, clicks, impressions, CTR, position, striking distance, share of
+  voice, LCP/CLS, link strength, nofollow…) through `PanelHeader`, `Metric`, `StatCard` and `Th`; about 90 screen-specific panels,
+  metrics, columns and older cards got their own text. The sidebar's hover hint reads the same glossary.
+  **Clicks show their result** (`lib/reveal.js`): Tools → Review, results, earlier runs, fact/offering/persona/campaign
+  editors and the site form scroll into view (found: Review changed a form below the fold). **Directory Kit rebuilt** as
+  real automation (catalog of 62 checked directories + grounded discovery, each listing's own fields and sign-up link,
+  tracker status, pagination); see MARKETING_AGENT.md. **Planned:** ROADMAP M10 (every tool to the same standard, in order)
+  and M11 (the AI assistant: a floating chat on every screen that answers, fills fields with one click and acts).

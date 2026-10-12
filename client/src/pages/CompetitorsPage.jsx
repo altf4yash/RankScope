@@ -205,8 +205,9 @@ function SiteCompetitors({ siteId, sites }) {
       {title}
 
       <MetricRow>
-        <Metric label="Tracked" value={data.counts.tracked} hint={`${data.counts.total} domains seen`} />
+        <Metric info="Competitor sites being followed: found from the sites AI answers cite, or added by hand." label="Tracked" value={data.counts.tracked} hint={`${data.counts.total} domains seen`} />
         <Metric
+          info="Competitors whose sites have been crawled, so their pages can be compared with yours."
           label="Crawled"
           value={data.counts.crawled}
           hint={
@@ -215,7 +216,7 @@ function SiteCompetitors({ siteId, sites }) {
               : 'profiles built from their pages'
           }
         />
-        <Metric label="Gaps" value={gapCounts.pages + gapCounts.content + gapCounts.keywords} hint="pages, topics and queries" />
+        <Metric info="Pages, topics and keywords competitors have and you do not, found by comparing the crawls." label="Gaps" value={gapCounts.pages + gapCounts.content + gapCounts.keywords} hint="pages, topics and queries" />
         <Metric
           label="Top priority"
           value={data.queue[0]?.priority ?? '—'}
@@ -308,14 +309,14 @@ function Queue({ items }) {
   }
   return (
     <Panel>
-      <PanelHeader title="What to do first" description="Ranked by real demand and citations, not by gut feel" />
+      <PanelHeader info="Every gap in one list, highest priority first. The content pipeline writes from the top of this list." title="What to do first" description="Ranked by real demand and citations, not by gut feel" />
       <DataTable>
         <thead>
           <tr>
             <Th className="w-16" numeric>
               Score
             </Th>
-            <Th className="w-20">Kind</Th>
+            <Th className="w-20" info="A page to create, a topic to cover, or a search/question to win.">Kind</Th>
             <Th>Opportunity</Th>
             <Th>Why</Th>
           </tr>
@@ -359,6 +360,7 @@ function CompetitorTable({ data, siteId, busy, domain, setDomain, onAdd, onCrawl
   return (
     <Panel>
       <PanelHeader
+        info="Each competitor, how often AI answers cite and read it, and its scores from its last crawl."
         title="Tracked domains"
         description="Discovered from who the answer engine cites instead of us"
         actions={
@@ -390,9 +392,9 @@ function CompetitorTable({ data, siteId, busy, domain, setDomain, onAdd, onCrawl
             <tr>
               <Th>Domain</Th>
               <Th numeric>Cited</Th>
-              <Th numeric>Read</Th>
-              <Th numeric>Best rank</Th>
-              <Th>Profile</Th>
+              <Th numeric info="Answers where the AI read this site while researching, cited or not.">Read</Th>
+              <Th numeric info="The highest spot this site reached in an answer’s list of sources.">Best rank</Th>
+              <Th info="What its crawl shows: page types, topics and structured data.">Profile</Th>
               <Th numeric>SEO</Th>
               <Th numeric>AEO</Th>
               <Th numeric>GEO</Th>

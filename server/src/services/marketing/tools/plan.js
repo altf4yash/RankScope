@@ -215,5 +215,7 @@ export const gridPlannerTool = {
       '`notes`: 3 short tips for keeping the grid consistent.',
     ].join('\n'),
   finish: finishGrid,
+  // M10: nine tiles become nine ideas in the plan
+  actions: [{ id: 'addIdeas', label: 'Add to the plan' }],
   title: (values) => `Grid (${values.count}): ${values.theme.slice(0, 60)}`,
 };

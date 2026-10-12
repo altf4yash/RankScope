@@ -3,7 +3,7 @@
  *
  * Kinds: text | textarea | select (one of `options`) | platform (one; `options` may narrow it) |
  * platforms (several of the brand's platforms) | persona (an audience segment, offered from the
- * brand's personas) | number. A tool spec lists its fields; the screen renders them and the server checks them here, so
+ * brand's personas) | number | piece (hidden: the content piece a text came from, filled by the app). A tool spec lists its fields; the screen renders them and the server checks them here, so
  * the two can never disagree about what a tool accepts.
  */
 
@@ -57,6 +57,13 @@ export function validateInput(fields, body = {}) {
         const unknown = list.find((platform) => !TOOL_PLATFORMS.includes(platform));
         if (unknown) return { error: `"${unknown}" is not a platform the tools know.` };
         values[field.key] = list;
+        break;
+      }
+      case 'piece': {
+        // Only an id: the piece itself is read, and checked, when a rewrite is applied to it
+        const id = String(raw).trim();
+        if (!/^[a-z0-9-]{1,64}$/i.test(id)) return { error: `"${field.label}" is not a piece.` };
+        values[field.key] = id;
         break;
       }
       case 'number': {

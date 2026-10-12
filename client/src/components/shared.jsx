@@ -2,6 +2,8 @@ import { AlertTriangle, CheckCircle2, Loader2, MinusCircle, XCircle } from 'luci
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { InfoTip } from '@/components/InfoTip';
+import { termHelp } from '@/lib/help';
 
 /**
  * @deprecated Use `PageTitle` from `@/components/shell`, which is denser and registers the page
@@ -16,7 +18,8 @@ export { PageTitle as PageHeader } from '@/components/shell';
  * decoration, not meaning, and it was costing more visual weight than the number it sat beside.
  * `tone` still colours the value where the value itself is a verdict (slow response, missing alt text).
  */
-export function StatCard({ icon: Icon, label, value, hint, tone = 'default' }) {
+export function StatCard({ icon: Icon, label, value, hint, tone = 'default', info }) {
+  const help = info === undefined ? termHelp(label) : info;
   const tones = {
     default: '',
     success: 'text-emerald-600 dark:text-emerald-400',
@@ -28,6 +31,7 @@ export function StatCard({ icon: Icon, label, value, hint, tone = 'default' }) {
       <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
         {Icon && <Icon className="size-3 shrink-0" />}
         <span className="truncate">{label}</span>
+        <InfoTip text={help} className="size-3.5 [&_svg]:size-3" />
       </div>
       <div className={cn('mt-0.5 text-xl font-semibold leading-none tabular-nums', tones[tone])}>{value}</div>
       {hint && <div className="mt-1 truncate text-xs text-muted-foreground">{hint}</div>}

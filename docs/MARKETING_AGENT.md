@@ -93,6 +93,86 @@ credential, so adding a Page is a line in RankScope. Other platforms are reached
 
 ## Phase M7: the toolkit, leads and links (what exists)
 
+**Directory Kit, rebuilt (2026-10-12)** (`services/marketing/directories/`). `catalog.js` is a code-owned list of 62
+directories (maps, social, reviews, company databases, software/API, India, US, UK, AU, CA, UAE, industry ones such as the
+IRDAI register), each with its real sign-up page (all opened live when added; a 403 is bot protection), regions, industry
+words, tier, cost, how it verifies, the fields its form asks for, its limits and rules. `plan.js` (pure) matches them on
+the market and on what the business is (industry, categories, offering names, keyword: never the summary, which mentions
+hospitals and vets), fills every field from verified facts (`brandFacts`; a missing one is marked, never guessed), and fits
+the written text to each directory's own limit and rules (`fitText`: `noUrls`/`noPhone` removed for Google). `discover.js`
+asks Perplexity twice (local and city directories using the city from the address, and industry/B2B ones), drops spam,
+known and own domains, and keeps a page only if the crawler can open it. The tool's `prepare` step (new in `runTool`) runs
+discovery before the one writing pass, which writes only words: a description per distinct limit, taglines, a category
+per directory, services and keywords. Result version 2: the screen (`DirectoryKit.jsx`) pages 15 at a time with search
+and filters, reads the status live from the link tracker, and each listing has Open sign-up page, copy per field and copy
+all, Mark submitted, and the listing's link, which the crawler opens at once (link and name/address/phone check). First
+live run for TommyAndFurry: 34 directories (21 known, 13 by search near Pune), $0.02.
+
+**Backlink Planner, rebuilt (2026-10-12)** (`services/marketing/backlinks/`, M10 step 2). Four real sources in `plan.js`
+`assembleCandidates`, one row per site, the easiest source winning: unlinked mentions already in the tracker, sites AI
+answers cite (`aiCitedSources`) minus **tracked competitors** (the Competitors screen decides, never a model: asked to name
+rivals, the model dropped Indiatimes and Moneycontrol), three grounded searches run together (resource pages,
+associations and awards; guest-article and podcast pages; news outlets and journalists covering the industry), and the
+journalist-request platforms in `platforms.js` (checked live; Help a B2B Writer is now MentionMatch). `page.js` opens up to
+45 pages, mentions and search first: title, snippet, contact emails (an editor ahead of the general inbox, service
+inboxes last, placeholders and invisible characters dropped, text glued after an address cut back to its real ending),
+the contact and contributor-guidelines pages (the contact page is opened when the page shows no email), and whether it
+already links. Gone pages (404/410/5xx) are dropped; a 403 stays (bot protection). Strength is Open PageRank, cached. The
+one writing pass writes an email per page from that page's title and snippet. The screen (`BacklinkPlanner.jsx`, shared
+`TrackerKit.jsx` with the Directory Kit): paged list, source and contact filters, **Email it** (mailto with the subject and
+body filled), Mark contacted (submitted, follow-up in 7 days), the link's page to check, and **It's a competitor** (adds it
+to Competitors; left out of every run from then on). A resource page or a mention is saved with its URL so the weekly
+link check marks it live when the link appears. First live run: 27 opportunities, 9 with an editor's email, $0.03.
+
+**Social Profile SEO, rebuilt; Profile Optimizer merged into it (2026-10-12, M10 step 3).** The daily results collection
+now also reads each account's profile through n8n (workflow.js: Facebook Page name/about/description/website/phone/emails/
+category/address/link, Instagram name/username/biography/website, YouTube snippet + brandingSettings keywords;
+`readMetricsAnswer` returns `profiles`; `collectResults` keeps the latest on the connection as `settings.n8n.profiles`). A
+workflow advertises it with the `profiles` feature (one-click setup sets it): **rebuild the workflow** for live profiles.
+`GET /marketing/profiles` and `POST /marketing/profiles/refresh` (Check again). `profiles/platforms.js` (pure) holds each
+platform's fields, limits and edit link, `checkProfile` (the score, by code: brand in the name, the keyword, a link to the
+site, the room used, one call to action, a contact) and `fitField` (the model does not count: keyword lists lose whole
+keywords, names end on a whole word, bios on a whole sentence). Website, phone and email are the brand's facts, never the
+model's. The screen (`SocialProfiles.jsx`) shows live beside suggested, before → after scores, Open settings, and a field
+turns "Live" when the re-read matches. LinkedIn, X and Google Business are compared by eye until their APIs are connected.
+18 tools now (Profile Optimizer's spec stays only for its stored runs).
+
+**M10, the rest (2026-10-12).**
+- **Inbox** (`services/marketing/inbox/`, migration 022 `marketing_inbox`): the daily results collection also returns new
+  comments (Facebook and Instagram post reads take `comments.limit(25)`, YouTube one `commentThreads` call per channel; the
+  brand's own comments are left out) and the `comment` hook pushes more; `readComment` (pure) sets risk and flags by words
+  (legal/abuse high, complaint medium, spam dismissed at once). `draftReplies` writes a public reply, a private follow-up and,
+  for high risk, an escalation note only, ten per AI call. **Approve & reply** (an approver's, `policy.js`) posts through the
+  workflow's new reply branch (event `reply`; Facebook with the Page token, Instagram `/replies` or `/comments`, YouTube
+  `comments`/`commentThreads`), claimed with `updateIf`; a failure is kept, never retried on its own. Elsewhere: copy and "I
+  replied". New features on a rebuilt workflow: `comments`, `replies`. Shown at the top of Tools → Reply Handler.
+- **Lead scoring**: `qualifyNewLeads` runs the Lead Qualifier on every lead with a message and no intent, writing segment,
+  intent, need, next message and red flags onto the lead; a hot one gets its follow-ups planned. Tools → Lead Qualifier.
+- **The `inbox` scheduler task** (off by default): drafts replies and scores leads daily.
+- **Keyword Mapper** (`keywords/index.js`): measured keywords only (Search Console 90 days, uncited AI questions, keyword
+  gaps); the model adds intent and placement and hashtag sets (sized to each platform). Action: top 10 into Brand → topics.
+- **Humaniser and Virality Engine**: a hidden `piece` field (kind `piece`) carries the draft a text came from; **Apply**
+  writes the rewrite into the body field that holds the original words (`applyRewrite`), refusing if the piece changed.
+- **Viral Kit, Story Builder, Grid Planner, Hook Extractor, Lead Magnet**: **Add to the plan** (`ideas.js` `ideasFromRun`, pure)
+  makes backlog ideas in a format each platform takes.
+- **Growth Planner**: `growthProgress` (pure) and `GET /tools/runs/:id/progress`: followers now against a line to the low end
+  of the 90-day range (within 15% on track; under 7 days too early).
+- **Persona Builder**: recommended again after 5 new leads since the last build.
+- **Lead Magnet**: a sixth section, the giveaway itself; **Make the branded PDF** (`magnetDoc.js`, `renderDocumentPdf`, stored
+  with `storePdf`, linked in the toast).
+- **Engagement Loop**: **Post the pinned comment** on the published post through the same reply branch (`postFirstComment`).
+- **Press Release** (`pr/index.js`): two grounded searches for outlets, each page opened for a contact (`readTarget`), Email
+  the pitch (mailto), and `WIRES` (checked live).
+- **Comment Drafter** (`comments/index.js`): with no post pasted, it finds recent public conversations (grounded search,
+  tracked competitors left out) and writes 2–3 options each. A tool's `schema` may now be a function of its inputs.
+
+**The toolkit fills itself in (2026-10-12).** `tools/suggest.js`: `gatherSignals(site)` loads the brand context, ideas,
+content pieces, inbound comments, leads, links, targets, brand kit and earlier runs; `prefillTool` (pure) returns
+`{ values, sources, missing }` per tool and `recommendTools` (pure) ranks the tools whose required fields are all filled
+and that have something new (never the same input twice; periodic tools wait 30–90 days). `GET …/marketing/tools` returns
+them; the `toolkit` scheduler task runs the top 3 and applies actions marked `auto: true` (link tracker only).
+
+
 **Tools** (`services/marketing/tools/`): 19 specs, each fields + context + schema + prompt + a code `finish`. Most
 answer in the shared sections shape (`sections.js`); Humaniser, Virality Engine, Story Builder, Grid Planner, Persona
 Builder, Lead Qualifier, Directory Kit and Backlink Planner have their own shapes and screens. Writing tools carry the

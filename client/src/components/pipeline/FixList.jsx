@@ -121,6 +121,7 @@ export function FixList({ data }) {
   return (
     <Panel>
       <PanelHeader
+        info="Problems a draft cannot fix (speed, markup, robots), each with code to paste into the site."
         title="Technical fixes"
         description={
           data.totalFixes

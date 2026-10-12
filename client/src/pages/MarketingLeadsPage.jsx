@@ -256,7 +256,7 @@ function FollowupActions({ siteId, leadId, followup, onChanged, showText = true 
 function DueToday({ siteId, due, onChanged, onOpen }) {
   return (
     <Panel>
-      <PanelHeader title={`Follow-ups due today (${due.length})`} description="Send them yourself, then mark them sent" />
+      <PanelHeader info="Messages the rules say are due today, between 10:00 and 21:00 brand time. Copy and send them yourself; nothing here sends." title={`Follow-ups due today (${due.length})`} description="Send them yourself, then mark them sent" />
       <ul className="divide-y">
         {due.map((followup) => (
           <li key={followup.id} className="space-y-1.5 px-4 py-3">

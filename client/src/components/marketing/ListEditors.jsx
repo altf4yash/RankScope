@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Loader2, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,8 @@ import { Panel, PanelHeader, StateDot } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { AreaField, ChipGroup, SelectField, TextField, fromLines, toLines } from './fields';
 import { confirmAction } from '@/components/confirm';
+import { useRevealOnMount } from '@/lib/reveal';
+import { pickChoices, useAssistantFields } from '@/lib/assistant';
 
 /**
  * Offerings and personas: short lists edited in place.
@@ -73,20 +75,42 @@ const offeringBody = (form) => ({
 });
 
 function OfferingEditor({ initial, categories, onSave, onCancel }) {
+  // Opens in place of a row, possibly low on the screen: it shows itself whole, cursor in its first field
+  const shown = useRevealOnMount();
   const [form, setForm] = useState(() => offeringForm(initial));
   const [saving, setSaving] = useState(false);
   const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  useAssistantFields([
+    { id: 'offering.name', label: 'Offering: name', value: form.name, limit: 120, apply: set('name') },
+    { id: 'offering.category', label: 'Offering: category', value: form.category ?? '', options: categories, apply: set('category') },
+    { id: 'offering.description', label: 'Offering: description', value: form.description, limit: 1000, apply: set('description') },
+    { id: 'offering.benefits', label: 'Offering: benefits (one per line, only claims the business can back up)', value: form.benefits, limit: 1500, apply: set('benefits') },
+    { id: 'offering.audience', label: 'Offering: who it is for', value: form.audience, limit: 300, apply: set('audience') },
+    // A page address must be a real one: from the crawl or the person, never composed
+    { id: 'offering.url', label: 'Offering: page URL', value: form.url, limit: 500, fact: true, apply: set('url') },
+  ], { save: () => persist(), dirty: true });
 
-  const submit = async (event) => {
-    event.preventDefault();
+  // Saved from the latest form: the assistant's "Apply & save" saves right after applying
+  const formRef = useRef(form);
+  formRef.current = form;
+  const persist = async () => {
+    if (!formRef.current.name.trim()) {
+      toast.error('An offering needs a name before it can be saved.');
+      return false;
+    }
     setSaving(true);
-    const ok = await onSave(offeringBody(form));
+    const ok = await onSave(offeringBody(formRef.current));
     setSaving(false);
     if (ok) onCancel();
+    return ok;
+  };
+  const submit = (event) => {
+    event.preventDefault();
+    persist();
   };
 
   return (
-    <form className="space-y-3 border-b bg-muted/20 p-4" onSubmit={submit}>
+    <form ref={shown} className="scroll-mt-20 space-y-3 border-b bg-muted/20 p-4" onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField id="offering-name" label="Name" value={form.name} onChange={set('name')} placeholder="Dog insurance" />
         <SelectField
@@ -133,6 +157,7 @@ export function OfferingsPanel({ offerings, categories, suggestions = [], onCrea
   return (
     <Panel>
       <PanelHeader
+        info="What the business sells. The planner picks topics around these and the tools write offers from them."
         title="Products and services"
         description="What the agents promote. Inactive ones are kept but never promoted."
         actions={
@@ -222,20 +247,45 @@ const personaBody = (form) => ({
 });
 
 function PersonaEditor({ initial, platforms, onSave, onCancel }) {
+  // Opens in place of a row, possibly low on the screen: it shows itself whole, cursor in its first field
+  const shown = useRevealOnMount();
   const [form, setForm] = useState(() => personaForm(initial));
   const [saving, setSaving] = useState(false);
   const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  useAssistantFields([
+    { id: 'persona.name', label: 'Persona: name', value: form.name, limit: 80, apply: set('name') },
+    { id: 'persona.description', label: 'Persona: who they are', value: form.description, limit: 1000, apply: set('description') },
+    { id: 'persona.goals', label: 'Persona: what they want (one per line)', value: form.goals, limit: 1000, apply: set('goals') },
+    { id: 'persona.pains', label: 'Persona: what frustrates them (one per line)', value: form.pains, limit: 1000, apply: set('pains') },
+    { id: 'persona.objections', label: 'Persona: why they hesitate (one per line)', value: form.objections, limit: 1000, apply: set('objections') },
+    {
+      id: 'persona.channels',
+      label: `Persona: where to reach them (comma separated, from: ${platforms.join(', ')})`,
+      value: form.channels.join(', '),
+      apply: (value) => set('channels')(pickChoices(value, platforms)),
+    },
+  ], { save: () => persist(), dirty: true });
 
-  const submit = async (event) => {
-    event.preventDefault();
+  const formRef = useRef(form);
+  formRef.current = form;
+  const persist = async () => {
+    if (!formRef.current.name.trim()) {
+      toast.error('A persona needs a name before it can be saved.');
+      return false;
+    }
     setSaving(true);
-    const ok = await onSave(personaBody(form));
+    const ok = await onSave(personaBody(formRef.current));
     setSaving(false);
     if (ok) onCancel();
+    return ok;
+  };
+  const submit = (event) => {
+    event.preventDefault();
+    persist();
   };
 
   return (
-    <form className="space-y-3 border-b bg-muted/20 p-4" onSubmit={submit}>
+    <form ref={shown} className="scroll-mt-20 space-y-3 border-b bg-muted/20 p-4" onSubmit={submit}>
       <TextField id="persona-name" label="Name" value={form.name} onChange={set('name')} placeholder="First-time dog parent" />
       <AreaField id="persona-description" label="Who they are" value={form.description} onChange={set('description')} rows={2} />
       <div className="grid gap-3 sm:grid-cols-3">
@@ -270,6 +320,7 @@ export function PersonasPanel({ personas, platforms, suggestions = [], onCreate,
   return (
     <Panel>
       <PanelHeader
+        info="Who buys, what they want and what stops them. Content and tools write for these people."
         title="Audience personas"
         description="Who the content is for, in more detail than the site's one-line audience."
         actions={

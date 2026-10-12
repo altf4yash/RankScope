@@ -51,8 +51,8 @@ export function OffPageCard({ site }) {
         <div className="grid grid-cols-2 divide-x divide-y sm:grid-cols-4 sm:divide-y-0">
           <Metric label="Linking sites" value={formatNumber(summary.referringDomains)} hint={`${summary.followedDomains} followed`} />
           <Metric label="Average strength" value={summary.averageStrength == null ? '—' : `${summary.averageStrength}/10`} hint="Open PageRank" />
-          <Metric label="New · 30 days" value={formatNumber(summary.newDomains30)} tone={summary.newDomains30 ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
-          <Metric label="Lost · 30 days" value={formatNumber(summary.lost30)} tone={summary.lost30 ? 'text-red-600 dark:text-red-400' : undefined} hint={summary.unchecked ? `${summary.unchecked} not checked yet` : undefined} />
+          <Metric info="Websites that started linking to you in the last 30 days." label="New · 30 days" value={formatNumber(summary.newDomains30)} tone={summary.newDomains30 ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
+          <Metric info="Links that disappeared in the last 30 days." label="Lost · 30 days" value={formatNumber(summary.lost30)} tone={summary.lost30 ? 'text-red-600 dark:text-red-400' : undefined} hint={summary.unchecked ? `${summary.unchecked} not checked yet` : undefined} />
         </div>
       )}
     </Panel>
