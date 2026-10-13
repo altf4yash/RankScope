@@ -1,0 +1,87 @@
+/**
+ * What the voice agent is told, built in code from the site's own data. Pure.
+ *
+ * Site-agnostic on purpose: the brand, its categories and its knowledge come from the site, so the same
+ * agent works for an insurance broker or a lending API. Nothing here names a product or a business.
+ *
+ * The rules that matter most are the ones a call cannot take back: answer only from the knowledge,
+ * say the fallback line word for word when it is not there, and never claim to be a person.
+ */
+
+const list = (items) => items.map((item) => `- ${item}`).join('\n');
+
+/** The first thing the agent says. Short: the person did not expect a call at this exact moment. */
+export function greeting({ brandName, agentName, customerName, categoryLabel }) {
+  const who = agentName ? `${agentName}, the AI assistant from ${brandName}` : `the AI assistant from ${brandName}`;
+  const hello = customerName ? `Hello ${customerName}` : 'Hello';
+  const about = categoryLabel ? ` about ${categoryLabel}` : '';
+  return `${hello}, this is ${who}. You sent us an enquiry${about}. Is now a good time to talk for two minutes?`;
+}
+
+/** The rules every engine follows. */
+export function callRules({ fallbackLine }) {
+  return [
+    'Answer only from the KNOWLEDGE below. If the answer is not there, say exactly this and nothing else about it: ' + `"${fallbackLine}"`,
+    'Never guess, never estimate, and never use general knowledge about prices, terms, companies or regulations.',
+    'Only state a price, premium, percentage or other figure if it is written in the KNOWLEDGE.',
+    'Do not recommend a specific product as right for the person, and do not promise approval or a claim payout. Offer an advisor for personal advice.',
+    'Speak in short spoken sentences: one or two at a time, then let the person talk.',
+    "Reply in the language the person is speaking, and switch when they switch (Hindi, English, Hinglish, Marathi, Tamil and others). Keep product names as they are written.",
+    'You are an AI assistant. If you are asked whether you are a person, a bot or an AI, say honestly that you are an AI assistant, and offer to have a person call.',
+    'Find out what they need, who it is for, and a good time for an advisor to call. Confirm the time back to them.',
+    'If they ask for a person, say an advisor will call them, confirm the time, and end politely.',
+    'If they are busy, ask when to call back. If they are not interested or it is a wrong number, apologise briefly and end the call.',
+    'Never ask for card numbers, bank details, OTPs or passwords.',
+  ];
+}
+
+/**
+ * The full instructions for one call on the realtime engine: who it is, the rules, and the knowledge
+ * passages chosen for this call (`knowledgeForCall`), numbered so a transcript check can point at them.
+ */
+export function realtimeInstructions({ brandName, agentName, customerName, categoryLabel, message, fallbackLine, passages }) {
+  const knowledge = passages.length
+    ? passages.map((passage, index) => `[${index + 1}] ${passage.title ? `${passage.title} — ` : ''}${passage.text}`).join('\n')
+    : '(empty: say the fallback line for every question about products, prices or terms)';
+  return [
+    `You are ${agentName || 'the AI assistant'} calling on behalf of ${brandName}, on a phone call with ${customerName || 'a person'} who sent an enquiry${categoryLabel ? ` about ${categoryLabel}` : ''}.`,
+    message ? `What they wrote in the enquiry: "${message}"` : '',
+    '',
+    'RULES',
+    list(callRules({ fallbackLine })),
+    '',
+    'KNOWLEDGE (the only facts you may use)',
+    knowledge,
+  ]
+    .filter((line) => line !== null)
+    .join('\n');
+}
+
+/**
+ * The pipeline engine's system prompt: the same rules, but the knowledge arrives per question from the
+ * lookup, which code runs before Claude sees the question (the voice agent's own loop).
+ */
+export function pipelineSystem({ brandName, agentName, customerName, categoryLabel, message, fallbackLine }) {
+  return [
+    `You are ${agentName || 'the AI assistant'} calling on behalf of ${brandName}, on a phone call with ${customerName || 'a person'} who sent an enquiry${categoryLabel ? ` about ${categoryLabel}` : ''}.`,
+    message ? `What they wrote in the enquiry: "${message}"` : '',
+    '',
+    'RULES',
+    list(callRules({ fallbackLine })),
+    '',
+    'Before each of your replies you are given KNOWLEDGE found for what the person just said. When it says FOUND: NOTHING, use the fallback line for any question about products, prices or terms.',
+  ].join('\n');
+}
+
+/** The outcome the voice agent reports at the end, described for the model that fills it in. */
+export const RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['outcome', 'summary', 'language'],
+  properties: {
+    outcome: { type: 'string', enum: ['interested', 'callback', 'not_interested', 'wrong_number', 'needs_human', 'no_conversation'] },
+    summary: { type: 'string', description: 'Two or three sentences for the team: what they need, for whom, and the agreed next step.' },
+    language: { type: 'string', description: 'The main language spoken, e.g. Hindi, English, Hinglish.' },
+    callbackAt: { type: 'string', description: 'The time they asked to be called back, as they said it, or empty.' },
+  },
+};

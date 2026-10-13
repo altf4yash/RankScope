@@ -6,6 +6,7 @@ import {
   editContent,
   getContent,
   getVersion,
+  contentStatusCounts,
   listContent,
   regenerate,
   removeContent,
@@ -58,6 +59,9 @@ export const marketingContentController = {
         return video && ['queued', 'running'].includes(video.status) ? { ...row, video: { status: video.status, step: video.step, progress: video.progress } } : row;
       }),
       spent: await contentSpend(site),
+      // How many pieces are in each status, whatever the filter: the screen shows a rare status's tab
+      // (writing, writing failed, publishing failed) only while something is in it
+      statusCounts: await contentStatusCounts(site),
     });
   },
 

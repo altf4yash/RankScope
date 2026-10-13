@@ -17,6 +17,7 @@ import { calendar, listIdeas } from '../marketing/planning/index.js';
 import { offPageSummary } from '../offpage/index.js';
 import { buildAgentReport } from '../report/index.js';
 import { buildVisibilityReport } from '../visibility/index.js';
+import { HIDDEN_TASKS } from './actions.js';
 
 /**
  * What the assistant can look at (M11). Every tool reads through the service the screens use, so the
@@ -242,10 +243,10 @@ export const TOOLS = {
     },
   },
   agent_report: {
-    description: 'What the agents did this week, what was published, and what is waiting for a person.',
-    args: {},
-    run: async (site) => {
-      const report = await buildAgentReport(site, { days: 7 });
+    description: 'What the agents did over a period (1 = the last 24 hours, 7 = the week, 30 = the month), what was published, open alerts, spend, and what is waiting for a person.',
+    args: { days: 'optional: 1 to 90, default 7' },
+    run: async (site, args) => {
+      const report = await buildAgentReport(site, { days: Number(args.days) || 7 });
       return { days: report.days, waitingForYou: report.waiting, done: report.did, published: report.published, moved: report.moved, alerts: Array.isArray(report.alerts) ? report.alerts.slice(0, 8) : report.alerts, spentUsd: report.spentUsd };
     },
   },
@@ -264,7 +265,7 @@ export const TOOLS = {
     args: {},
     run: async (site) => {
       const plan = await buildPlan(site);
-      return { tasks: (plan.tasks ?? []).map((task) => ({ id: task.id, label: task.label, frequency: task.frequency, due: task.due ?? null })), spentUsd: plan.spentUsd ?? null, budgetUsd: plan.budgetUsd ?? null };
+      return { tasks: (plan.tasks ?? []).filter((task) => !HIDDEN_TASKS.includes(task.id)).map((task) => ({ id: task.id, label: task.label, frequency: task.frequency, due: task.due ?? null })), spentUsd: plan.spentUsd ?? null, budgetUsd: plan.budgetUsd ?? null };
     },
   },
 };

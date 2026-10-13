@@ -76,7 +76,9 @@ describe('the workflow\'s metrics branch', () => {
 
   test('a metrics event takes its own branch before the platform switch; Meta reads carry the Meta credential', () => {
     assert.deepEqual(workflow.connections['Is it a ping?'].main[1], [{ node: 'Is it a metrics run?', type: 'main', index: 0 }]);
-    assert.deepEqual(workflow.connections['Is it a metrics run?'].main.map((output) => output[0].node), ['Metrics: what to measure', 'Is it a reply?']);
+    assert.deepEqual(workflow.connections['Is it a metrics run?'].main.map((output) => output[0].node), ['Metrics: what to measure', 'Is it AI calling?']);
+    // AI calling (enquiries, follow-ups, panel remarks) takes its own branch next
+    assert.deepEqual(workflow.connections['Is it AI calling?'].main.map((output) => output[0].node), ['Calling settings', 'Is it a reply?']);
     // A reply (the Inbox) takes its own branch too, before the platform switch
     assert.deepEqual(workflow.connections['Is it a reply?'].main.map((output) => output[0].node), ['Reply: which platform?', 'Which platform?']);
     assert.deepEqual(byName['Reply on Instagram'].credentials, { httpQueryAuth: { id: 'm1', name: 'Meta' } });

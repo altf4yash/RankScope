@@ -510,7 +510,7 @@ standard the Directory Kit now meets (done 2026-10-12, see M7 in [MARKETING_AGEN
 Not possible, and said so in the app: anything that needs a person's identity or a captcha (creating accounts, posting
 under a personal profile, directory phone/postcard verification). The app prepares everything up to that step.
 
-## Phase M11: Scout, the AI assistant, a floating chat on every screen (✅ A1–A4 done 2026-10-12)
+## Phase M11: Coffee (named Scout until 2026-10-13), the AI assistant, a floating chat on every screen (✅ A1–A4 done 2026-10-12)
 
 **As built.** `services/assistant/` (tools.js: 18 read tools; actions.js: 8 confirmed actions; prompt.js: the step schema,
 `chooseLookups` prefetch, `cleanAnswer`; index.js: the loop, at most 4 lookups a turn, daily cap), migration 023

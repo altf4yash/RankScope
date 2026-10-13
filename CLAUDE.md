@@ -145,6 +145,10 @@ client/src/pages/MarketingContentPage.jsx /marketing/:siteId/content (list + Con
 client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/AuthScreens.jsx (gate, sign-in, choose
                            your password, /join, /reset-password, change password); pages/UsersPage.jsx (/users),
                            pages/AppSettingsPage.jsx (/app-settings, admins in app mode)
+  The assistant (M11) is named by one App setting, `assistant.name` (Settings → AI): never write its name in code.
+  An assistant action returns `changed: '<area>'`; a screen showing that data must call `useDataChanged('<area>', load)`
+  (lib/assistant.jsx) or it stays stale until a reload (found on Content, 2026-10-13). Areas: brand, content, plan, tools,
+  inbox, leads, search, automation, crawl
   services/marketing/media/       M8 media studio: kit.js (pure: brand kit, fonts, contrast ink, sizes), templates.js (pure HTML for
                            slides and cards), render.js (HTML → JPEG in the crawler's Chrome; convertToJpeg), pixabay.js (search,
                            download one), index.js (kit, logo, preview, drawSlides, drawCard); store/brandKitStore.js (018);
@@ -161,6 +165,14 @@ client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/Au
                            index.js (sync, import, crawler check + lost-link alerts, scores, AI-cited sources, news mentions,
                            weekly `backlinks`/`mentions` tasks); store/offpageStore.js (021); controllers/offpageController.js
                            (/api/sites/:id/offpage*); client pages/OffPagePage.jsx (/offpage/:siteId), components/sites/OffPageCard.jsx
+  services/calling/        AI calling agent: rules.js (pure: hours, retries, duplicates, Smartflo webhook, follow-ups),
+                           knowledge.js (pure: crawl → passages, BM25 search), checks.js (pure: transcript vs knowledge),
+                           prompt.js, smartflo.js (Click-to-Call Support), index.js; store/callingStore.js (024);
+                           controllers/callingController.js (/api/sites/:id/calling*); hooks /api/hooks/calling|voice/:siteId/*;
+                           client pages/CallingPage.jsx (/calling/:siteId); Settings → AI calling (engine toggle, keys)
+voice-agent/               the AI calling agent's voice (own workspace, `npm run voice`, own .env): src/call.js (Smartflo
+                           stream, playback, barge-in, end, report), engines/pipeline.js (Sarvam + lookup + Claude, primary),
+                           engines/realtime.js (OpenAI Realtime), sarvam.js, claude.js (fetch, no SDK), audio.js (µ-law decode)
 client/src/components/marketing/BrandKitPanel.jsx (Brand → Brand kit), VisualsPanel.jsx (a piece: draw slides / make a card),
                            VideoMaker.jsx (a piece: make the video, with progress)
 client/src/pages/MarketingToolsPage.jsx /marketing/:siteId/tools; components/marketing/ToolResults.jsx (renderers)
@@ -443,6 +455,10 @@ client/src/
   room it has; comparing the container's scroll size made a 9px layout rounding shrink a headline to its floor. A piece's
   media changes only through `setMedia` (approval cleared, audited). The logo is set only by an upload; `cleanKit` drops a
   logo that is not one of our stored files. Pixabay: cache searches 24h, download only the chosen photo, keep it ourselves.
+- **A button never carries text the model or the data wrote.** shadcn's Button is `whitespace-nowrap`, so a label like
+  `Delete "<a piece's full title>"` widened Scout's panel into a sideways scroll (found in the demo prep, 2026-10-13). Put
+  the long text in the card or row; the button names the verb ("Delete", "Run it"). A chip that must show dynamic text gets
+  `h-auto whitespace-normal max-w-full`. Check new cards and chips with the longest real text at 390px before handing over.
 - **A dialog that switches between rows reuses its children's state**: key per-row panels by the row id (`key={content.id}`),
   or one piece's typed headline is drawn onto the next. A hex box applies a colour only at six digits: "#0a7" is itself a
   valid short colour and was expanded mid-typing.
@@ -604,7 +620,18 @@ client/src/
 - **Port 5000 may be the user's own `npm run dev`.** For a live test, run a second server on another port
   (`PORT=5055 GSC_SYNC=off IDENTITY_DEV_USER=<name> node src/index.js`) rather than killing theirs. It serves `client/dist`.
 - **A task can only use the frequencies it declares** (`frequencies` in `automation/schedule.js`); `continuous` (every
-  tick) exists for publishing only.
+  tick) exists for publishing and AI calling only (a missed call's retry is due within minutes, not a day).
+- **AI calling: the model talks, code decides** (`services/calling`). Who is called, when (calling hours, never outside
+  09:00–21:00), how often, and what follows a miss are `rules.js`; the agent answers only from `calling_knowledge` and the
+  transcript is checked by code (`checks.js`). The Automation task `calling` is the master switch for new enquiries too.
+  A Smartflo timeout or 5xx is ambiguous (the phone may be ringing) and is never retried; claim a call with `updateIf`.
+  Leads stay in the panel (a separate codebase, `tomandfurry-panel`): results go back through n8n as a remark, never a copy.
+  The greeting says it is an AI assistant, and the rules require it to say so when asked.
+- **The voice agent is a separate process** (`voice-agent/`): a deploy or crash of the app must never drop a live call.
+  Pipeline (primary, the senior's choice 2026-10-13) looks the question up in code before Claude sees it; realtime carries
+  the category's knowledge in its instructions. Smartflo audio is µ-law 8 kHz and media sent back must be whole 160-byte
+  frames (`FrameBuffer`). Sarvam STT takes PCM only (decode with `audio.js`); its TTS returns µ-law. `[END]` in Claude's
+  text hangs up and is never spoken. Engine keys live in the voice agent's .env, not in App settings.
 - **For multi-line patches with backticks, use a quoted heredoc** (`cat > file <<'EOF'`) or the Write/Edit tools.
 - **The toolkit is self-filling** (`services/marketing/tools/suggest.js`): a new tool needs a `FILLERS` entry (what the app
   can fill, with where it came from) and, if it should be suggested, a rule in `recommendTools`. A tool is recommended only

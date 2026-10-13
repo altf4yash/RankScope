@@ -1,0 +1,97 @@
+import {
+  addKnowledge,
+  buildKnowledge,
+  callingStatus,
+  callNow,
+  cancelCall,
+  getCall,
+  listCalls,
+  listKnowledge,
+  lookup,
+  receiveEnquiry,
+  removeKnowledge,
+  saveProfile,
+  updateKnowledge,
+} from '../services/calling/index.js';
+import { siteStore } from '../store/siteStore.js';
+import { HttpError } from '../utils/errors.js';
+
+/** `/api/sites/:id/calling` — the AI calling agent: status, settings, calls and the knowledge base. */
+
+async function findSite(id) {
+  const site = await siteStore.get(id);
+  if (!site) throw new HttpError(404, 'Site not found');
+  return site;
+}
+
+export const callingController = {
+  /** GET — what is set up, what is missing, this week's numbers, the hook addresses and the settings. */
+  async status(req, res) {
+    res.json(await callingStatus(await findSite(req.params.id)));
+  },
+
+  /** PUT /profile — calling hours, attempts, categories, follow-ups, the fallback line. */
+  async saveProfile(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ profile: await saveProfile(site, req.body ?? {}, req.actor) });
+  },
+
+  /** GET /calls?status= — newest first. */
+  async calls(req, res) {
+    const site = await findSite(req.params.id);
+    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : null;
+    res.json({ calls: await listCalls(site, { status, limit: 200 }) });
+  },
+
+  async call(req, res) {
+    res.json(await getCall(await findSite(req.params.id), req.params.callId));
+  },
+
+  /** POST /calls/:callId/call-now — dial a scheduled call now, or try a failed one again. */
+  async callNow(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ ...(await callNow(site, req.params.callId)), call: await getCall(site, req.params.callId) });
+  },
+
+  async cancel(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await cancelCall(site, req.params.callId, req.actor));
+  },
+
+  /** POST /test `{ phone, name?, category? }` — a real call to a person's own phone, any time. */
+  async test(req, res) {
+    const site = await findSite(req.params.id);
+    const { phone, name, category } = req.body ?? {};
+    const result = await receiveEnquiry(site, { phone, name, category, message: 'Test call from RankScope' }, { source: 'test', actor: req.actor, test: true });
+    res.json({ ...result, call: result.callId ? await getCall(site, result.callId) : null });
+  },
+
+  async knowledge(req, res) {
+    res.json({ passages: await listKnowledge(await findSite(req.params.id)) });
+  },
+
+  /** POST /knowledge/build — rebuild from the latest crawl and Brand → Facts. */
+  async buildKnowledge(req, res) {
+    const site = await findSite(req.params.id);
+    const built = await buildKnowledge(site, req.actor);
+    res.json({ built, passages: await listKnowledge(site) });
+  },
+
+  async addKnowledge(req, res) {
+    res.status(201).json(await addKnowledge(await findSite(req.params.id), req.body ?? {}, req.actor));
+  },
+
+  async updateKnowledge(req, res) {
+    res.json(await updateKnowledge(await findSite(req.params.id), req.params.passageId, req.body ?? {}, req.actor));
+  },
+
+  async removeKnowledge(req, res) {
+    res.json(await removeKnowledge(await findSite(req.params.id), req.params.passageId, req.actor));
+  },
+
+  /** POST /knowledge/lookup `{ query, category? }` — what the agent would find for a question. */
+  async lookup(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await lookup(site, { query: req.body?.query, category: req.body?.category ?? '' }));
+  },
+};

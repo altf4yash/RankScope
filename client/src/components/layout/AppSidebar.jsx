@@ -14,6 +14,7 @@ import {
   Send,
   ClipboardList,
   Network,
+  PhoneCall,
   Settings2,
   Swords,
   Wand2,
@@ -23,6 +24,7 @@ import {
   Telescope,
   TrendingUp,
 } from 'lucide-react';
+import { FEATURES } from '@/lib/features';
 import { helpForPath } from '@/lib/help';
 import { cn } from '@/lib/utils';
 
@@ -44,6 +46,7 @@ const NAV = [
       { to: '/visibility', label: 'AI visibility', icon: Radar },
       { to: '/competitors', label: 'Competitors', icon: Swords },
       { to: '/offpage', label: 'Off-page SEO', icon: Network },
+      { to: '/calling', label: 'AI calling', icon: PhoneCall, feature: 'calling' },
       { to: '/crawls', label: 'Crawls', icon: History },
     ],
   },
@@ -133,7 +136,7 @@ export function AppSidebar({ onNavigate }) {
             <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
               {group.label}
             </p>
-            {group.items.map((item) => (
+            {group.items.filter((item) => !item.feature || FEATURES[item.feature]).map((item) => (
               <NavItem key={item.to} {...item} onNavigate={onNavigate} />
             ))}
           </div>

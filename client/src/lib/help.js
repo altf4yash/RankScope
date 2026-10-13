@@ -16,6 +16,7 @@ const PAGES = [
   [/^\/search(\/|$)/, 'Google Search Console data: the searches you appear for, how often you are shown and clicked, your position, and the near-wins worth working on.'],
   [/^\/visibility(\/|$)/, 'Whether AI assistants cite your site when people ask the questions that matter to you, and which sites they cite instead. Measured by asking Perplexity your tracked questions.'],
   [/^\/competitors(\/|$)/, 'The sites AI answers cite instead of you, crawled and compared with yours, and the pages, topics and keywords you are missing, in priority order.'],
+  [/^\/calling(\/|$)/, 'AI calling: the voice agent calls each new enquiry through Tata Smartflo, answers only from the knowledge base built from your website, retries missed calls within calling hours and sends a WhatsApp and SMS follow-up. Every call is checked for figures or names the knowledge base does not contain.'],
   [/^\/offpage(\/|$)/, 'Off-page SEO: who links to your site, how strong those sites are, links that disappeared, news mentions, and directory listings. Every link is checked by the crawler.'],
   [/^\/crawls?\/[^/]+\/pages\//, 'Everything the crawler read on one page: meta tags, headings, content, images, links and structured data, with its SEO, AEO and GEO checks.'],
   [/^\/crawls?\/new/, 'Crawl any website: the crawler reads its pages like a search engine would, then scores them for SEO, AEO and GEO.'],

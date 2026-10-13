@@ -5,14 +5,16 @@
   "description": "Multi-agent AI system that crawls websites and analyzes them for SEO, AEO and GEO.",
   "workspaces": [
     "server",
-    "client"
+    "client",
+    "voice-agent"
   ],
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
     "start": "npm run start -w server",
     "reset-admin": "npm run reset-admin -w server --",
-    "test": "npm test -w server"
+    "test": "npm test -w server && npm test -w voice-agent",
+    "voice": "npm start -w voice-agent"
   },
   "devDependencies": {
     "concurrently": "^10.0.5"

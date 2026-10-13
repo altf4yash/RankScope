@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { automationController } from '../controllers/automationController.js';
+import { callingController } from '../controllers/callingController.js';
 import { competitorController } from '../controllers/competitorController.js';
 import { gscController } from '../controllers/gscController.js';
 import { offpageController } from '../controllers/offpageController.js';
@@ -48,6 +49,21 @@ export function createSiteRouter() {
   router.post('/:id/offpage/mentions', offpageController.mentions);
   router.post('/:id/offpage/listings/check', offpageController.checkListings);
   router.post('/:id/offpage/track', offpageController.track);
+
+  // The AI calling agent
+  router.get('/:id/calling', callingController.status);
+  router.put('/:id/calling/profile', callingController.saveProfile);
+  router.get('/:id/calling/calls', callingController.calls);
+  router.get('/:id/calling/calls/:callId', callingController.call);
+  router.post('/:id/calling/calls/:callId/call-now', callingController.callNow);
+  router.post('/:id/calling/calls/:callId/cancel', callingController.cancel);
+  router.post('/:id/calling/test', callingController.test);
+  router.get('/:id/calling/knowledge', callingController.knowledge);
+  router.post('/:id/calling/knowledge', callingController.addKnowledge);
+  router.post('/:id/calling/knowledge/build', callingController.buildKnowledge);
+  router.post('/:id/calling/knowledge/lookup', callingController.lookup);
+  router.patch('/:id/calling/knowledge/:passageId', callingController.updateKnowledge);
+  router.delete('/:id/calling/knowledge/:passageId', callingController.removeKnowledge);
 
   router.get('/:id/automation', automationController.report);
   router.put('/:id/automation', automationController.update);

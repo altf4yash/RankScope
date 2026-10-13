@@ -14,6 +14,7 @@ import { DataTable, Delta, Metric, MetricRow, Panel, PanelHeader, PageTitle, Td,
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
+import { useDataChanged } from '@/lib/assistant';
 import { formatNumber, formatPct, formatPosition, timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -95,6 +96,8 @@ function SiteSearch({ siteId, sites }) {
       setError(err.message);
     }
   }, [siteId, days]);
+  // A Search Console sync the assistant ran shows at once
+  useDataChanged('search', load);
 
   useEffect(() => {
     writeLastSite(siteId);

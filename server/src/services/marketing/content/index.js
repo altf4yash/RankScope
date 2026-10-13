@@ -1009,6 +1009,14 @@ export async function contentSpend(site, now = new Date()) {
   return { totalUsd, monthUsd };
 }
 
+/** `{ status: count }` over every piece of the site (only the status column is read). */
+export async function contentStatusCounts(site) {
+  const rows = await contentStore.items.find({ siteId: site.id }, { fields: ['id', 'status'] });
+  const counts = {};
+  for (const row of rows) counts[row.status] = (counts[row.status] ?? 0) + 1;
+  return counts;
+}
+
 export async function listContent(site, { status = null, platform = null, campaignId = null, planId = null } = {}) {
   const filter = { siteId: site.id, ...(status ? { status } : {}), ...(platform ? { platform } : {}), ...(campaignId ? { campaignId } : {}), ...(planId ? { planId } : {}) };
   const rows = await contentStore.items.find(filter, { fields: CONTENT_LIST_FIELDS });

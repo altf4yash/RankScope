@@ -28,6 +28,8 @@ import { startSweep } from '../visibility/index.js';
 import { runAlerts } from '../alerts/index.js';
 import { collectBlocker, collectResults } from '../marketing/dashboard/collect.js';
 import { publishingStore } from '../../store/publishingStore.js';
+import { runCalling } from '../calling/index.js';
+import { isSmartfloConfigured } from '../calling/smartflo.js';
 import { estimateMonthly, monthStart, planFor, taskById } from './schedule.js';
 
 /**
@@ -55,6 +57,7 @@ export const availableIntegrations = () => ({
   gsc: isGscConfigured(),
   pagespeed: isPageSpeedConfigured(),
   ai: isAiConfigured() && isEngineConfigured(),
+  calling: isSmartfloConfigured(),
 });
 
 /**
@@ -208,6 +211,8 @@ const RUNNERS = {
   // Confirms scheduled posts went out, recovers interrupted ones, retries passing failures. Only ever
   // acts on pieces a person approved and scheduled
   publishing: (site) => runPublishing(site),
+  // Retries that are due, and calls Smartflo never reported on. New enquiries are called as they arrive
+  calling: (site) => runCalling(site),
   linkcheck: async (site) => {
     const tracked = (await metricsStore.links.find({ siteId: site.id })).filter((link) => link.url && ['live', 'submitted'].includes(link.status));
     if (!tracked.length) return skip('no live or submitted links with a URL yet');

@@ -13,6 +13,7 @@ import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/us
 import { DataTable, Metric, MetricRow, PageTitle, Panel, ScoreCell, StateDot, Td, Th } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
+import { useDataChanged } from '@/lib/assistant';
 import { cn } from '@/lib/utils';
 
 /**
@@ -31,9 +32,10 @@ const STATUS_FILTERS = [
   { id: 'scheduled', label: 'Scheduled' },
   { id: 'published', label: 'Published' },
   { id: 'rejected', label: 'Rejected' },
-  { id: 'publish_failed', label: 'Publishing failed' },
-  { id: 'generating', label: 'Writing' },
-  { id: 'failed', label: 'Writing failed' },
+  // Rare states: their tab shows only while something is in them (with the count), or while it is open
+  { id: 'publish_failed', label: 'Publishing failed', rare: true },
+  { id: 'generating', label: 'Writing', rare: true },
+  { id: 'failed', label: 'Writing failed', rare: true },
 ];
 
 function NewPiece({ siteId, formats, campaigns, open, onClose, onQueued }) {
@@ -156,12 +158,14 @@ function SiteContent({ siteId, sites }) {
   const [formats, setFormats] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
   const [writing, setWriting] = useState(false);
+  const [statusCounts, setStatusCounts] = useState(null);
 
   const load = useCallback(async () => {
     try {
       const [list, campaignList] = await Promise.all([api.marketingContentList(siteId, { status, campaignId }), api.campaigns(siteId)]);
       setRows(list.content);
       setSpent(list.spent ?? null);
+      setStatusCounts(list.statusCounts ?? null);
       setCampaigns(campaignList);
     } catch (err) {
       toast.error(err.message);
@@ -171,6 +175,8 @@ function SiteContent({ siteId, sites }) {
   useEffect(() => {
     load();
   }, [load]);
+  // What the assistant wrote or deleted shows at once, without a reload
+  useDataChanged('content', load);
 
   useEffect(() => {
     api.marketingFormats(siteId).then(setFormats).catch(() => setFormats([]));
@@ -236,49 +242,59 @@ function SiteContent({ siteId, sites }) {
       </MetricRow>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          {STATUS_FILTERS.map((entry) => (
-            <button
-              key={entry.id || 'all'}
-              type="button"
-              onClick={() => setParam('status', entry.id)}
-              className={cn('h-7 rounded-md px-2.5 text-xs font-medium', status === entry.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60')}
-            >
-              {entry.label}
-            </button>
-          ))}
-        </div>
-        {platforms.length > 1 && (
-          <div className="flex flex-wrap gap-1.5 sm:border-l sm:pl-2" role="radiogroup" aria-label="Platform">
-            {[['', 'All', rows?.length ?? 0], ...platforms.map(([id, count]) => [id, PLATFORM_NAMES[id] ?? id, count])].map(([id, label, count]) => (
+        {/* Only the statuses that hold something, each with its count; All and the open tab always stay */}
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Status">
+          {STATUS_FILTERS.filter((entry) => !entry.id || status === entry.id || statusCounts?.[entry.id]).map((entry) => {
+            const count = entry.id ? statusCounts?.[entry.id] ?? 0 : Object.values(statusCounts ?? {}).reduce((sum, value) => sum + value, 0);
+            const alarm = entry.id === 'failed' || entry.id === 'publish_failed';
+            return (
               <button
-                key={id || 'all'}
+                key={entry.id || 'all'}
                 type="button"
-                role="radio"
-                aria-checked={platform === id}
-                onClick={() => setParam('platform', id)}
-                className={cn('h-7 rounded-md px-2.5 text-xs font-medium', platform === id ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted/60')}
+                role="tab"
+                aria-selected={status === entry.id}
+                onClick={() => setParam('status', entry.id)}
+                className={cn('h-7 rounded-md px-2.5 text-xs font-medium', status === entry.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60')}
               >
-                {label} <span className="tabular-nums opacity-70">{count}</span>
+                {entry.label}
+                {statusCounts && <span className={cn('ml-1 tabular-nums', alarm && count ? 'text-red-600 dark:text-red-400' : entry.id === 'generating' && count ? 'text-primary' : 'opacity-60')}>{count}</span>}
               </button>
-            ))}
-          </div>
-        )}
-        {campaigns.length > 0 && (
-          <select
-            aria-label="Campaign"
-            value={campaignId}
-            onChange={(event) => setParam('campaign', event.target.value)}
-            className="h-8 max-w-full rounded-md border border-input bg-transparent px-2 text-[13px] sm:ml-auto"
-          >
-            <option value="">All campaigns</option>
-            {campaigns.map((campaign) => (
-              <option key={campaign.id} value={campaign.id}>
-                {campaign.name}
-              </option>
-            ))}
-          </select>
-        )}
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          {(platforms.length > 1 || platform) && (
+            <select
+              aria-label="Platform"
+              value={platform}
+              onChange={(event) => setParam('platform', event.target.value)}
+              className="h-8 max-w-full rounded-md border border-input bg-transparent px-2 text-[13px]"
+            >
+              <option value="">All platforms ({rows?.length ?? 0})</option>
+              {platforms.map(([id, count]) => (
+                <option key={id} value={id}>
+                  {PLATFORM_NAMES[id] ?? id} ({count})
+                </option>
+              ))}
+              {platform && !platforms.some(([id]) => id === platform) && <option value={platform}>{PLATFORM_NAMES[platform] ?? platform} (0)</option>}
+            </select>
+          )}
+          {campaigns.length > 0 && (
+            <select
+              aria-label="Campaign"
+              value={campaignId}
+              onChange={(event) => setParam('campaign', event.target.value)}
+              className="h-8 max-w-full rounded-md border border-input bg-transparent px-2 text-[13px]"
+            >
+              <option value="">All campaigns</option>
+              {campaigns.map((campaign) => (
+                <option key={campaign.id} value={campaign.id}>
+                  {campaign.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       {!rows ? (
@@ -289,7 +305,7 @@ function SiteContent({ siteId, sites }) {
             <EmptyState
               icon={FileText}
               title={rows.length ? `No ${PLATFORM_NAMES[platform] ?? platform} pieces here` : 'No content here yet'}
-              description={rows.length ? 'Choose All, or another platform or status.' : 'Accept a plan and press “Write this week’s content”, write a campaign’s pieces, or write a single piece.'}
+              description={rows.length ? 'Choose All platforms, or another status.' : 'Accept a plan and press “Write this week’s content”, write a campaign’s pieces, or write a single piece.'}
             />
           </div>
         </Panel>

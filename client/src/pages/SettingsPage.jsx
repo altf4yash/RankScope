@@ -14,6 +14,8 @@ import { UsersSection } from '@/pages/UsersPage';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
+import { useDataChanged } from '@/lib/assistant';
+import { FEATURES, taskShown } from '@/lib/features';
 import { useAuth, useBlockedReason } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 
@@ -45,7 +47,7 @@ export function SettingsPage() {
   const section = SETTINGS_SECTIONS.find((entry) => entry.id === params.get('section'))?.id ?? 'automation';
   const admin = appMode && can('admin');
   if (section === 'users' && admin) return <UsersSection />;
-  if (['seo', 'marketing', 'ai'].includes(section) && admin) return <AppSettingsSection section={section} />;
+  if (['seo', 'marketing', 'ai', ...(FEATURES.calling ? ['calling'] : [])].includes(section) && admin) return <AppSettingsSection section={section} />;
   return <AutomationSettings />;
 }
 
@@ -98,6 +100,8 @@ function SiteSettings({ siteId, sites }) {
       setError(err.message);
     }
   }, [siteId]);
+  // A task the assistant turned on or off, or a pause, shows at once
+  useDataChanged('automation', load);
 
   useEffect(() => {
     load();
@@ -178,7 +182,8 @@ function SiteSettings({ siteId, sites }) {
     );
   }
 
-  const dueCount = plan.tasks.filter((task) => task.due).length;
+  const tasks = plan.tasks.filter(taskShown);
+  const dueCount = tasks.filter((task) => task.due).length;
 
   return (
     <>
@@ -231,7 +236,7 @@ function SiteSettings({ siteId, sites }) {
           }
         />
         <div className="divide-y">
-          {plan.tasks.map((task) => (
+          {tasks.map((task) => (
             <TaskRow
               key={task.id}
               task={task}

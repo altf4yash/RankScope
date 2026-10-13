@@ -147,8 +147,9 @@ describe('n8n shapes', () => {
       for (const output of outputs.main) for (const link of output) assert.ok(names.has(link.node), `${from} → ${link.node}`);
     }
     for (const entry of workflow.nodes.filter((item) => item.type === 'n8n-nodes-base.httpRequest' || item.type === 'n8n-nodes-base.youTube')) {
-      // A metrics read carries its error on as data; every other step answers RankScope through an error output
-      if (entry.name.startsWith('Metrics:')) {
+      // A metrics read and a missed-call follow-up (WhatsApp, then SMS) carry their error on as data, so one
+      // failure never stops the rest; every other step answers RankScope through an error output
+      if (entry.name.startsWith('Metrics:') || entry.name.startsWith('Calling: send the')) {
         assert.equal(entry.onError, 'continueRegularOutput', entry.name);
         continue;
       }

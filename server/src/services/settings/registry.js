@@ -22,6 +22,7 @@ export const SECTIONS = [
   { id: 'seo', label: 'SEO' },
   { id: 'marketing', label: 'Marketing' },
   { id: 'ai', label: 'AI' },
+  { id: 'calling', label: 'AI calling' },
 ];
 
 export const GROUPS = [
@@ -33,6 +34,7 @@ export const GROUPS = [
   { id: 'n8n', section: 'marketing', label: 'n8n (publishing)', description: 'The n8n address itself is a server setting (N8N_URL); these are optional.' },
   { id: 'media', section: 'marketing', label: 'Media', description: 'Stock photos and videos (free), and the premium AI services for photos, video clips, voice and music (paid, within each site\'s monthly budget in its brand kit).' },
   { id: 'website', section: 'marketing', label: 'Website', description: 'The blog renderer is pinged when an article is published or withdrawn, so it shows at once.' },
+  { id: 'calling', section: 'calling', label: 'AI calling', description: 'The voice agent that calls each new enquiry through Tata Smartflo and answers only from the site\'s knowledge base. Each site\'s calling hours and follow-ups are on its Calling page; turning calls on is Settings → Automation.' },
 ];
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
@@ -64,6 +66,16 @@ export const SETTINGS = [
   { key: 'ai.gemini.model', group: 'ai', label: 'Gemini model', type: 'model', env: 'GEMINI_MODEL' },
   { key: 'ai.openai.apiKey', group: 'ai', label: 'OpenAI API key', type: 'secret', env: 'OPENAI_API_KEY' },
   { key: 'ai.openai.model', group: 'ai', label: 'OpenAI model', type: 'model', env: 'OPENAI_MODEL' },
+  {
+    key: 'assistant.name',
+    group: 'ai',
+    label: 'Assistant name',
+    type: 'text',
+    env: 'ASSISTANT_NAME',
+    pattern: /^[\p{L}\p{N}][\p{L}\p{N} .'-]{0,29}$/u,
+    patternHint: '1 to 30 letters, numbers, spaces, dots, apostrophes or dashes.',
+    hint: 'What the assistant is called on the "Ask …" button, in its panel and in its own answers. Takes effect at once.',
+  },
   { key: 'assistant.dailyUsd', group: 'ai', label: 'Assistant: most to spend per site per day (USD)', type: 'number', min: 0, max: 100, env: 'ASSISTANT_DAILY_USD', hint: 'Each question costs about $0.01–$0.05. 0 turns the assistant off.' },
 
   {
@@ -118,6 +130,22 @@ export const SETTINGS = [
   { key: 'visibility.model', group: 'visibility', label: 'Perplexity model for sweeps', type: 'model', env: 'VISIBILITY_MODEL' },
   { key: 'visibility.country', group: 'visibility', label: 'Country', type: 'country', env: 'VISIBILITY_COUNTRY', hint: 'Two letters, e.g. IN. Answers differ by market; also the default market for marketing plans.' },
   { key: 'visibility.maxQueries', group: 'visibility', label: 'Most questions per sweep', type: 'number', min: 1, max: 500, env: 'VISIBILITY_MAX_QUERIES', hint: 'Each question costs about $0.0055.' },
+
+  {
+    key: 'calling.engine',
+    group: 'calling',
+    label: 'Voice engine',
+    type: 'select',
+    options: ['pipeline', 'realtime'],
+    env: 'CALLING_ENGINE',
+    hint: 'pipeline (recommended): Sarvam hears and speaks, the knowledge base is searched before every answer, Claude answers from what was found. realtime: OpenAI Realtime, one model hears, thinks and speaks, with the knowledge in its instructions. The keys go in the voice agent\'s own .env. Takes effect on the next call.',
+  },
+  { key: 'calling.smartfloToken', group: 'calling', label: 'Smartflo API token', type: 'secret', env: 'SMARTFLO_API_TOKEN', hint: 'Smartflo → API Connect → API token. Sent as the Bearer token on every call request.' },
+  { key: 'calling.smartfloApiKey', group: 'calling', label: 'Click-to-Call Support API key (AI)', type: 'secret', env: 'SMARTFLO_C2C_API_KEY', hint: 'Smartflo → API Connect → Click to Call Support API → Generate New API Key, with your VOICE Bot as the destination. A separate key from the one staff calls use.' },
+  { key: 'calling.callerId', group: 'calling', label: 'Caller ID', type: 'text', env: 'SMARTFLO_CALLER_ID', pattern: /^\d{10,13}$/, patternHint: '10 to 13 digits, e.g. 1600XXXXXX.', hint: 'Optional: the number customers see. Insurers and intermediaries must make service calls from a 1600-series number.' },
+  { key: 'calling.agentToken', group: 'calling', label: 'Voice agent token', type: 'secret', env: 'CALLING_AGENT_TOKEN', hint: 'Any long random text. Put the same value in the voice agent\'s .env (RANKSCOPE_AGENT_TOKEN); RankScope refuses the agent without it.' },
+  { key: 'calling.realtimeModel', group: 'calling', label: 'Realtime model', type: 'model', env: 'CALLING_REALTIME_MODEL', choices: [{ value: 'gpt-realtime-2.1', label: 'gpt-realtime-2.1: best voice and understanding (recommended)' }, { value: 'gpt-realtime-2.1-mini', label: 'gpt-realtime-2.1-mini: about a third of the cost' }] },
+  { key: 'calling.pipelineModel', group: 'calling', label: 'Pipeline model (Claude)', type: 'model', env: 'CALLING_PIPELINE_MODEL', choices: [{ value: 'claude-haiku-4-5', label: 'Claude Haiku 4.5: fastest (recommended for calls)' }, { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5: better answers, slower' }] },
 ];
 
 export const settingByKey = (key) => SETTINGS.find((setting) => setting.key === key) ?? null;

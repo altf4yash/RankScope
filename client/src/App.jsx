@@ -9,6 +9,8 @@ import { AeoGeoAuditPage, SeoAuditPage } from '@/pages/AuditPage';
 import { ComingSoonPage } from '@/pages/ComingSoonPage';
 import { CompetitorsPage } from '@/pages/CompetitorsPage';
 import { OffPagePage } from '@/pages/OffPagePage';
+import { CallingPage } from '@/pages/CallingPage';
+import { FEATURES } from '@/lib/features';
 import { CrawlDetailPage } from '@/pages/CrawlDetailPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { DraftDetailPage } from '@/pages/DraftDetailPage';
@@ -97,6 +99,8 @@ export default function App() {
         <Route path="competitors/:siteId" element={<CompetitorsPage />} />
         <Route path="offpage" element={<OffPagePage />} />
         <Route path="offpage/:siteId" element={<OffPagePage />} />
+        <Route path="calling" element={FEATURES.calling ? <CallingPage /> : <Navigate to="/" replace />} />
+        <Route path="calling/:siteId" element={FEATURES.calling ? <CallingPage /> : <Navigate to="/" replace />} />
         <Route path="crawls" element={<HistoryPage />} />
         <Route path="crawls/:jobId" element={<CrawlDetailPage />} />
         <Route path="crawls/:jobId/pages/:pageId" element={<PageDetailPage />} />

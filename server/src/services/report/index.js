@@ -116,9 +116,12 @@ async function didOnItsOwn(site, since) {
   };
 }
 
-/** @param {{ days?: number }} options 7 (the week) or 30 (the month: the strategy review) */
+/**
+ * @param {{ days?: number }} options 7 (the week) or 30 (the month: the strategy review) on the Report screen;
+ *   the assistant asks for any period from 1 day ("the last 24 hours") to 90
+ */
 export async function buildAgentReport(site, { days = 7, now = new Date() } = {}) {
-  const span = days === 30 ? 30 : 7;
+  const span = Number.isInteger(Number(days)) ? Math.min(90, Math.max(1, Number(days))) : 7;
   const since = new Date(now.getTime() - span * DAY_MS).toISOString();
   const [did, out, search, scores, visibility, queue, alerts, spentUsd, offPage] = await Promise.all([
     didOnItsOwn(site, since),
