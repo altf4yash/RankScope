@@ -363,6 +363,7 @@ const SECTION_TEXT = {
   seo: 'Search Console, PageSpeed, off-page SEO (Bing Webmaster Tools, Open PageRank), the crawler and AI visibility.',
   marketing: 'Publishing through n8n, stock and premium media, and the website\'s blog renderer.',
   ai: 'Which AI writes, and its keys.',
+  calling: 'The AI voice agent: which engine it runs, the Smartflo keys it calls with, and its token.',
 };
 
 /** One section of Settings: the App settings groups that belong to it. A value saved here wins over server/.env. */

@@ -172,5 +172,22 @@ export const config = {
   // M11: the AI assistant. Each question is a few AI calls; the cap stops a site spending more than this a day
   assistant: {
     dailyUsd: num(process.env.ASSISTANT_DAILY_USD, 2),
+    // What the assistant is called, on every screen and in its own answers (Settings → AI → Assistant name)
+    name: 'Coffee',
+  },
+  // The AI calling agent. Every value is an App setting (Settings → AI calling); these are only the defaults
+  calling: {
+    // Smartflo's API token (Bearer), and the Click-to-Call Support key whose destination is the VOICE Bot
+    smartfloToken: '',
+    smartfloApiKey: '',
+    // The number customers see; empty uses the one set on the Smartflo key
+    callerId: '',
+    // Which voice engine the agent runs: 'pipeline' (Sarvam speech + a knowledge-base lookup before every
+    // answer + Claude; the primary, chosen 2026-10-13) or 'realtime' (OpenAI Realtime, kept as the alternative)
+    engine: 'pipeline',
+    // The shared secret the voice agent sends to RankScope (the same value goes in its own .env)
+    agentToken: '',
+    realtimeModel: 'gpt-realtime-2.1',
+    pipelineModel: 'claude-haiku-4-5',
   },
 };

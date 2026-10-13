@@ -79,6 +79,16 @@ export async function requestReply(context, body) {
   return send(context, { version: 1, event: 'reply', ...body }, TIMEOUT_MS);
 }
 
+/**
+ * The AI calling agent's messages out (`services/calling`): `{ type: 'followup', phone, whatsapp, sms }`
+ * after a missed call, or `{ type: 'result', enquiryRef, remark, ... }` to write the call's result back to
+ * the enquiry in the panel. The workflow answers `{ ok, sent?: { whatsapp, sms } }` or `{ ok: false, error }`.
+ * Only a workflow with the calling branch is asked.
+ */
+export async function requestCalling(context, body) {
+  return send(context, { version: 1, event: 'calling', ...body }, 30_000);
+}
+
 export const n8nConnector = {
   id: 'n8n',
   label: 'n8n',

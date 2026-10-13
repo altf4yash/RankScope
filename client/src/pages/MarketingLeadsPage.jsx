@@ -10,6 +10,7 @@ import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/us
 import { PageTitle, Panel, PanelHeader } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
+import { useDataChanged } from '@/lib/assistant';
 import { useBlockedReason } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -81,6 +82,8 @@ function SiteLeads({ siteId, sites }) {
       toast.error(err.message);
     }
   }, [siteId]);
+  // Leads the assistant scored show at once
+  useDataChanged('leads', load);
 
   useEffect(() => {
     load();

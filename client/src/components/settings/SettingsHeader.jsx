@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { PageTitle } from '@/components/shell';
 import { useAuth } from '@/lib/auth';
+import { FEATURES } from '@/lib/features';
 import { cn } from '@/lib/utils';
 
 /**
@@ -13,6 +14,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'seo', label: 'SEO', admin: true },
   { id: 'marketing', label: 'Marketing', admin: true },
   { id: 'ai', label: 'AI', admin: true },
+  { id: 'calling', label: 'AI calling', admin: true, feature: 'calling' },
   { id: 'users', label: 'Users', admin: true },
 ];
 
@@ -20,7 +22,7 @@ export const sectionHref = (id) => (id === 'automation' ? '/settings' : `/settin
 
 export function SettingsHeader({ section, description, actions }) {
   const { appMode, can } = useAuth();
-  const visible = SETTINGS_SECTIONS.filter((entry) => !entry.admin || (appMode && can('admin')));
+  const visible = SETTINGS_SECTIONS.filter((entry) => (!entry.admin || (appMode && can('admin'))) && (!entry.feature || FEATURES[entry.feature]));
   return (
     <div className="space-y-3">
       <PageTitle title="Settings" description={description} actions={actions} />

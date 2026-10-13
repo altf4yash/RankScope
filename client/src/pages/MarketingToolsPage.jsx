@@ -10,6 +10,7 @@ import { ToolRunContext } from '@/components/marketing/ToolkitResults';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
 import { PageTitle, Panel, PanelHeader } from '@/components/shell';
 import { api } from '@/lib/api';
+import { useDataChanged } from '@/lib/assistant';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { confirmAction } from '@/components/confirm';
@@ -290,6 +291,11 @@ function SiteTools({ siteId, sites }) {
   useEffect(() => {
     loadRuns();
   }, [loadRuns]);
+  // A tool the assistant ran, or replies it drafted, show at once
+  useDataChanged(['tools', 'inbox'], () => {
+    loadToolkit();
+    loadRuns();
+  });
 
   useEffect(() => {
     if (!runId) return setRun(null);

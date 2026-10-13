@@ -1,0 +1,548 @@
+import { timingSafeEqual } from 'node:crypto';
+import { config } from '../../config/index.js';
+import { requestCalling } from '../../integrations/n8n/index.js';
+import { automationStore } from '../../store/automationStore.js';
+import { callingStore } from '../../store/callingStore.js';
+import { jobStore } from '../../store/index.js';
+import { marketingStore } from '../../store/marketingStore.js';
+import { publishingStore } from '../../store/publishingStore.js';
+import { HttpError } from '../../utils/errors.js';
+import { logger } from '../../utils/logger.js';
+import { agentActor, recordEvent } from '../audit/index.js';
+import { resolveSchedules } from '../automation/schedule.js';
+import { connectionContext } from '../marketing/publishing/connections.js';
+import { checkTranscript } from './checks.js';
+import { knowledgeForCall, passagesFromFacts, passagesFromPages, searchPassages } from './knowledge.js';
+import { greeting, pipelineSystem, realtimeInstructions } from './prompt.js';
+import {
+  afterHangup,
+  categoryLabel,
+  decideEnquiry,
+  dueCalls,
+  followupMessages,
+  normalizePhone,
+  OUTCOMES,
+  parseEnquiry,
+  parseProfile,
+  parseSmartfloEvent,
+  resolveProfile,
+  staleDialing,
+} from './rules.js';
+import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
+
+/**
+ * The AI calling agent: a new enquiry is called by the voice agent, which answers only from the site's
+ * knowledge base; a missed call is followed up on WhatsApp and SMS, and retried within calling hours.
+ *
+ *   enquiry (n8n)  → receiveEnquiry → decideEnquiry → placeAttempt → Smartflo Click-to-Call Support
+ *   Smartflo webhook (direct, or via n8n) → receiveSmartflo → afterHangup → retry / follow-up
+ *   voice agent    → startSession (instructions + knowledge) → lookup → receiveResult (checks, remark)
+ *   scheduler      → runCalling: due retries, calls Smartflo never reported on
+ *
+ * The leads stay in the panel: n8n writes each call's result back to the enquiry there as a remark.
+ * The Automation switch ("AI calling", off by default) is the master switch, and "Pause all" stops it.
+ */
+
+const ACTOR = agentActor('calling-agent');
+export const CALLING_FEATURE = 'calling';
+/** Calls placed per scheduler tick, so a backlog after a holiday cannot dial dozens of people at once. */
+const MAX_PER_RUN = 5;
+
+let clock = () => new Date();
+const now = () => clock();
+
+/** For tests: a fixed clock (pass nothing to restore the real one). */
+export function _setClock(fn = null) {
+  clock = fn ?? (() => new Date());
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Settings and status
+
+export async function getProfile(site) {
+  const row = (await callingStore.profiles.find({ siteId: site.id }))[0];
+  return resolveProfile(row?.settings ?? {});
+}
+
+export async function saveProfile(site, body, actor) {
+  const row = (await callingStore.profiles.find({ siteId: site.id }))[0];
+  const parsed = parseProfile(body ?? {}, resolveProfile(row?.settings ?? {}));
+  if (parsed.error) throw new HttpError(400, parsed.error);
+  const updatedBy = actor?.username ?? actor?.name ?? null;
+  if (row) await callingStore.profiles.update(site.id, row.id, { settings: parsed.profile, updatedBy });
+  else await callingStore.profiles.insert({ siteId: site.id, settings: parsed.profile, updatedBy });
+  recordEvent({ actor, siteId: site.id, action: 'calling.profile.update', entityType: 'site', entityId: site.id, summary: 'Changed the AI calling settings', details: { changed: Object.keys(body ?? {}) } });
+  return parsed.profile;
+}
+
+/** The Automation switch: "AI calling" not off, and automation not paused. */
+export async function isCallingEnabled(site) {
+  const automation = await automationStore.get(site.id);
+  return !automation.paused && resolveSchedules(automation.schedules).calling !== 'off';
+}
+
+/**
+ * What the voice agent needs to run an engine. The keys live in the voice agent's own .env, not here: it is
+ * a separate service, and the audio path never waits on RankScope's settings. Shown on the Setup tab.
+ */
+export const ENGINE_NEEDS = {
+  pipeline: 'The voice agent needs SARVAM_API_KEY and ANTHROPIC_API_KEY in its .env.',
+  realtime: 'The voice agent needs OPENAI_API_KEY in its .env.',
+};
+export const engineNeeds = (engine = config.calling.engine) => ENGINE_NEEDS[engine] ?? ENGINE_NEEDS.pipeline;
+
+async function n8nConnection(site) {
+  return (await publishingStore.connections.find({ siteId: site.id, connector: 'n8n' }))[0] ?? null;
+}
+
+/** Why n8n cannot carry the calling messages yet, in words; null when it can. */
+export function n8nBlocker(connection) {
+  if (!connection || connection.status !== 'connected') return 'n8n is not connected for this site (Marketing → Publishing).';
+  if (!connection.settings?.n8n?.features?.includes(CALLING_FEATURE)) return 'The n8n workflow has no calling step yet, so follow-ups and remarks are not sent.';
+  return null;
+}
+
+/** Where n8n, Smartflo and the voice agent reach this site's calling hooks. */
+function hookUrls(site) {
+  const base = config.publicBaseUrl || `http://localhost:${config.port}`;
+  return {
+    enquiry: `${base}/api/hooks/calling/${site.id}/enquiry`,
+    smartflo: `${base}/api/hooks/calling/${site.id}/smartflo`,
+    voice: `${base}/api/hooks/voice/${site.id}`,
+  };
+}
+
+/** Everything the Calling page shows about whether calls can happen, and what is missing. */
+export async function callingStatus(site) {
+  const [profile, enabled, automation, connection, passages, calls] = await Promise.all([
+    getProfile(site),
+    isCallingEnabled(site),
+    automationStore.get(site.id),
+    n8nConnection(site),
+    callingStore.knowledge.find({ siteId: site.id }, { fields: ['id', 'source', 'enabled', 'createdAt', 'jobId'] }),
+    callingStore.calls.find({ siteId: site.id }, { fields: ['id', 'status', 'createdAt'] }),
+  ]);
+  const enabledPassages = passages.filter((passage) => passage.enabled !== false);
+  const missing = [
+    !isSmartfloConfigured() && 'Smartflo API token and Click-to-Call Support key (Settings → AI calling).',
+    !config.calling.agentToken && 'The voice agent token (Settings → AI calling).',
+    !enabledPassages.length && 'The knowledge base is empty: build it from the latest crawl (Knowledge tab).',
+    !enabled && (automation.paused ? 'Automation is paused for this site.' : 'AI calling is off for this site (Settings → Automation → AI calling).'),
+  ].filter(Boolean);
+  const since = Date.now() - 7 * 86_400_000;
+  const week = calls.filter((call) => new Date(call.createdAt).getTime() >= since);
+  return {
+    ready: missing.length === 0,
+    missing,
+    enabled,
+    paused: Boolean(automation.paused),
+    engine: config.calling.engine,
+    engineNeeds: engineNeeds(),
+    smartflo: isSmartfloConfigured(),
+    callerId: config.calling.callerId || null,
+    agentToken: Boolean(config.calling.agentToken),
+    n8n: n8nBlocker(connection),
+    knowledge: {
+      total: passages.length,
+      enabled: enabledPassages.length,
+      crawl: passages.filter((passage) => passage.source === 'crawl').length,
+      facts: passages.filter((passage) => passage.source === 'fact').length,
+      manual: passages.filter((passage) => passage.source === 'manual').length,
+      builtAt: passages.filter((passage) => passage.source === 'crawl').map((passage) => passage.createdAt).sort().at(-1) ?? null,
+    },
+    week: Object.fromEntries(['completed', 'missed', 'scheduled', 'failed', 'skipped', 'unknown'].map((status) => [status, week.filter((call) => call.status === status).length])),
+    hooks: hookUrls(site),
+    profile,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Calls
+
+const byNewest = (a, b) => String(b.createdAt).localeCompare(String(a.createdAt));
+
+export async function listCalls(site, { limit = 100, status = null } = {}) {
+  const rows = await callingStore.calls.find({ siteId: site.id, ...(status ? { status } : {}) });
+  return rows.sort(byNewest).slice(0, limit);
+}
+
+export async function getCall(site, id) {
+  const call = await callingStore.calls.get(site.id, id);
+  if (!call) throw new HttpError(404, 'Call not found');
+  return call;
+}
+
+/**
+ * Dials one attempt of a scheduled call. Claims the row first (compare-and-set), so a scheduler tick and
+ * a person pressing "Call now" cannot both dial the same person.
+ */
+export async function placeAttempt(site, call, profile = null) {
+  const settings = profile ?? (await getProfile(site));
+  const n = (call.attemptCount ?? 0) + 1;
+  const at = now().toISOString();
+  const claimed = await callingStore.calls.updateIf(site.id, call.id, { status: 'scheduled' }, {
+    status: 'dialing',
+    attemptCount: n,
+    nextAttemptAt: null,
+    attempts: [...(call.attempts ?? []), { n, at, refId: null, status: null }],
+  });
+  if (!claimed) return { placed: false, reason: 'The call was already being dialled or had ended.' };
+
+  const result = await placeCall({ phone: call.phone, callId: call.id, siteId: site.id, ringSeconds: settings.ringSeconds, maxCallSeconds: settings.maxCallSeconds });
+  if (result.ok) {
+    const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, refId: result.refId } : attempt));
+    await callingStore.calls.update(site.id, call.id, { attempts });
+    recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.place', entityType: 'calling_call', entityId: call.id, summary: `Called ${maskPhone(call.phone)} (attempt ${n})`, details: { refId: result.refId, category: call.category } });
+    return { placed: true, refId: result.refId };
+  }
+  if (result.ambiguous) {
+    // The phone may be ringing: wait for Smartflo's webhook; a call it never reports on ends as unknown
+    const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, error: result.error } : attempt));
+    await callingStore.calls.update(site.id, call.id, { attempts, reason: result.error });
+    logger.warn(`Calling: ${site.domain} ${call.id}: ${result.error}`);
+    return { placed: false, ambiguous: true, reason: result.error };
+  }
+  const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, status: 'refused', error: result.error } : attempt));
+  await callingStore.calls.update(site.id, call.id, { status: 'failed', reason: result.error, attempts });
+  recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.fail', entityType: 'calling_call', entityId: call.id, summary: `Smartflo refused the call to ${maskPhone(call.phone)}`, error: result.error });
+  return { placed: false, reason: result.error };
+}
+
+const maskPhone = (phone) => (phone ? `${String(phone).slice(0, 2)}xxxxxx${String(phone).slice(-2)}` : 'an unknown number');
+
+/**
+ * An enquiry from n8n. Records it whatever happens (so the Calling page shows skipped ones and why), and
+ * calls at once when the decision is to call now.
+ */
+export async function receiveEnquiry(site, body, { source = 'n8n', actor = ACTOR, test = false } = {}) {
+  const parsed = parseEnquiry(body ?? {});
+  if (parsed.error) throw new HttpError(400, parsed.error);
+  const { enquiry } = parsed;
+  const [profile, enabled, recent] = await Promise.all([getProfile(site), isCallingEnabled(site), callingStore.calls.find({ siteId: site.id }, { fields: ['id', 'phone', 'status', 'createdAt'] })]);
+
+  // A test call ignores the switch, the hours, the categories and the duplicate check: it is a person
+  // calling their own phone from the Calling page
+  const decision = test
+    ? normalizePhone(enquiry.phone)
+      ? { action: 'call' }
+      : { action: 'skip', reason: 'No valid Indian mobile number.' }
+    : decideEnquiry({ profile, enabled, enquiry, recent, now: now() });
+  if (decision.action === 'duplicate') return { action: 'duplicate', callId: decision.existingId };
+  if (test && decision.action === 'skip') throw new HttpError(400, decision.reason);
+
+  const phone = normalizePhone(enquiry.phone) ?? String(enquiry.phone).replace(/\D/g, '').slice(0, 20);
+  const call = await callingStore.calls.insert({
+    siteId: site.id,
+    enquiryRef: enquiry.enquiryRef,
+    source: test ? 'test' : source,
+    direction: 'outbound',
+    name: enquiry.name,
+    phone,
+    category: enquiry.category,
+    message: enquiry.message,
+    status: decision.action === 'skip' ? 'skipped' : 'scheduled',
+    reason: decision.reason ?? null,
+    attemptCount: 0,
+    maxAttempts: test ? 1 : profile.maxAttempts,
+    nextAttemptAt: decision.action === 'schedule' ? decision.at : decision.action === 'call' ? now().toISOString() : null,
+    attempts: [],
+    createdBy: actor?.username ?? actor?.name ?? null,
+  });
+
+  if (decision.action !== 'call') return { action: decision.action, callId: call.id, at: decision.at ?? null, reason: decision.reason ?? null };
+  const placed = await placeAttempt(site, call, profile);
+  return { action: 'call', callId: call.id, ...placed };
+}
+
+/** Finds the call a Smartflo event is about: our own id, then Smartflo's reference, then the number. */
+async function findCallForEvent(site, event) {
+  const calls = await callingStore.calls.find({ siteId: site.id });
+  if (event.callId) {
+    const byId = calls.find((call) => compactId(call.id) === event.callId);
+    if (byId) return byId;
+  }
+  if (event.refId) {
+    const byRef = calls.find((call) => (call.attempts ?? []).some((attempt) => attempt.refId === event.refId));
+    if (byRef) return byRef;
+  }
+  if (event.phone) {
+    return calls.filter((call) => call.phone === event.phone && ['dialing', 'in_progress'].includes(call.status)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
+  }
+  return null;
+}
+
+/** Smartflo says how a call ended (its webhook, sent straight here or through n8n). */
+export async function receiveSmartflo(site, body) {
+  const event = parseSmartfloEvent(body ?? {});
+  const call = await findCallForEvent(site, event);
+  if (!call) return { matched: false, reason: 'No call matches this event (it may be a staff call from the panel).' };
+  if (!['dialing', 'in_progress', 'completed'].includes(call.status)) return { matched: true, callId: call.id, ignored: `The call is already ${call.status}.` };
+
+  const profile = await getProfile(site);
+  const { patch, followup } = afterHangup(call, event, profile, now());
+  const updated = await callingStore.calls.update(site.id, call.id, patch);
+  if (followup) await sendFollowups(site, updated, profile);
+  return { matched: true, callId: call.id, status: updated.status, followup };
+}
+
+/** One message to n8n's calling step; returns `{ ok, error }` and never throws. */
+async function toN8n(site, body) {
+  const connection = await n8nConnection(site);
+  const blocker = n8nBlocker(connection);
+  if (blocker) return { ok: false, skipped: true, error: blocker };
+  try {
+    const raw = await requestCalling(await connectionContext(site, connection), { site: { id: site.id, domain: site.domain ?? null }, ...body });
+    const answer = Array.isArray(raw) ? raw[0] : raw;
+    return answer?.ok !== false ? { ok: true, answer } : { ok: false, answer, error: answer?.error ?? 'n8n said it could not send it.' };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+/** The WhatsApp and SMS after a missed call, through n8n. Each channel's outcome is kept on the call. */
+export async function sendFollowups(site, call, profile = null) {
+  const settings = profile ?? (await getProfile(site));
+  const messages = followupMessages({ call, profile: settings, brandName: site.name ?? site.domain, categoryLabel: categoryLabel(call.category, site.categories ?? []) });
+  const at = now().toISOString();
+  const wanted = Object.fromEntries(['whatsapp', 'sms'].filter((channel) => !messages[channel].skip).map((channel) => [channel, messages[channel]]));
+  let entries = ['whatsapp', 'sms'].filter((channel) => messages[channel].skip).map((channel) => ({ channel, at, status: 'skipped', error: messages[channel].skip }));
+
+  if (Object.keys(wanted).length) {
+    const sent = await toN8n(site, { type: 'followup', call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category }, phone: call.phone, name: call.name, ...wanted });
+    // The workflow answers per channel (`sent: { whatsapp, sms }`, `errors: ['sms: …']`), so a WhatsApp that went
+    // and an SMS that did not are recorded as such; an older answer without it counts for both
+    const perChannel = sent.answer?.sent && typeof sent.answer.sent === 'object' ? sent.answer.sent : null;
+    const errorFor = (channel) => (sent.answer?.errors ?? []).find((line) => String(line).startsWith(`${channel}:`)) ?? sent.error ?? null;
+    entries = [
+      ...entries,
+      ...Object.keys(wanted).map((channel) => {
+        if (sent.skipped) return { channel, at, status: 'skipped', error: sent.error };
+        const ok = perChannel && channel in perChannel ? Boolean(perChannel[channel]) : sent.ok;
+        return { channel, at, status: ok ? 'sent' : 'failed', error: ok ? null : errorFor(channel) };
+      }),
+    ];
+  }
+  const updated = await callingStore.calls.update(site.id, call.id, { followups: [...(call.followups ?? []), ...entries] });
+  recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.followup', entityType: 'calling_call', entityId: call.id, summary: `Missed call to ${maskPhone(call.phone)}: ${entries.map((entry) => `${entry.channel} ${entry.status}`).join(', ')}` });
+  return updated;
+}
+
+/** The scheduler's job: close calls Smartflo never reported on, then dial the retries that are due. */
+export async function runCalling(site) {
+  const calls = await callingStore.calls.find({ siteId: site.id, status: ['scheduled', 'dialing'] });
+  let closed = 0;
+  for (const call of staleDialing(calls, now())) {
+    await callingStore.calls.update(site.id, call.id, {
+      status: 'unknown',
+      reason: call.reason ?? 'Smartflo never reported how this call ended. Check the Smartflo webhook (Calling → Setup).',
+    });
+    closed += 1;
+  }
+  const due = dueCalls(calls, now()).slice(0, MAX_PER_RUN);
+  if (!due.length && !closed) return { skip: 'no calls due' };
+  const profile = await getProfile(site);
+  let placed = 0;
+  for (const call of due) if ((await placeAttempt(site, call, profile)).placed) placed += 1;
+  return `placed ${placed} of ${due.length} due call(s)${closed ? `, ${closed} closed as unknown` : ''}`;
+}
+
+/** "Call now" on a scheduled call, or a retry of one that failed or ended unknown. */
+export async function callNow(site, id) {
+  const call = await getCall(site, id);
+  if (!['scheduled', 'failed', 'unknown', 'missed'].includes(call.status)) throw new HttpError(409, `This call is ${call.status}; it cannot be dialled now.`);
+  const ready = call.status === 'scheduled' ? call : await callingStore.calls.update(site.id, call.id, { status: 'scheduled', maxAttempts: Math.max(call.maxAttempts ?? 1, (call.attemptCount ?? 0) + 1) });
+  return placeAttempt(site, ready);
+}
+
+export async function cancelCall(site, id, actor) {
+  const call = await getCall(site, id);
+  if (call.status !== 'scheduled') throw new HttpError(409, `Only a scheduled call can be cancelled (this one is ${call.status}).`);
+  const updated = await callingStore.calls.updateIf(site.id, call.id, { status: 'scheduled' }, { status: 'cancelled', nextAttemptAt: null, reason: `Cancelled by ${actor?.name ?? actor?.username ?? 'a person'}.` });
+  if (!updated) throw new HttpError(409, 'The call started before it could be cancelled.');
+  recordEvent({ actor, siteId: site.id, action: 'calling.call.cancel', entityType: 'calling_call', entityId: call.id, summary: `Cancelled the call to ${maskPhone(call.phone)}` });
+  return updated;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Knowledge
+
+const knowledgeFields = ['id', 'source', 'url', 'title', 'text', 'enabled', 'createdAt', 'updatedAt'];
+
+export async function listKnowledge(site) {
+  const rows = await callingStore.knowledge.find({ siteId: site.id });
+  const order = { manual: 0, fact: 1, crawl: 2 };
+  return rows
+    .map((row) => Object.fromEntries(knowledgeFields.map((field) => [field, row[field]])))
+    .sort((a, b) => order[a.source] - order[b.source] || String(a.url ?? '').localeCompare(String(b.url ?? '')));
+}
+
+/**
+ * Rebuilds the crawl and fact passages from the latest finished crawl and Brand → Facts. Facts typed on
+ * the Calling page are kept, and a passage someone switched off stays off when the same text returns.
+ */
+export async function buildKnowledge(site, actor) {
+  const history = await jobStore.history(site.id, 30);
+  const latest = history.at(-1);
+  if (!latest) throw new HttpError(409, 'This site has not been crawled yet. Crawl it first, then build the knowledge base.');
+  const job = await jobStore.get(latest.jobId);
+  const profile = await getProfile(site);
+  const pages = passagesFromPages(job?.pages ?? [], { excludedUrls: profile.excludedUrls });
+  const facts = passagesFromFacts(await marketingStore.listFacts(site.id));
+
+  const existing = await callingStore.knowledge.find({ siteId: site.id });
+  const switchedOff = new Set(existing.filter((row) => row.enabled === false).map((row) => row.text));
+  await callingStore.knowledge.removeWhere({ siteId: site.id, source: 'crawl' });
+  await callingStore.knowledge.removeWhere({ siteId: site.id, source: 'fact' });
+  const createdBy = actor?.username ?? actor?.name ?? null;
+  await callingStore.knowledge.insertMany([
+    ...facts.map((fact) => ({ siteId: site.id, source: 'fact', url: null, title: fact.title, text: fact.text, enabled: !switchedOff.has(fact.text), jobId: null, createdBy })),
+    ...pages.map((page) => ({ siteId: site.id, source: 'crawl', url: page.url, title: page.title, text: page.text, enabled: !switchedOff.has(page.text), jobId: latest.jobId, createdBy })),
+  ]);
+  recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.build', entityType: 'site', entityId: site.id, summary: `Built the calling knowledge base: ${pages.length} passage(s) from the crawl of ${String(latest.createdAt).slice(0, 10)}, ${facts.length} verified fact(s)` });
+  return { crawl: pages.length, facts: facts.length, crawledAt: latest.createdAt, jobId: latest.jobId };
+}
+
+export async function addKnowledge(site, body, actor) {
+  const text = String(body?.text ?? '').replace(/\s+/g, ' ').trim();
+  const title = String(body?.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || null;
+  if (text.length < 20) throw new HttpError(400, 'Write the fact as a full sentence (20 characters or more).');
+  if (text.length > 2000) throw new HttpError(400, 'Keep one fact under 2,000 characters; add another for more.');
+  const row = await callingStore.knowledge.insert({ siteId: site.id, source: 'manual', url: null, title, text, enabled: true, jobId: null, createdBy: actor?.username ?? actor?.name ?? null });
+  recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.add', entityType: 'calling_knowledge', entityId: row.id, summary: `Added a calling fact${title ? `: "${title}"` : ''}` });
+  return row;
+}
+
+export async function updateKnowledge(site, id, body, actor) {
+  const row = await callingStore.knowledge.get(site.id, id);
+  if (!row) throw new HttpError(404, 'Passage not found');
+  const patch = {};
+  if (body?.enabled !== undefined) patch.enabled = Boolean(body.enabled);
+  if (body?.text !== undefined) {
+    if (row.source !== 'manual') throw new HttpError(400, 'Only a fact added here can be edited; a passage from the website changes when the website does.');
+    const text = String(body.text).replace(/\s+/g, ' ').trim();
+    if (text.length < 20 || text.length > 2000) throw new HttpError(400, 'A fact is 20 to 2,000 characters.');
+    patch.text = text;
+  }
+  if (body?.title !== undefined && row.source === 'manual') patch.title = String(body.title ?? '').trim().slice(0, 300) || null;
+  const updated = await callingStore.knowledge.update(site.id, id, patch);
+  recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.update', entityType: 'calling_knowledge', entityId: id, summary: patch.enabled === false ? 'Switched off a calling passage' : patch.enabled === true ? 'Switched on a calling passage' : 'Edited a calling fact' });
+  return updated;
+}
+
+export async function removeKnowledge(site, id, actor) {
+  const row = await callingStore.knowledge.get(site.id, id);
+  if (!row) throw new HttpError(404, 'Passage not found');
+  if (row.source !== 'manual') throw new HttpError(400, 'A passage from the website or Brand → Facts is switched off, not deleted (it would return on the next build).');
+  await callingStore.knowledge.remove(site.id, id);
+  recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.remove', entityType: 'calling_knowledge', entityId: id, summary: 'Removed a calling fact' });
+  return { removed: true };
+}
+
+/** What the agent would find for a question: the screen's "test a question", and the pipeline engine's lookup. */
+export async function lookup(site, { query, category = '' } = {}) {
+  const passages = await callingStore.knowledge.find({ siteId: site.id });
+  const result = searchPassages(passages, String(query ?? ''), { category });
+  return { ...result, results: result.results.map(({ id, source, url, title, text, score, coverage }) => ({ id, source, url, title, text, score, coverage })) };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The voice agent
+
+const sameToken = (given, expected) => {
+  const a = Buffer.from(String(given ?? ''));
+  const b = Buffer.from(String(expected ?? ''));
+  return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+};
+
+/** The voice agent's shared token, compared in constant time; the same 401 for every failure. */
+export function authenticateAgent(token) {
+  if (!config.calling.agentToken || !sameToken(token, config.calling.agentToken)) throw new HttpError(401, 'Not authorised.');
+}
+
+/**
+ * A call has connected to the voice agent. Finds the call (our id from Smartflo's custom fields when they
+ * reach the agent, else the latest call being dialled to that number), or records an inbound call. Returns
+ * everything the agent needs: which engine, the greeting, the instructions and the knowledge.
+ */
+export async function startSession(site, body = {}) {
+  const phone = normalizePhone(body.customerNumber ?? body.from ?? body.to);
+  const callId = body.callId ? compactId(body.callId) : null;
+  const direction = body.direction === 'inbound' ? 'inbound' : 'outbound';
+  const calls = await callingStore.calls.find({ siteId: site.id });
+  let call =
+    (callId && calls.find((row) => compactId(row.id) === callId)) ||
+    (phone && calls.filter((row) => row.phone === phone && ['dialing', 'in_progress'].includes(row.status)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0]) ||
+    null;
+  const engine = config.calling.engine;
+  if (!call) {
+    if (!phone) throw new HttpError(400, 'No call matches, and no caller number was sent.');
+    call = await callingStore.calls.insert({ siteId: site.id, source: 'inbound', direction, phone, status: 'in_progress', attemptCount: 1, maxAttempts: 1, attempts: [{ n: 1, at: now().toISOString(), refId: body.streamSid ?? null, status: null }], engine });
+  } else {
+    call = await callingStore.calls.update(site.id, call.id, { status: 'in_progress', engine });
+  }
+
+  const [profile, passages] = await Promise.all([getProfile(site), callingStore.knowledge.find({ siteId: site.id })]);
+  const label = categoryLabel(call.category, site.categories ?? []);
+  const who = { brandName: site.name ?? site.domain, agentName: profile.agentName, customerName: call.name, categoryLabel: label, message: call.message, fallbackLine: profile.fallbackLine };
+  const chosen = engine === 'realtime' ? knowledgeForCall(passages, { category: call.category ?? '' }) : [];
+  return {
+    callId: call.id,
+    engine,
+    model: engine === 'pipeline' ? config.calling.pipelineModel : config.calling.realtimeModel,
+    greeting: greeting(who),
+    fallbackLine: profile.fallbackLine,
+    maxCallSeconds: profile.maxCallSeconds,
+    category: call.category,
+    instructions: engine === 'realtime' ? realtimeInstructions({ ...who, passages: chosen }) : pipelineSystem(who),
+    knowledge: chosen.map(({ id, title, text, url }) => ({ id, title, text, url })),
+  };
+}
+
+/** The pipeline engine's lookup for one question, scoped to the call's category. */
+export async function sessionLookup(site, body = {}) {
+  const call = body.callId ? await callingStore.calls.get(site.id, body.callId) : null;
+  return lookup(site, { query: body.query, category: body.category ?? call?.category ?? '' });
+}
+
+const cleanTranscript = (turns) =>
+  (Array.isArray(turns) ? turns : [])
+    .map((turn) => ({ role: turn?.role === 'agent' || turn?.role === 'assistant' ? 'agent' : 'customer', text: String(turn?.text ?? '').trim().slice(0, 2000) }))
+    .filter((turn) => turn.text)
+    .slice(0, 400);
+
+/**
+ * The voice agent's report when a call ends: transcript, outcome and summary. Code checks the transcript
+ * against the knowledge base, and n8n writes the result to the enquiry in the panel as a remark.
+ */
+export async function receiveResult(site, body = {}) {
+  const call = body.callId ? await callingStore.calls.get(site.id, String(body.callId)) : null;
+  if (!call) throw new HttpError(404, 'Call not found');
+  const transcript = cleanTranscript(body.transcript);
+  const outcome = OUTCOMES.includes(body.outcome) ? body.outcome : transcript.some((turn) => turn.role === 'customer') ? null : 'no_conversation';
+  const passages = await callingStore.knowledge.find({ siteId: site.id });
+  const flags = checkTranscript({
+    transcript,
+    knowledgeText: passages.filter((passage) => passage.enabled !== false).map((passage) => passage.text).join(' '),
+    brandText: [site.name, site.domain, ...(site.categories ?? [])].filter(Boolean).join(' '),
+  });
+  const cost = Number(body.costUsd);
+  const duration = Number(body.durationSeconds);
+  const updated = await callingStore.calls.update(site.id, call.id, {
+    status: 'completed',
+    nextAttemptAt: null,
+    transcript,
+    outcome,
+    summary: String(body.summary ?? '').trim().slice(0, 2000) || null,
+    language: String(body.language ?? '').trim().slice(0, 20) || null,
+    durationSeconds: Number.isFinite(duration) ? Math.round(duration) : call.durationSeconds ?? null,
+    costUsd: Number.isFinite(cost) ? Number(cost.toFixed(4)) : null,
+    flags,
+    engine: body.engine === 'pipeline' || body.engine === 'realtime' ? body.engine : call.engine,
+  });
+  recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.result', entityType: 'calling_call', entityId: call.id, summary: `Call with ${maskPhone(call.phone)} ended: ${outcome ?? 'no outcome'}${flags.length ? `, ${flags.length} check(s) flagged` : ''}`, details: { engine: updated.engine, flags: flags.map((flag) => flag.code) } });
+
+  const remark = [`AI call (${updated.engine ?? 'voice agent'}): ${outcome ?? 'no outcome'}.`, updated.summary, flags.length ? `${flags.length} line(s) need a check in RankScope.` : null].filter(Boolean).join(' ');
+  const sent = await toN8n(site, { type: 'result', call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category }, phone: call.phone, name: call.name, outcome, summary: updated.summary, language: updated.language, remark });
+  const final = await callingStore.calls.update(site.id, call.id, { followups: [...(updated.followups ?? []), { channel: 'remark', at: now().toISOString(), status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error }] });
+  return { ok: true, callId: call.id, outcome, flags: final.flags.length };
+}

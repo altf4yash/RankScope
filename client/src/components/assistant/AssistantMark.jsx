@@ -1,13 +1,10 @@
 import { cn } from '@/lib/utils';
 
-/** The assistant's name, wherever it is shown or spoken. */
-export const ASSISTANT_NAME = 'Scout';
-
 /**
- * Scout's mark: a scope's reticle (RankScope) around a spark (the AI). `active` turns the reticle slowly
- * while Scout is working; anyone who asked for less motion sees it still.
+ * The assistant's mark: a scope's reticle (RankScope) around a spark (the AI). `active` turns the reticle slowly
+ * while the assistant is working; anyone who asked for less motion sees it still.
  */
-export function ScoutMark({ className, active = false }) {
+export function AssistantMark({ className, active = false }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={cn('size-5', className)}>
       <g className={active ? 'motion-safe:animate-spin motion-safe:[animation-duration:2.6s]' : undefined} style={{ transformOrigin: '12px 12px' }}>

@@ -73,13 +73,17 @@ function httpNode(name, position, { method = 'POST', url, jsonBody = null, binar
       ? { authentication: 'none', sendQuery: true, queryParameters: { parameters: [{ name: 'access_token', value: `={{ ${auth?.queryToken ?? PAGE_TOKEN} }}` }] } }
       : auth === 'meta'
         ? { authentication: 'genericCredentialType', genericAuthType: 'httpQueryAuth' }
-        : auth?.predefined
+        : auth === 'secret'
+          // This workflow's own Header Auth (the RankScope secret), for calls back into RankScope
+          ? { authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth' }
+          : auth?.predefined
           ? { authentication: 'predefinedCredentialType', nodeCredentialType: auth.predefined }
           : { authentication: 'none' };
   const options = {};
   if (fullResponse) options.response = { response: { fullResponse: true } };
   if (file) options.response = { response: { responseFormat: 'file', outputPropertyName: 'data' } };
-  const credential = auth === 'meta' ? credentials.meta : auth?.predefined ? credentials[auth.predefined] : null;
+  const credential = auth === 'meta' ? credentials.meta : auth === 'secret' ? credentials.secret : auth?.predefined ? credentials[auth.predefined] : null;
+  const credentialKey = auth === 'meta' ? 'httpQueryAuth' : auth === 'secret' ? 'httpHeaderAuth' : auth?.predefined;
   return node(
     name,
     'n8n-nodes-base.httpRequest',
@@ -99,7 +103,7 @@ function httpNode(name, position, { method = 'POST', url, jsonBody = null, binar
       // A metrics read carries on with its error as data (continueRegularOutput), so one failure never
       // drops the rest; a publishing step answers RankScope through its error output instead
       onError: continueOnFail ? 'continueRegularOutput' : 'continueErrorOutput',
-      ...(credential ? { credentials: { [auth === 'meta' ? 'httpQueryAuth' : auth.predefined]: credential } } : {}),
+      ...(credential ? { credentials: { [credentialKey]: credential } } : {}),
     },
   );
 }
@@ -876,6 +880,121 @@ function replyBranch(credentials) {
   };
 }
 
+// The AI calling agent (`services/calling`). Three kinds of message, all `{ event: 'calling', type, … }`:
+//   enquiry   the panel's backend posts a new enquiry here; it is forwarded to RankScope, which decides and dials
+//   followup  after a missed call: a WhatsApp template (Meta's WhatsApp Cloud API) and a DLT SMS, each optional
+//   result    when a call ends: its result written to the enquiry in the panel as a remark
+// Addresses that differ per business (the WhatsApp number's id, the SMS provider, the panel) live in the
+// "Calling settings" node, edited in n8n: nothing typed in RankScope can aim this workflow at an address.
+
+/** Placeholders in "Calling settings"; a step whose setting still starts with PASTE_ is skipped, with the reason. */
+const CALLING_SETTINGS = [
+  ['whatsappPhoneNumberId', 'PASTE_YOUR_WHATSAPP_PHONE_NUMBER_ID'],
+  ['smsUrl', 'PASTE_YOUR_SMS_PROVIDER_URL'],
+  ['smsSender', 'PASTE_YOUR_DLT_SENDER_ID'],
+  ['panelRemarkUrl', 'PASTE_YOUR_PANEL_REMARK_URL'],
+];
+const CALLING = "$('Calling settings').first().json";
+const isSet = (key) => `!String(${CALLING}.${key} ?? '').startsWith('PASTE_')`;
+
+/** Reads what the follow-up steps did into one answer for RankScope: `{ ok, sent: { whatsapp, sms }, errors }`. */
+const FOLLOWUP_RESULT_CODE = `const body = $('RankScope sends a post').first().json.body;
+const settings = $('Calling settings').first().json;
+const step = (name) => { try { return $(name).isExecuted ? $(name).first().json : null; } catch { return null; } };
+const sent = {};
+const errors = [];
+const read = (channel, name, wanted, ready, missing) => {
+  if (!wanted) return;
+  if (!ready) { sent[channel] = false; errors.push(channel + ': ' + missing); return; }
+  const answer = step(name);
+  const error = answer?.error?.message ?? answer?.error?.error_user_msg ?? (typeof answer?.error === 'string' ? answer.error : null);
+  sent[channel] = Boolean(answer) && !error;
+  if (error) errors.push(channel + ': ' + error);
+};
+read('whatsapp', 'Calling: send the WhatsApp', body.whatsapp, !String(settings.whatsappPhoneNumberId ?? '').startsWith('PASTE_'), 'no WhatsApp phone number id in "Calling settings"');
+read('sms', 'Calling: send the SMS', body.sms, !String(settings.smsUrl ?? '').startsWith('PASTE_'), 'no SMS provider address in "Calling settings"');
+const ok = Object.values(sent).some(Boolean) || !Object.keys(sent).length;
+return [{ json: { ok, sent, errors, error: ok ? null : errors.join('; ') } }];`;
+
+function callingBranch(credentials, { appUrl, siteId }) {
+  const y = -2300;
+  const settings = node('Calling settings', 'n8n-nodes-base.set', 3.4, [960, y], {
+    assignments: { assignments: CALLING_SETTINGS.map(([name, value]) => ({ id: randomUUID(), name, value, type: 'string' })) },
+    options: {},
+  });
+  const route = node('Calling: what is it?', 'n8n-nodes-base.switch', 3, [1200, y], {
+    rules: {
+      values: ['enquiry', 'followup', 'result'].map((type) => ({
+        conditions: {
+          options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' },
+          conditions: [{ id: randomUUID(), leftValue: `={{ ${POST}.type }}`, rightValue: type, operator: { type: 'string', operation: 'equals' } }],
+          combinator: 'and',
+        },
+        renameOutput: true,
+        outputKey: type,
+      })),
+    },
+    options: { fallbackOutput: 'extra' },
+  });
+
+  // A new enquiry: passed to RankScope as it came, with this workflow's own secret
+  const forward = httpNode('Calling: pass the enquiry to RankScope', [1440, y - 260], {
+    url: `'${appUrl}/api/hooks/calling/${siteId}/enquiry'`,
+    auth: 'secret',
+    jsonBody: `(({ version, event, type, ...enquiry }) => enquiry)(${POST})`,
+    credentials,
+  });
+  const forwarded = answer('Answer: enquiry passed on', [1700, y - 320], '$json');
+  const notForwarded = answer('RankScope refused the enquiry', [1700, y - 180], refusal('RankScope'));
+
+  // After a missed call: the WhatsApp, then the SMS; each failure is kept, never stops the other
+  const wantWhatsapp = ifNode('Calling: WhatsApp to send?', [1440, y], `Boolean(${POST}.whatsapp) && ${isSet('whatsappPhoneNumberId')}`);
+  const whatsapp = httpNode('Calling: send the WhatsApp', [1680, y - 60], {
+    url: `${GRAPH} + '/' + ${CALLING}.whatsappPhoneNumberId + '/messages'`,
+    jsonBody: `{ messaging_product: 'whatsapp', to: '91' + ${POST}.phone, type: 'template', template: { name: ${POST}.whatsapp.template, language: { code: ${POST}.whatsapp.language || 'en' }, components: (${POST}.whatsapp.params ?? []).length ? [{ type: 'body', parameters: ${POST}.whatsapp.params.map((text) => ({ type: 'text', text: String(text) })) }] : [] } }`,
+    continueOnFail: true,
+    credentials,
+  });
+  const wantSms = ifNode('Calling: SMS to send?', [1920, y], `Boolean(${POST}.sms) && ${isSet('smsUrl')}`);
+  const sms = httpNode('Calling: send the SMS', [2160, y - 60], {
+    url: `${CALLING}.smsUrl`,
+    auth: 'none',
+    jsonBody: `{ to: '91' + ${POST}.phone, sender: ${CALLING}.smsSender, message: ${POST}.sms.text, template_id: ${POST}.sms.templateId }`,
+    continueOnFail: true,
+  });
+  const followupResult = codeNode('Calling: what was sent', [2400, y], FOLLOWUP_RESULT_CODE);
+  const followupAnswer = answer('Answer: follow-up', [2640, y], '$json');
+
+  // When a call ends: its result on the enquiry in the panel ("table:id" → the row's own id and table)
+  const wantRemark = ifNode('Calling: panel address set?', [1440, y + 260], isSet('panelRemarkUrl'));
+  const remark = httpNode('Calling: add the remark in the panel', [1680, y + 200], {
+    url: `${CALLING}.panelRemarkUrl`,
+    auth: 'none',
+    jsonBody: `{ register_id: String(${POST}.call?.enquiryRef ?? '').split(':').pop() || null, source_table: String(${POST}.call?.enquiryRef ?? '').includes(':') ? String(${POST}.call.enquiryRef).split(':')[0] : null, remark: ${POST}.remark, sender_name: 'AI calling agent', receiver_id: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }`,
+  });
+  const remarked = answer('Answer: remark added', [1940, y + 160], '{ "ok": true }');
+  const notRemarked = answer('The panel refused the remark', [1940, y + 300], refusal('Panel'));
+  const noRemark = answer('Answer: no panel address', [1680, y + 380], '{ "ok": false, "error": "No panel remark address in the Calling settings node of the n8n workflow." }');
+  const unknown = answer('Answer: unknown calling message', [1440, y + 520], `{ "ok": false, "error": "This workflow has no calling step for " + ${POST}.type }`);
+
+  return {
+    nodes: [settings, route, forward, forwarded, notForwarded, wantWhatsapp, whatsapp, wantSms, sms, followupResult, followupAnswer, wantRemark, remark, remarked, notRemarked, noRemark, unknown],
+    first: settings.name,
+    connections: {
+      [settings.name]: { main: [[to(route.name)]] },
+      [route.name]: { main: [[to(forward.name)], [to(wantWhatsapp.name)], [to(wantRemark.name)], [to(unknown.name)]] },
+      [forward.name]: { main: [[to(forwarded.name)], [to(notForwarded.name)]] },
+      [wantWhatsapp.name]: { main: [[to(whatsapp.name)], [to(wantSms.name)]] },
+      [whatsapp.name]: { main: [[to(wantSms.name)]] },
+      [wantSms.name]: { main: [[to(sms.name)], [to(followupResult.name)]] },
+      [sms.name]: { main: [[to(followupResult.name)]] },
+      [followupResult.name]: { main: [[to(followupAnswer.name)]] },
+      [wantRemark.name]: { main: [[to(remark.name)], [to(noRemark.name)]] },
+      [remark.name]: { main: [[to(remarked.name)], [to(notRemarked.name)]] },
+    },
+  };
+}
+
 /** Rows of the "Your account IDs" node: fallbacks and versions, all editable, none secret. */
 function idRows(list) {
   return [
@@ -918,6 +1037,8 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
   const metrics = metricsBranch(credentials);
   const isReply = ifNode('Is it a reply?', [720, -1500], `${POST}.event === 'reply'`);
   const replies = replyBranch(credentials);
+  const isCalling = ifNode('Is it AI calling?', [720, -2300], `${POST}.event === 'calling'`);
+  const calling = callingBranch(credentials, { appUrl, siteId });
   const route = node('Which platform?', 'n8n-nodes-base.switch', 3, [720, 320], {
     rules: {
       values: chosen.map((platform) => ({
@@ -959,6 +1080,7 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
     ...(has('google_business') ? ['**Google Business Profile**: in Google Cloud, enable the "My Business Business Information" and "Google My Business" APIs (Google approves Business Profile API access per project first). Then a "Google Business Profile OAuth2 API" credential, signed in with a manager of the profile, selected on "Post to Google Business Profile". An account\'s ID in RankScope is `accounts/<account id>/locations/<location id>`.'] : []),
     '**Results** (the "Metrics:" nodes, top): Facebook and Instagram read with the Meta credential; select the YouTube credential on "Metrics: read YouTube channel", "Metrics: read YouTube videos" and "Metrics: read YouTube comments". RankScope asks for numbers (and new comments) once a day.',
     '**Replies** (the "Reply" nodes, top): Instagram and the Page token use the Meta credential (it needs `pages_manage_engagement` and `instagram_manage_comments`); select the YouTube credential on "Reply on YouTube". RankScope sends a reply only after a person approves it.',
+    '**AI calling** (the "Calling" nodes, top): fill **Calling settings**. WhatsApp uses Meta\'s WhatsApp Cloud API with the Meta credential (it needs `whatsapp_business_messaging`) and the number\'s **Phone number ID**; the template is named in RankScope (Calling → Settings) and must be approved by Meta. SMS posts `{ to, sender, message, template_id }` to your provider\'s address: edit "Calling: send the SMS" to match your provider (add its key as a header). The panel remark posts `{ register_id, source_table, remark, sender_name }` to your panel\'s remark address. A setting left as PASTE_… is skipped and RankScope shows why. Your panel posts each new enquiry here as `{ "event": "calling", "type": "enquiry", name, mobile, insurance_type, message, source_table, source_id }` with the same secret header; select the Header Auth credential on "Calling: pass the enquiry to RankScope" too.',
     '**Save, then Publish** (top right). n8n runs only the *published* version. Then press **Connect** in RankScope.',
   ];
   const note = node('How to finish this workflow', 'n8n-nodes-base.stickyNote', 1, [-40, -560], {
@@ -982,7 +1104,9 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
     [webhook.name]: { main: [[to(ids.name)]] },
     [ids.name]: { main: [[to(isPing.name)]] },
     [isPing.name]: { main: [[to(pong.name)], [to(isMetrics.name)]] },
-    [isMetrics.name]: { main: [[to(metrics.first)], [to(isReply.name)]] },
+    [isMetrics.name]: { main: [[to(metrics.first)], [to(isCalling.name)]] },
+    [isCalling.name]: { main: [[to(calling.first)], [to(isReply.name)]] },
+    ...calling.connections,
     ...metrics.connections,
     [isReply.name]: { main: [[to(replies.first)], [to(route.name)]] },
     ...replies.connections,
@@ -992,7 +1116,7 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
 
   return {
     name: `RankScope – publish (${siteName})`,
-    nodes: [note, webhook, ids, isPing, pong, isMetrics, ...metrics.nodes, isReply, ...replies.nodes, route, ...branches.flatMap((branch) => branch.nodes)],
+    nodes: [note, webhook, ids, isPing, pong, isMetrics, ...metrics.nodes, isCalling, ...calling.nodes, isReply, ...replies.nodes, route, ...branches.flatMap((branch) => branch.nodes)],
     connections,
     settings: { executionOrder: 'v1' },
     pinData: {},

@@ -14,6 +14,7 @@ import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/us
 import { Panel, PageTitle } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
+import { useDataChanged } from '@/lib/assistant';
 
 /**
  * Marketing agent, phase 2: research and planning.
@@ -98,6 +99,8 @@ function SitePlan({ siteId, sites }) {
   useEffect(() => {
     load();
   }, [load]);
+  // A plan the assistant made or accepted, or posts it wrote, show at once
+  useDataChanged(['plan', 'content'], () => load());
 
   const loadPlan = useCallback(async () => {
     if (!planId) return setView(null);

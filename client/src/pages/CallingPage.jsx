@@ -1,0 +1,971 @@
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Loader2, Phone, PhoneCall, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { confirmAction } from '@/components/confirm';
+import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th } from '@/components/shell';
+import { EmptyState } from '@/components/shared';
+import { useSites } from '@/hooks/useSites';
+import { useAuth, useBlockedReason } from '@/lib/auth';
+import { api } from '@/lib/api';
+import { timeAgo } from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+/**
+ * AI calling: the voice agent that calls each new enquiry through Tata Smartflo, answers only from the
+ * knowledge base built from the site, retries missed calls within calling hours and sends the WhatsApp
+ * and SMS follow-up. The leads stay in the panel; this screen is the agent's settings, its knowledge and
+ * the record of every call with what the checks found.
+ */
+
+const LAST_SITE_KEY = 'rankscope.calling.site';
+const remember = (id) => {
+  try {
+    localStorage.setItem(LAST_SITE_KEY, id);
+  } catch {
+    // Storage blocked: remembering the site is only a convenience
+  }
+};
+const recall = () => {
+  try {
+    return localStorage.getItem(LAST_SITE_KEY);
+  } catch {
+    return null;
+  }
+};
+
+const STATUS = {
+  scheduled: { tone: 'neutral', label: 'Scheduled' },
+  dialing: { tone: 'warning', label: 'Dialling' },
+  in_progress: { tone: 'warning', label: 'On the call' },
+  completed: { tone: 'success', label: 'Completed' },
+  missed: { tone: 'danger', label: 'Not answered' },
+  failed: { tone: 'danger', label: 'Failed' },
+  skipped: { tone: 'neutral', label: 'Not called' },
+  cancelled: { tone: 'neutral', label: 'Cancelled' },
+  unknown: { tone: 'warning', label: 'Unknown' },
+};
+const OUTCOME = {
+  interested: 'Interested',
+  callback: 'Call back',
+  not_interested: 'Not interested',
+  wrong_number: 'Wrong number',
+  needs_human: 'Wants a person',
+  no_conversation: 'No conversation',
+};
+const FOLLOWUP = { whatsapp: 'WhatsApp', sms: 'SMS', remark: 'Panel remark' };
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const FILTERS = ['all', 'completed', 'missed', 'scheduled', 'failed', 'skipped', 'unknown'];
+
+const maskPhone = (phone) => (phone ? `${String(phone).slice(0, 2)}••••••${String(phone).slice(-2)}` : '—');
+const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+
+export function CallingPage() {
+  const { siteId } = useParams();
+  const navigate = useNavigate();
+  const { sites } = useSites();
+
+  useEffect(() => {
+    if (siteId || !sites?.length) return;
+    const pick = sites.find((site) => site.id === recall()) ?? sites[0];
+    navigate(`/calling/${pick.id}`, { replace: true });
+  }, [siteId, sites, navigate]);
+
+  if (sites && !sites.length) {
+    return (
+      <>
+        <PageTitle title="AI calling" />
+        <EmptyState
+          icon={PhoneCall}
+          title="No sites yet"
+          description="Add a site first. Its enquiries are called by the voice agent, which answers from the site's own pages."
+          action={
+            <Button asChild needs="admin" size="sm">
+              <Link to="/sites">Add a site</Link>
+            </Button>
+          }
+        />
+      </>
+    );
+  }
+  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  return <SiteCalling key={siteId} siteId={siteId} sites={sites ?? []} />;
+}
+
+function SiteCalling({ siteId, sites }) {
+  const navigate = useNavigate();
+  const site = sites.find((s) => s.id === siteId);
+  const [status, setStatus] = useState(null);
+  const [calls, setCalls] = useState(null);
+  const [error, setError] = useState(null);
+  const [tab, setTab] = useState('calls');
+  const [testOpen, setTestOpen] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [next, list] = await Promise.all([api.calling(siteId), api.callingCalls(siteId)]);
+      setStatus(next);
+      setCalls(list.calls);
+      setError(null);
+    } catch (err) {
+      setError(err.message);
+    }
+  }, [siteId]);
+
+  useEffect(() => {
+    remember(siteId);
+    load();
+  }, [siteId, load]);
+
+  const title = (
+    <PageTitle
+      title="AI calling"
+      description={site ? `${site.name} · the voice agent calls each new enquiry and answers only from your website` : null}
+      actions={
+        <>
+          {sites.length > 1 && (
+            <Select value={siteId} onValueChange={(id) => navigate(`/calling/${id}`)}>
+              <SelectTrigger size="sm" className="h-8 w-40 text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sites.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Button size="sm" variant="outline" onClick={load}>
+            <RefreshCw className="size-3.5" /> Refresh
+          </Button>
+          <Button size="sm" needs="approve" onClick={() => setTestOpen(true)} disabled={!status?.smartflo}>
+            <Phone className="size-3.5" /> Test call
+          </Button>
+        </>
+      }
+    />
+  );
+
+  if (error) {
+    return (
+      <>
+        {title}
+        <Alert variant="destructive">
+          <AlertTriangle className="size-4" />
+          <AlertTitle>Could not load AI calling</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      </>
+    );
+  }
+  if (!status || !calls) {
+    return (
+      <>
+        {title}
+        <Skeleton className="h-96 rounded-lg" />
+      </>
+    );
+  }
+
+  const flagged = calls.filter((call) => call.flags?.length).length;
+
+  return (
+    <div className="space-y-4">
+      {title}
+
+      {!status.ready && <SetupNeeded status={status} siteId={siteId} />}
+
+      <MetricRow className="lg:grid-cols-5">
+        <Metric
+          label="Voice engine"
+          value={status.engine === 'pipeline' ? 'Pipeline' : 'Realtime'}
+          hint={status.engine === 'pipeline' ? 'Sarvam + knowledge lookup + Claude' : 'OpenAI Realtime'}
+          info="Which engine takes the call. Switch it in Settings → AI calling; the next call uses the new one."
+        />
+        <Metric label="Completed · 7 days" value={status.week.completed} hint={`${status.week.scheduled} waiting to be called`} />
+        <Metric label="Not answered · 7 days" value={status.week.missed} hint="After every attempt" tone={status.week.missed ? 'text-amber-600 dark:text-amber-400' : undefined} />
+        <Metric
+          label="Calls to check"
+          value={flagged}
+          hint={flagged ? 'The agent said something not in the knowledge base' : 'Nothing flagged'}
+          tone={flagged ? 'text-red-600 dark:text-red-400' : undefined}
+          info="Every transcript is checked by code for figures and names the knowledge base does not contain, and for the agent saying it is a person."
+        />
+        <Metric label="Knowledge" value={status.knowledge.enabled} hint={status.knowledge.builtAt ? `passages · built ${timeAgo(status.knowledge.builtAt)}` : 'passages · not built yet'} />
+      </MetricRow>
+
+      <div className="flex flex-wrap items-center gap-1.5" role="tablist">
+        {[
+          ['calls', `Calls (${calls.length})`],
+          ['knowledge', `Knowledge (${status.knowledge.total})`],
+          ['settings', 'Settings'],
+          ['setup', 'Setup'],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={cn('rounded-md px-2.5 py-1 text-[13px]', tab === id ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground')}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'calls' && <CallsTab siteId={siteId} calls={calls} onChange={load} />}
+      {tab === 'knowledge' && <KnowledgeTab siteId={siteId} onChange={load} />}
+      {tab === 'settings' && <SettingsTab siteId={siteId} profile={status.profile} onSaved={load} />}
+      {tab === 'setup' && <SetupTab status={status} />}
+
+      <TestCallDialog open={testOpen} onOpenChange={setTestOpen} siteId={siteId} categories={site?.categories ?? []} onPlaced={load} />
+    </div>
+  );
+}
+
+function SetupNeeded({ status, siteId }) {
+  const { appMode, can } = useAuth();
+  const admin = !appMode || can('admin');
+  return (
+    <Alert>
+      <AlertTriangle className="size-4" />
+      <AlertTitle>Not calling yet: {status.missing.length} thing(s) to set up</AlertTitle>
+      <AlertDescription>
+        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+          {status.missing.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <span className="mt-1 block">
+          {admin ? (
+            <>
+              <Link to="/settings?section=calling" className="font-medium underline">
+                Settings → AI calling
+              </Link>{' '}
+              for the keys and engine;{' '}
+              <Link to={`/settings/${siteId}`} className="font-medium underline">
+                Settings → Automation
+              </Link>{' '}
+              to turn calling on.
+            </>
+          ) : (
+            'An admin sets the keys in Settings → AI calling and turns calling on in Settings → Automation.'
+          )}
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Calls
+
+function CallsTab({ siteId, calls, onChange }) {
+  const [filter, setFilter] = useState('all');
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const rows = useMemo(() => calls.filter((call) => filter === 'all' || call.status === filter), [calls, filter]);
+
+  const act = async (call, kind) => {
+    if (kind === 'call-now' && !(await confirmAction({ title: `Call ${call.name ?? maskPhone(call.phone)} now?`, description: 'The AI agent rings this number now, whatever the calling hours. The call costs Smartflo minutes and voice AI time.', confirmLabel: 'Call now', destructive: false }))) return;
+    if (kind === 'cancel' && !(await confirmAction({ title: 'Cancel this call?', description: 'It will not be dialled. The enquiry stays in the panel; a person can still call.', confirmLabel: 'Cancel call' }))) return;
+    setBusy(`${call.id}:${kind}`);
+    try {
+      if (kind === 'call-now') {
+        const result = await api.callNow(siteId, call.id);
+        if (result.placed) toast.success('Calling now. The result appears here when the call ends.');
+        else toast.error(result.reason ?? 'The call was not placed.');
+      } else {
+        await api.cancelCall(siteId, call.id);
+        toast.success('Cancelled.');
+      }
+      await onChange();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!calls.length) {
+    return (
+      <EmptyState
+        icon={PhoneCall}
+        title="No calls yet"
+        description="Enquiries arrive from n8n once the workflow forwards them (Setup tab). Use Test call to ring your own phone."
+      />
+    );
+  }
+
+  return (
+    <Panel>
+      <PanelHeader
+        title="Calls"
+        description="Newest first. Open a call for its transcript, the checks and the follow-ups."
+      />
+      <div className="flex flex-wrap gap-1 px-4 pb-2">
+        {FILTERS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            onClick={() => setFilter(name)}
+            className={cn('rounded px-2 py-0.5 text-xs', filter === name ? 'bg-muted font-medium' : 'text-muted-foreground hover:text-foreground')}
+          >
+            {name === 'all' ? 'All' : STATUS[name].label}
+          </button>
+        ))}
+      </div>
+      <DataTable>
+        <thead>
+          <tr>
+            <Th className="w-6" />
+            <Th>When</Th>
+            <Th>Person</Th>
+            <Th className="hidden md:table-cell">Category</Th>
+            <Th>Status</Th>
+            <Th className="hidden sm:table-cell">Outcome</Th>
+            <Th numeric className="hidden md:table-cell">Tries</Th>
+            <Th className="text-right">Actions</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((call) => (
+            <Fragment key={call.id}>
+              <tr className="cursor-pointer hover:bg-muted/40" onClick={() => setOpen(open === call.id ? null : call.id)}>
+                <Td>{open === call.id ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}</Td>
+                <Td className="whitespace-nowrap">{when(call.createdAt)}</Td>
+                <Td>
+                  <div className="font-medium">{call.name ?? 'No name'}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {maskPhone(call.phone)}
+                    {call.source === 'test' ? ' · test' : call.source === 'inbound' ? ' · called us' : ''}
+                  </div>
+                </Td>
+                <Td className="hidden capitalize md:table-cell">{call.category ?? '—'}</Td>
+                <Td>
+                  <StateDot tone={STATUS[call.status]?.tone ?? 'neutral'}>{STATUS[call.status]?.label ?? call.status}</StateDot>
+                  {call.status === 'scheduled' && call.nextAttemptAt && <div className="text-xs text-muted-foreground">{when(call.nextAttemptAt)}</div>}
+                </Td>
+                <Td className="hidden sm:table-cell">
+                  {call.outcome ? OUTCOME[call.outcome] ?? call.outcome : '—'}
+                  {call.flags?.length > 0 && <div className="text-xs font-medium text-red-600 dark:text-red-400">{call.flags.length} to check</div>}
+                </Td>
+                <Td numeric className="hidden md:table-cell">
+                  {call.attemptCount}/{call.maxAttempts}
+                </Td>
+                <Td className="text-right" onClick={(event) => event.stopPropagation()}>
+                  <div className="flex justify-end gap-1">
+                    {['scheduled', 'failed', 'unknown', 'missed'].includes(call.status) && (
+                      <Button size="sm" variant="outline" needs="approve" className="h-7 px-2 text-xs" onClick={() => act(call, 'call-now')} disabled={Boolean(busy)}>
+                        {busy === `${call.id}:call-now` ? <Loader2 className="size-3 animate-spin" /> : <Phone className="size-3" />} Call now
+                      </Button>
+                    )}
+                    {call.status === 'scheduled' && (
+                      <Button size="sm" variant="ghost" needs="write" className="h-7 px-2 text-xs" onClick={() => act(call, 'cancel')} disabled={Boolean(busy)}>
+                        Cancel
+                      </Button>
+                    )}
+                  </div>
+                </Td>
+              </tr>
+              {open === call.id && (
+                <tr>
+                  <td colSpan={8} className="bg-muted/20 px-4 py-3">
+                    <div className="w-0 min-w-full">
+                      <CallDetail call={call} />
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          ))}
+        </tbody>
+      </DataTable>
+    </Panel>
+  );
+}
+
+function CallDetail({ call }) {
+  const flaggedTurns = new Set((call.flags ?? []).map((flag) => flag.turn));
+  return (
+    <div className="grid gap-4 text-[13px] lg:grid-cols-3">
+      <div className="min-w-0 space-y-3 lg:col-span-2">
+        {call.summary && (
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">Summary</div>
+            <p>{call.summary}</p>
+          </div>
+        )}
+        {call.message && (
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">What they wrote</div>
+            <p className="[overflow-wrap:anywhere]">{call.message}</p>
+          </div>
+        )}
+        {call.reason && (
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">Why</div>
+            <p className="[overflow-wrap:anywhere]">{call.reason}</p>
+          </div>
+        )}
+        {call.transcript?.length > 0 ? (
+          <div>
+            <div className="mb-1 text-xs font-medium text-muted-foreground">Transcript</div>
+            <ol className="space-y-1">
+              {call.transcript.map((turn, index) => (
+                <li
+                  key={index}
+                  className={cn('rounded px-2 py-1', turn.role === 'agent' ? 'bg-primary/5' : 'bg-background', flaggedTurns.has(index) && 'ring-1 ring-red-400')}
+                >
+                  <span className="mr-1.5 text-xs font-medium text-muted-foreground">{turn.role === 'agent' ? 'Agent' : 'Customer'}</span>
+                  <span className="[overflow-wrap:anywhere]">{turn.text}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">No transcript: the voice agent reports one when an answered call ends.</p>
+        )}
+      </div>
+      <div className="min-w-0 space-y-3">
+        {call.flags?.length > 0 && (
+          <div>
+            <div className="text-xs font-medium text-red-600 dark:text-red-400">Checks</div>
+            <ul className="space-y-1">
+              {call.flags.map((flag, index) => (
+                <li key={index} className="[overflow-wrap:anywhere]">
+                  {flag.detail} <span className="text-xs text-muted-foreground">(line {flag.turn + 1})</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          <dt className="text-muted-foreground">Engine</dt>
+          <dd>{call.engine ?? '—'}</dd>
+          <dt className="text-muted-foreground">Language</dt>
+          <dd>{call.language ?? '—'}</dd>
+          <dt className="text-muted-foreground">Length</dt>
+          <dd>{call.durationSeconds != null ? `${Math.round(call.durationSeconds / 6) / 10} min` : '—'}</dd>
+          <dt className="text-muted-foreground">Cost</dt>
+          <dd>{call.costUsd != null ? `$${call.costUsd.toFixed(3)}` : '—'}</dd>
+          <dt className="text-muted-foreground">Enquiry</dt>
+          <dd className="[overflow-wrap:anywhere]">{call.enquiryRef ?? '—'}</dd>
+        </dl>
+        {call.attempts?.length > 0 && (
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">Attempts</div>
+            <ul className="space-y-0.5">
+              {call.attempts.map((attempt) => (
+                <li key={attempt.n} className="[overflow-wrap:anywhere]">
+                  {attempt.n}. {when(attempt.at)} · {attempt.status ?? 'waiting for Smartflo'}
+                  {attempt.durationSeconds ? ` · ${attempt.durationSeconds}s` : ''}
+                  {attempt.error ? ` · ${attempt.error}` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {call.followups?.length > 0 && (
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">Follow-ups</div>
+            <ul className="space-y-0.5">
+              {call.followups.map((entry, index) => (
+                <li key={index} className="[overflow-wrap:anywhere]">
+                  {FOLLOWUP[entry.channel] ?? entry.channel}: {entry.status}
+                  {entry.error ? <span className="text-muted-foreground"> · {entry.error}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {call.recordingUrl && (
+          <a href={call.recordingUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+            Recording
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Knowledge
+
+const SOURCE = { manual: 'Added here', fact: 'Brand → Facts', crawl: 'Website' };
+
+function KnowledgeTab({ siteId, onChange }) {
+  const [passages, setPassages] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState(null);
+  const [fact, setFact] = useState({ title: '', text: '' });
+  const [shown, setShown] = useState(60);
+  const toggleBlocked = useBlockedReason('write');
+
+  const load = useCallback(async () => {
+    try {
+      setPassages((await api.callingKnowledge(siteId)).passages);
+    } catch (err) {
+      toast.error(err.message);
+    }
+  }, [siteId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const build = async () => {
+    setBusy('build');
+    try {
+      const result = await api.buildCallingKnowledge(siteId);
+      setPassages(result.passages);
+      toast.success(`${result.built.crawl} passage(s) from the crawl of ${String(result.built.crawledAt).slice(0, 10)}, ${result.built.facts} verified fact(s).`);
+      onChange();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const ask = async (event) => {
+    event.preventDefault();
+    if (!question.trim()) return;
+    setBusy('ask');
+    try {
+      setAnswer(await api.callingLookup(siteId, { query: question }));
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const add = async (event) => {
+    event.preventDefault();
+    setBusy('add');
+    try {
+      await api.addCallingKnowledge(siteId, fact);
+      setFact({ title: '', text: '' });
+      toast.success('Added. The agent can use it on the next call.');
+      await load();
+      onChange();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggle = async (passage, enabled) => {
+    setPassages((rows) => rows.map((row) => (row.id === passage.id ? { ...row, enabled } : row)));
+    try {
+      await api.updateCallingKnowledge(siteId, passage.id, { enabled });
+      onChange();
+    } catch (err) {
+      toast.error(err.message);
+      load();
+    }
+  };
+
+  const remove = async (passage) => {
+    if (!(await confirmAction({ title: 'Remove this fact?', description: 'The agent stops using it on the next call. Facts from the website and Brand → Facts are switched off instead.' }))) return;
+    try {
+      await api.removeCallingKnowledge(siteId, passage.id);
+      await load();
+      onChange();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel>
+          <PanelHeader
+            title="Test a question"
+            description="What the agent would find. Nothing found means it says the fallback line."
+            info="The pipeline engine looks this up before every answer. The realtime engine carries the best passages for the enquiry's category in its instructions."
+          />
+          <form onSubmit={ask} className="space-y-3 px-4 pb-4">
+            <div className="flex gap-2">
+              <Input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="e.g. Does the plan cover ambulance charges?" />
+              <Button type="submit" size="sm" variant="outline" disabled={busy === 'ask'}>
+                {busy === 'ask' ? <Loader2 className="size-3.5 animate-spin" /> : <Search className="size-3.5" />} Find
+              </Button>
+            </div>
+            {answer && (
+              <div className="space-y-2 text-[13px]">
+                <StateDot tone={answer.found ? 'success' : 'warning'}>{answer.found ? 'Found: the agent can answer from this' : 'Not found: the agent says the fallback line'}</StateDot>
+                {answer.results.map((result) => (
+                  <div key={result.id} className="rounded border bg-background px-3 py-2">
+                    <div className="mb-0.5 text-xs text-muted-foreground">
+                      {SOURCE[result.source] ?? result.source} · {Math.round((result.coverage ?? 0) * 100)}% of the question's words
+                    </div>
+                    <p className="[overflow-wrap:anywhere]">{result.text}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </form>
+        </Panel>
+        <Panel>
+          <PanelHeader title="Add a fact" description="Something the website does not say, written as the agent may say it." />
+          <form onSubmit={add} className="space-y-2 px-4 pb-4">
+            <Input value={fact.title} onChange={(event) => setFact({ ...fact, title: event.target.value })} placeholder="Title (optional), e.g. Office hours" />
+            <Textarea value={fact.text} onChange={(event) => setFact({ ...fact, text: event.target.value })} placeholder="e.g. Our advisors call back between 10am and 7pm, Monday to Saturday." rows={3} />
+            <Button type="submit" size="sm" needs="write" disabled={busy === 'add' || fact.text.trim().length < 20}>
+              {busy === 'add' ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} Add fact
+            </Button>
+          </form>
+        </Panel>
+      </div>
+
+      <Panel>
+        <PanelHeader
+          title="What the agent may say"
+          description="Passages from your website's latest crawl, verified Brand → Facts, and facts added here. Switch off anything wrong or out of date."
+          actions={
+            <Button size="sm" needs="write" onClick={build} disabled={Boolean(busy)}>
+              {busy === 'build' ? <Loader2 className="size-3.5 animate-spin" /> : <BookOpen className="size-3.5" />} Build from latest crawl
+            </Button>
+          }
+        />
+        {!passages ? (
+          <Skeleton className="m-4 h-40" />
+        ) : !passages.length ? (
+          <p className="px-4 pb-4 text-[13px] text-muted-foreground">Empty. Press "Build from latest crawl" (crawl the site first if it has never been crawled).</p>
+        ) : (
+          <ul className="divide-y">
+            {passages.slice(0, shown).map((passage) => (
+              <li key={passage.id} className={cn('flex gap-3 px-4 py-2 text-[13px]', passage.enabled === false && 'opacity-50')}>
+                <Switch checked={passage.enabled !== false} onCheckedChange={(value) => toggle(passage, value)} disabled={Boolean(toggleBlocked)} title={toggleBlocked ?? 'Use this passage'} className="mt-0.5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {SOURCE[passage.source]}
+                    {passage.url ? ` · ${passage.url.replace(/^https?:\/\//, '')}` : passage.title ? ` · ${passage.title}` : ''}
+                  </div>
+                  <p className="[overflow-wrap:anywhere]">{passage.text}</p>
+                </div>
+                {passage.source === 'manual' && (
+                  <Button size="icon" variant="ghost" needs="write" className="size-7 shrink-0" onClick={() => remove(passage)} title="Remove">
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {passages && passages.length > shown && (
+          <div className="px-4 py-2">
+            <Button size="sm" variant="ghost" onClick={() => setShown(shown + 100)}>
+              Show more ({passages.length - shown} left)
+            </Button>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Settings
+
+function SettingsTab({ siteId, profile, onSaved }) {
+  const [form, setForm] = useState(() => ({ ...profile, categoriesText: profile.categories.join(', ') }));
+  const [saving, setSaving] = useState(false);
+  const set = (patch) => setForm((current) => ({ ...current, ...patch }));
+  const setFollowups = (patch) => setForm((current) => ({ ...current, followups: { ...current.followups, ...patch } }));
+
+  const save = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const { categoriesText, excludedUrls, ...rest } = form;
+      await api.saveCallingProfile(siteId, {
+        ...rest,
+        categories: categoriesText.split(',').map((value) => value.trim()).filter(Boolean),
+        maxAttempts: Number(form.maxAttempts),
+        retryMinutes: Number(form.retryMinutes),
+        ringSeconds: Number(form.ringSeconds),
+        maxCallSeconds: Number(form.maxCallSeconds),
+        dedupeHours: Number(form.dedupeHours),
+      });
+      toast.success('Saved. The next call uses these settings.');
+      onSaved();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const number = (key, label, hint) => (
+    <div className="space-y-1">
+      <Label htmlFor={key} className="text-xs">
+        {label}
+      </Label>
+      <Input id={key} type="number" value={form[key]} onChange={(event) => set({ [key]: event.target.value })} />
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+
+  return (
+    <form onSubmit={save} className="space-y-4">
+      <Panel>
+        <PanelHeader title="When to call" description={`Times are ${form.timezone}. Calls may only be made between 09:00 and 21:00.`} />
+        <div className="grid gap-4 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-1">
+            <Label className="text-xs">From</Label>
+            <Input type="time" value={form.hours.start} onChange={(event) => set({ hours: { ...form.hours, start: event.target.value } })} />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Until</Label>
+            <Input type="time" value={form.hours.end} onChange={(event) => set({ hours: { ...form.hours, end: event.target.value } })} />
+          </div>
+          <div className="space-y-1 sm:col-span-2">
+            <Label className="text-xs">Days</Label>
+            <div className="flex flex-wrap gap-1">
+              {DAYS.map((label, day) => {
+                const on = form.days.includes(day);
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => set({ days: on ? form.days.filter((value) => value !== day) : [...form.days, day].sort() })}
+                    className={cn('rounded-md border px-2.5 py-1 text-xs', on ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground')}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {number('maxAttempts', 'Attempts per enquiry', '1 to 5')}
+          {number('retryMinutes', 'Minutes between attempts', 'Moved into calling hours')}
+          {number('ringSeconds', 'Seconds to ring', '10 to 30')}
+          {number('maxCallSeconds', 'Longest call (seconds)', 'The call ends after this')}
+          {number('dedupeHours', 'Hours before the same number is called again', 'A second enquiry inside this is not called')}
+          <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+            <Label className="text-xs">Categories to call</Label>
+            <Input value={form.categoriesText} onChange={(event) => set({ categoriesText: event.target.value })} placeholder="Empty: every enquiry. Or e.g. motor, health" />
+            <p className="text-xs text-muted-foreground">The enquiry's type as the panel sends it. Start the pilot with one.</p>
+          </div>
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader title="What the agent says" />
+        <div className="grid gap-4 px-4 pb-4 sm:grid-cols-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Agent's name (optional)</Label>
+            <Input value={form.agentName} onChange={(event) => set({ agentName: event.target.value })} placeholder="e.g. Asha" />
+            <p className="text-xs text-muted-foreground">It always says it is an AI assistant.</p>
+          </div>
+          <div className="space-y-1 sm:col-span-2">
+            <Label className="text-xs">Fallback line, said word for word when the answer is not in the knowledge base</Label>
+            <Textarea value={form.fallbackLine} onChange={(event) => set({ fallbackLine: event.target.value })} rows={2} />
+          </div>
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader title="After a missed call" description="One WhatsApp and one SMS after the first missed attempt, sent by n8n." />
+        <div className="grid gap-4 px-4 pb-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-[13px]">
+              <Switch checked={form.followups.whatsapp} onCheckedChange={(value) => setFollowups({ whatsapp: value })} /> WhatsApp
+            </label>
+            <Input value={form.followups.whatsappTemplate} onChange={(event) => setFollowups({ whatsappTemplate: event.target.value })} placeholder="Approved template name, e.g. missed_call_followup" />
+            <Input value={form.followups.whatsappLanguage} onChange={(event) => setFollowups({ whatsappLanguage: event.target.value })} placeholder="Template language, e.g. en" />
+            <p className="text-xs text-muted-foreground">Its variables are filled with: name, brand, category.</p>
+          </div>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-[13px]">
+              <Switch checked={form.followups.sms} onCheckedChange={(value) => setFollowups({ sms: value })} /> SMS
+            </label>
+            <Textarea value={form.followups.smsText} onChange={(event) => setFollowups({ smsText: event.target.value })} rows={2} placeholder="The DLT-registered text, e.g. Hi {name}, {brand} tried to call you about your {category} enquiry." />
+            <Input value={form.followups.smsTemplateId} onChange={(event) => setFollowups({ smsTemplateId: event.target.value })} placeholder="DLT template ID (digits)" />
+          </div>
+        </div>
+      </Panel>
+
+      <div className="flex justify-end">
+        <Button type="submit" needs="admin" disabled={saving}>
+          {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Save settings
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Setup
+
+const SMARTFLO_BODY = JSON.stringify(
+  {
+    ref_id: '$ref_id',
+    call_id: '$call_id',
+    status: '$call_status',
+    customer_number: '$customer_number',
+    duration: '$duration',
+    billsec: '$billsec',
+    hangup_cause: '$hangup_cause',
+    recording_url: '$recording_url',
+    direction: '$direction',
+  },
+  null,
+  2,
+);
+
+function CopyLine({ label, value }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success('Copied');
+    } catch {
+      toast.error('Could not copy: select the text instead.');
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="flex items-start gap-2">
+        <code className="min-w-0 flex-1 rounded bg-muted px-2 py-1 text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{value}</code>
+        <Button size="icon" variant="ghost" className="size-7 shrink-0" onClick={copy} title="Copy">
+          <Copy className="size-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Step({ done, title, children }) {
+  return (
+    <li className="flex gap-3">
+      <span className={cn('mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[11px]', done ? 'bg-emerald-500 text-white' : 'bg-muted text-muted-foreground')}>
+        {done ? <Check className="size-3" /> : '•'}
+      </span>
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="font-medium">{title}</div>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function SetupTab({ status }) {
+  return (
+    <Panel>
+      <PanelHeader title="Setting up" description="Once per site. The leads stay in your panel; RankScope only calls and writes the result back." />
+      <ol className="space-y-5 px-4 pb-5 text-[13px]">
+        <Step done={status.smartflo} title="1. Smartflo: a VOICE Bot and an API key that sends calls to it">
+          <p className="text-muted-foreground">
+            Channels Hub → VOICE Bot → Add VOICE Bot, with the voice agent's wss address. Then API Connect → Click to Call Support API → Generate New API Key, with that VOICE Bot as the
+            destination. Paste the key and Smartflo's API token in Settings → AI calling.
+          </p>
+        </Step>
+        <Step done={status.agentToken} title="2. The voice agent">
+          <p className="text-muted-foreground">
+            Set the voice agent token in Settings → AI calling, and the same value in the voice agent's own settings. It reaches RankScope here:
+          </p>
+          <CopyLine label="Voice agent address (RANKSCOPE_VOICE_URL)" value={status.hooks.voice} />
+          <p className="text-muted-foreground">{status.engineNeeds} Start it with <code>npm run voice</code> (or pm2 on the server); Smartflo's VOICE Bot points at its wss://…/smartflo address.</p>
+        </Step>
+        <Step done={false} title="3. Smartflo webhook: how each call ended">
+          <p className="text-muted-foreground">
+            Smartflo → Webhooks → add one for "Call answered by Customer (Click to Call)" and "Call missed by Customer (Click to Call)" (or "Call hangup"). Method POST, JSON body as below,
+            and a header <code>X-RankScope-Secret</code> with this site's n8n secret.
+          </p>
+          <CopyLine label="Webhook address" value={status.hooks.smartflo} />
+          <CopyLine label="JSON body" value={SMARTFLO_BODY} />
+        </Step>
+        <Step done={!status.n8n} title="4. n8n: forward new enquiries, send follow-ups, write results to the panel">
+          <p className="text-muted-foreground">
+            When the panel saves an enquiry it posts it to n8n, and n8n forwards it here with the same secret header. Fields read: name, mobile (or phone), insurance_type (or category),
+            message, source_table and source_id.
+          </p>
+          <CopyLine label="Enquiry address" value={status.hooks.enquiry} />
+          {status.n8n && <p className="text-amber-600 dark:text-amber-400">{status.n8n}</p>}
+        </Step>
+        <Step done={status.enabled} title="5. Build the knowledge base and turn calling on">
+          <p className="text-muted-foreground">
+            Knowledge tab → Build from latest crawl, and switch off anything wrong. Then Settings → Automation → AI calling → Every 15 min. Start with one category (Settings tab) and a test
+            call to your own phone.
+          </p>
+        </Step>
+      </ol>
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Test call
+
+function TestCallDialog({ open, onOpenChange, siteId, categories, onPlaced }) {
+  const [form, setForm] = useState({ phone: '', name: '', category: '' });
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await api.testCall(siteId, form);
+      if (result.placed) toast.success('Calling now. Pick up and talk to the agent; the transcript appears in Calls when it ends.');
+      else toast.error(result.reason ?? 'The call was not placed.');
+      onOpenChange(false);
+      onPlaced();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Test call</DialogTitle>
+          <DialogDescription>The AI agent calls this number now, whatever the calling hours. Use your own phone. It costs Smartflo minutes and voice AI time.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Mobile number</Label>
+            <Input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="98765 43210" inputMode="tel" />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Name the agent greets</Label>
+            <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Your name" />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Enquiry category</Label>
+            <Input value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} placeholder={categories[0] ? `e.g. ${String(categories[0]).split(' ')[0].toLowerCase()}` : 'e.g. health'} />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+            <Button type="submit" needs="approve" disabled={busy || form.phone.replace(/\D/g, '').length < 10}>
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Phone className="size-3.5" />} Call now
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

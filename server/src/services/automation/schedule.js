@@ -155,6 +155,18 @@ export const TASKS = [
     requires: null,
   },
   {
+    id: 'calling',
+    label: 'AI calling',
+    description: 'Call each new enquiry with the AI voice agent (Tata Smartflo), retry missed calls within calling hours, and send the WhatsApp and SMS follow-up.',
+    // The master switch for AI calls, not only the retries: an enquiry n8n forwards is called at once only
+    // while this is on. Every call costs money and reaches a real person, so it starts off
+    recommended: 'off',
+    frequencies: ['off', 'continuous'],
+    why: 'Off by default: every call costs Smartflo minutes plus the voice AI (about ₹2.5–10 a minute) and rings a real person. On, retries are checked every 15 minutes, at most 5 calls per check, only within the calling hours on the Calling page.',
+    costPerRun: 0,
+    requires: 'calling',
+  },
+  {
     id: 'linkcheck',
     label: 'Check tracked links',
     description: 'Open each live or submitted link in the link tracker and confirm it still points at the site.',

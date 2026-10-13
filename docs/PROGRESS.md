@@ -429,6 +429,26 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**AI calling agent: Phases 1b and 3a done (2026-10-13), not committed.** The n8n workflow has a calling branch
+(enquiry → RankScope; missed-call WhatsApp via Meta's WhatsApp Cloud API + SMS to a provider URL; result → panel remark;
+addresses in its "Calling settings" node; one-click setup marks `features: 'calling'`). The voice agent is `voice-agent/`
+(Node, `npm run voice`, its own `.env`): Smartflo's VOICE Bot connects to `/smartflo`; **pipeline is the primary engine**
+(senior's decision 2026-10-13: Sarvam STT translate→English + RankScope lookup before every answer + Claude streamed
+sentence by sentence + Sarvam TTS µ-law 8 kHz, `[END]` hangs up, outcome worked out at the end) and **realtime stays** as the
+alternative (OpenAI Realtime GA, `audio/pcmu` both ways, tools record_outcome/end_call). Neither has run against the real
+services yet. **Next:** Smartflo VOICE Bot + keys (Phase 0), then a test call to our own phone on each engine.
+
+**AI calling agent, Phase 1 done (2026-10-12), not committed.** The voice agent that calls each new enquiry (Tata
+Smartflo), answers only from a knowledge base built from the site's own crawl, retries missed calls within calling hours and
+sends a WhatsApp + SMS follow-up through n8n. Leads stay in the TommyAndFurry panel; n8n writes each result back as a remark.
+RankScope side is built and tested (`services/calling`, migration 024, `/calling/:siteId`, Settings → AI calling with the
+`realtime` | `pipeline` engine toggle, Automation task "AI calling", off by default). **Next:** Phase 0 with Tata/Meta (VOICE
+Bot, the AI Click-to-Call Support key, webhooks, WhatsApp number, WhatsApp and DLT SMS templates, a 1600-series caller ID);
+Phase 1b the n8n calling branch (`event: 'calling'`, `type: followup | result`; mark `settings.n8n.features` with 'calling');
+Phase 3a the voice agent itself (Pipecat on the VOICE Bot websocket: µ-law 8 kHz, 160-byte chunks, `start/media/stop/mark/clear`)
+calling `/api/hooks/voice/:siteId/{session,lookup,result}` with `X-RankScope-Agent-Token`. Needs the panel backend's source
+(insuranceapi.tommyandfurry.com) to post new enquiries to n8n.
+
 **M11 AI assistant done (2026-10-12), on `feature/content-tidy`, not committed.** The chat button at the bottom right of every
 screen: answers from the app's data, the website, Search Console and the web (cited); fills on-screen fields with Apply / Apply all;
 asks for facts it cannot know and saves them to Brand → Facts; runs tools, crawls, syncs, inbox drafts, lead qualifying and ideas
@@ -1193,3 +1213,36 @@ proposed and not built.
   real automation (catalog of 62 checked directories + grounded discovery, each listing's own fields and sign-up link,
   tracker status, pagination); see MARKETING_AGENT.md. **Planned:** ROADMAP M10 (every tool to the same standard, in order)
   and M11 (the AI assistant: a floating chat on every screen that answers, fills fields with one click and acts).
+- **2026-10-12:** **AI calling agent, Phase 1** (RankScope side). `services/calling/`: `rules.js` (pure: Indian mobile
+  numbers, calling hours 10:00–19:00 Mon–Sat by default and never outside 09:00–21:00, duplicate window, retries, Smartflo
+  webhook parsing, follow-up messages from the profile only), `knowledge.js` (passages from the latest crawl with repeated
+  menus dropped, verified Brand → Facts, BM25 search where "found" = half the question's words), `checks.js` (figures and
+  names not in the knowledge base, the agent claiming to be a person), `prompt.js` (greeting that says it is an AI assistant,
+  rules, realtime instructions with numbered knowledge), `smartflo.js` (Click-to-Call Support; a timeout or 5xx is
+  ambiguous and never retried), `index.js` (enquiry → decide → dial with compare-and-set; Smartflo event → retry/follow-up;
+  voice agent session/lookup/result; scheduler `runCalling`, 5 calls a tick, dialling with no report for 20 minutes ends
+  "unknown"). Migration 024 (`calling_profiles`, `calling_calls`, `calling_knowledge`). Hooks: `/api/hooks/calling/:siteId/
+  {enquiry,smartflo}` (the site's n8n secret) and `/api/hooks/voice/:siteId/{session,lookup,result}` (the agent token).
+  Settings → AI calling (engine toggle, Smartflo token and key, caller ID, agent token, models); Automation task `calling`
+  (off | every 15 min, off by default). Screen `/calling/:siteId`: calls with transcript and checks, knowledge (build, test a
+  question, add a fact, switch passages off), settings, setup guide. 34 tests; 702 in all pass. Planned with the user: both
+  engines behind the toggle, realtime (OpenAI) for the pilot and pipeline (Sarvam + forced lookup + Claude) after it.
+- **2026-10-13:** **AI calling, Phases 1b and 3a.** n8n: `callingBranch` in `integrations/n8n/workflow.js` ("Is it AI
+  calling?" after the metrics check): forwards `type: enquiry` to `/api/hooks/calling/:siteId/enquiry` with the workflow's own
+  Header Auth, sends the follow-up (WhatsApp template through Graph `/{phone number id}/messages`, then SMS to the provider
+  URL; both carry errors on as data and a Code node answers `{ ok, sent: { whatsapp, sms }, errors }`), and posts the remark
+  to the panel. RankScope records each channel as n8n reports it. **Voice agent** (`voice-agent/`, a third workspace, `ws` +
+  `dotenv` only): `call.js` (shared: Smartflo stream, whole-frame playback, barge-in, transcript in speech order, ending
+  after the goodbye has played, hard time limit, the report), `engines/pipeline.js` and `engines/realtime.js`; Node rather
+  than Pipecat because no Python on this machine, the server runs Node under pm2, and both engines speak µ-law or need only a
+  table decode. The senior chose **Approach 2 (pipeline) as primary** with Approach 1 kept: `calling.engine` defaults to
+  `pipeline`; engine keys live in the voice agent's `.env`. 708 server + 16 voice-agent tests pass.
+- **2026-10-13:** **Scout can do more (for the demo).** New actions (`assistant/actions.js`): `plan_week` (the planner, a
+  draft to accept), `accept_plan` (the soonest draft), `write_content` (every planned post of an accepted plan, or one piece
+  from a title), `remove_content` (found by id or title, refuses to guess between matches; the card names the exact piece
+  and is red), `set_automation` (a task's frequency, or pause/resume; `needs: 'admin'`, enforced in `runAction`). The agent
+  report takes any period 1–90 days (`agent_report(days)`; "last 24 hours" → 1, the month → 30). The AI calling task is
+  hidden from Scout (`HIDDEN_TASKS`) and from the screens (`client/src/lib/features.js`, `FEATURES.calling = false`).
+  Checked live on TommyAndFurry: the 24-hour report, "content that will go viral" (proposed a Reel to write) and removing
+  the landing page (red card for the exact page); $0.019 for the three. 717 server + 16 voice-agent tests pass.
+- **2026-10-13:** The assistant is renamed **Coffee** (was Scout), and its name is now one App setting (Settings → AI → Assistant name, `config.assistant.name`): the server uses it in the prompt and messages, and the screen reads it from `/api/me` (`hooks/useAssistantName.js`). The mark is `components/assistant/AssistantMark.jsx`.

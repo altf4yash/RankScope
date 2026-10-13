@@ -42,7 +42,8 @@ export function createApp(io) {
   app.use('/api/users', createUserRouter());
   app.use('/api/admin/settings', createSettingsRouter());
   app.get('/api/me', (req, res) => {
-    res.json({ actor: req.actor, identity: { mode: config.identity.mode } });
+    // The assistant's name is an App setting; every screen shows it, so it comes with "who am I"
+    res.json({ actor: req.actor, identity: { mode: config.identity.mode }, assistant: { name: config.assistant.name } });
   });
   app.use('/api/crawl', createCrawlRouter(io));
   app.use('/api/analysis', createAnalysisRouter());

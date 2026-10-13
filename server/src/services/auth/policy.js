@@ -24,6 +24,8 @@ const RULES = [
   ['admin', /^POST \/api\/sites\/?$/],
   ['admin', new RegExp(`^(PATCH|DELETE) ${S}/?$`)],
   ['admin', new RegExp(`^PUT ${S}/automation$`)],
+  // When, how often and how a site's AI agent calls people
+  ['admin', new RegExp(`^PUT ${S}/calling/profile$`)],
   // How a site receives what it publishes: where articles go, and the secret that sends them
   ['admin', new RegExp(`^(PUT|POST) ${S}/publishing(/test)?$`)],
   ['admin', new RegExp(`^(POST|PUT|PATCH|DELETE) ${S}/marketing/(connections|channels)(/|$)`)],
@@ -35,6 +37,8 @@ const RULES = [
   ['approve', new RegExp(`^POST ${S}/pipeline/published/[^/]+/withdraw$`)],
   // Spends money on a schedule nobody else reviews
   ['approve', new RegExp(`^POST ${S}/(visibility/sweep|automation/run)$`)],
+  // A real phone call from the AI agent, which costs money and rings a person
+  ['approve', new RegExp(`^POST ${S}/calling/(test|calls/[^/]+/call-now)$`)],
 ];
 
 /** Requests that are a viewer's although they are POST/DELETE: they change nothing but the person's own conversation. */

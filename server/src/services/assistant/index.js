@@ -8,8 +8,8 @@ import { aiSpent } from '../ai/spend.js';
 import { brandDigest, buildBrandContext } from '../marketing/brand/context.js';
 import { getBrand } from '../marketing/brand/index.js';
 import { listInbox, unqualifiedLeads } from '../marketing/inbox/index.js';
-import { actionCatalogue, missingFor, runAction, TOOL_IDS, toolValues } from './actions.js';
-import { chooseLookups, cleanAnswer, STEP_SCHEMA, stepArgs, systemPrompt, turnPrompt } from './prompt.js';
+import { actionCatalogue, missingFor, pieceToRemove, runAction, TOOL_IDS, toolValues } from './actions.js';
+import { chooseLookups, cleanAnswer, reportDays, STEP_SCHEMA, stepArgs, systemPrompt, turnPrompt } from './prompt.js';
 import { safeColumns } from './rows.js';
 import { runAssistantTool, toolCatalogue, TOOLS } from './tools.js';
 
@@ -100,7 +100,7 @@ export async function ask(site, actor, { message, screen = {}, fields = [] }, { 
   const history = (await listMessages(site, actor)).slice(-HISTORY).map(({ role, content }) => ({ role, content }));
   await assistantStore.insert({ siteId: site.id, userName: userOf(actor), role: 'user', content: text.slice(0, 4000), data: { screen } });
 
-  const system = systemPrompt({ siteName: site.name ?? site.domain, domain: site.domain, today: new Date().toISOString().slice(0, 10), tools: toolCatalogue(), actions: actionCatalogue() });
+  const system = systemPrompt({ assistantName: config.assistant.name, siteName: site.name ?? site.domain, domain: site.domain, today: new Date().toISOString().slice(0, 10), tools: toolCatalogue(), actions: actionCatalogue() });
   const digest = await digestFor(site);
   const lookups = [];
   const sources = [];
@@ -109,7 +109,9 @@ export async function ask(site, actor, { message, screen = {}, fields = [] }, { 
   // What the question clearly needs is fetched first, so the answer rests on live data whatever the model
   for (const tool of chooseLookups(text, screen)) {
     onStep({ label: `${LOOKUP_WORDS[tool] ?? 'Looking it up'}…`, tool });
-    lookups.push({ tool, args: {}, result: await runAssistantTool(site, tool, {}) });
+    // "What did you do in the last 24 hours" reads a one-day report, not the week's
+    const args = tool === 'agent_report' ? { days: reportDays(text) } : {};
+    lookups.push({ tool, args, result: await runAssistantTool(site, tool, args) });
   }
   try {
     for (let round = 0; round <= MAX_LOOKUPS; round += 1) {
@@ -153,6 +155,17 @@ export async function ask(site, actor, { message, screen = {}, fields = [] }, { 
       action.describe = `Run ${tool.name}`;
       const missing = missingFor(tool.fields, { ...tool.prefill.values, ...action.params.values });
       if (missing.length) action.missing = missing;
+    }
+  }
+  // A delete names the exact piece on its card, found before the person confirms; one that matches nothing,
+  // or several, says so instead of offering a button that would fail or guess
+  for (const action of answer.actions.filter((entry) => entry.type === 'remove_content')) {
+    try {
+      const piece = await pieceToRemove(site, action.params);
+      action.params = { contentId: piece.id, title: piece.title, platform: piece.platform };
+      action.describe = `Delete "${piece.title}" (${piece.platform}${piece.status ? `, ${piece.status.replace(/_/g, ' ')}` : ''})`;
+    } catch (err) {
+      action.missing = [err.message];
     }
   }
   const seen = new Set();

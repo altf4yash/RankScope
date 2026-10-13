@@ -10,7 +10,8 @@ import { getSocket } from '@/lib/socket';
 import { cn } from '@/lib/utils';
 import { confirmAction } from '@/components/confirm';
 import { Markdown, wordCount } from './Markdown';
-import { ASSISTANT_NAME, ScoutMark } from './ScoutMark';
+import { useAssistantName } from '@/hooks/useAssistantName';
+import { AssistantMark } from './AssistantMark';
 
 /**
  * The AI assistant (M11): a button on every screen, a chat that knows what the app knows and can search the
@@ -252,10 +253,14 @@ function QuestionCard({ question, siteId }) {
 function ActionCard({ action, siteId }) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
-  const blocked = useBlockedReason('write');
+  // What the action needs is the server's (an admin's for automation), shown here as on any other button
+  const blocked = useBlockedReason(action.needs ?? 'write');
   const run = async () => {
-    // Nothing the assistant can do deletes anything: a plain confirmation, never the red one
-    if (!(await confirmAction({ title: action.describe, description: action.why || null, confirmLabel: action.describe.length <= 28 ? action.describe : 'Go ahead', destructive: false }))) return;
+    // A delete gets the red confirmation and says it cannot be undone; everything else a plain one
+    const confirmed = action.destructive
+      ? await confirmAction({ title: action.describe, description: `${action.why ? `${action.why} ` : ''}This cannot be undone. A post already published stays on the platform.`, confirmLabel: 'Delete' })
+      : await confirmAction({ title: action.describe, description: action.why || null, confirmLabel: action.describe.length <= 28 ? action.describe : 'Go ahead', destructive: false });
+    if (!confirmed) return;
     setBusy(true);
     try {
       const result = await api.assistantAct(siteId, action.type, action.params);
@@ -268,10 +273,13 @@ function ActionCard({ action, siteId }) {
       setBusy(false);
     }
   };
+  // The card's title already says exactly what will happen; the button only names the verb, so a long title
+  // (a piece's full name) can never widen the panel
+  const buttonLabel = action.destructive ? 'Delete' : action.type === 'run_tool' ? 'Run it' : action.label || 'Go ahead';
   return (
-    <div className="space-y-1.5 rounded-lg border p-2.5">
-      <p className="text-[13px] font-medium">{action.describe}</p>
-      {action.why && <p className="text-xs text-muted-foreground">{action.why}</p>}
+    <div className="min-w-0 space-y-1.5 rounded-lg border p-2.5">
+      <p className="text-[13px] font-medium [overflow-wrap:anywhere]">{action.describe}</p>
+      {action.why && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{action.why}</p>}
       {state ? (
         <p className="text-xs text-emerald-700 dark:text-emerald-400">
           {state.message}{' '}
@@ -287,8 +295,15 @@ function ActionCard({ action, siteId }) {
           Needs {action.missing.map((label) => `“${label}”`).join(', ')} first. Tell me and I&apos;ll prepare it again.
         </p>
       ) : (
-        <Button size="sm" variant="outline" className="h-7" disabled={busy || Boolean(blocked)} title={blocked ?? undefined} onClick={run}>
-          {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {action.describe}
+        <Button
+          size="sm"
+          variant="outline"
+          className={cn('h-auto min-h-7 max-w-full whitespace-normal text-left', action.destructive && 'text-red-600 hover:text-red-700 dark:text-red-400')}
+          disabled={busy || Boolean(blocked)}
+          title={blocked ?? undefined}
+          onClick={run}
+        >
+          {busy ? <Loader2 className="animate-spin" /> : action.destructive ? <Trash2 /> : <Wand2 />} {buttonLabel}
         </Button>
       )}
     </div>
@@ -343,7 +358,7 @@ function AssistantMessage({ message, siteId, onAsk, animate = false, onShown }) 
       {data.links?.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {data.links.map((link) => (
-            <Button key={link.path} size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={() => navigate(link.path)}>
+            <Button key={link.path} size="sm" variant="outline" className="h-auto min-h-6 max-w-full whitespace-normal px-2 text-left text-[11px]" onClick={() => navigate(link.path)}>
               {link.label}
             </Button>
           ))}
@@ -376,6 +391,7 @@ function AssistantMessage({ message, siteId, onAsk, animate = false, onShown }) 
 export function AssistantWidget({ pageLabel }) {
   const location = useLocation();
   const assistant = useAssistant();
+  const assistantName = useAssistantName();
   const [open, setOpen] = useState(false);
   const [siteId, setSiteId] = useState(null);
   const [siteName, setSiteName] = useState('');
@@ -489,22 +505,22 @@ export function AssistantWidget({ pageLabel }) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label={`Ask ${ASSISTANT_NAME}, the assistant`}
+          aria-label={`Ask ${assistantName}, the assistant`}
           className="group fixed bottom-5 right-5 z-40 flex size-12 items-center justify-center gap-2 rounded-full bg-linear-to-br from-primary to-violet-600 text-white sm:w-auto sm:px-3.5 shadow-lg shadow-primary/30 ring-1 ring-white/20 transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:pr-4"
         >
-          <ScoutMark className="size-6 transition-transform duration-500 group-hover:rotate-90" />
-          <span className="hidden text-sm font-semibold tracking-tight sm:inline">Ask {ASSISTANT_NAME}</span>
+          <AssistantMark className="size-6 transition-transform duration-500 group-hover:rotate-90" />
+          <span className="hidden text-sm font-semibold tracking-tight sm:inline">Ask {assistantName}</span>
         </button>
       )}
       {open && (
-        <div role="dialog" aria-label={`${ASSISTANT_NAME}, the RankScope assistant`} className="fixed inset-0 z-50 flex flex-col bg-background sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(680px,calc(100vh-40px))] sm:w-[420px] sm:rounded-xl sm:border sm:shadow-2xl">
+        <div role="dialog" aria-label={`${assistantName}, the RankScope assistant`} className="fixed inset-0 z-50 flex flex-col bg-background sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(680px,calc(100vh-40px))] sm:w-[420px] sm:rounded-xl sm:border sm:shadow-2xl">
           <div className="flex items-center gap-2.5 border-b px-4 py-3">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-primary to-violet-600 text-white shadow-sm shadow-primary/30">
-              <ScoutMark className="size-5" active={busy} />
+              <AssistantMark className="size-5" active={busy} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[14px] font-semibold tracking-tight">
-                {ASSISTANT_NAME}
+                {assistantName}
                 <span className="rounded bg-primary/10 px-1 py-px text-[9px] font-semibold uppercase tracking-wider text-primary">AI</span>
               </div>
               <div className="truncate text-[11px] text-muted-foreground">
@@ -524,7 +540,7 @@ export function AssistantWidget({ pageLabel }) {
           <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-3">
             {!messages.length && (
               <div className="space-y-3">
-                <p className="text-[13px] text-muted-foreground">Hi, I&apos;m {ASSISTANT_NAME}. Ask anything about {siteName || 'this site'}: your numbers, what to do next, help with a field on this screen, or anything on the web.</p>
+                <p className="text-[13px] text-muted-foreground">Hi, I&apos;m {assistantName}. Ask anything about {siteName || 'this site'}: your numbers, what to do next, help with a field on this screen, or anything on the web.</p>
                 {state?.brief?.items?.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Needs you</div>
@@ -570,7 +586,7 @@ export function AssistantWidget({ pageLabel }) {
             )}
             {busy && (
               <p className="flex items-center gap-2 text-xs">
-                <ScoutMark className="size-4 text-primary" active />
+                <AssistantMark className="size-4 text-primary" active />
                 <span className="assistant-shimmer font-medium">{step?.label ?? 'Thinking'}…</span>
               </p>
             )}

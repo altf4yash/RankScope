@@ -24,9 +24,9 @@ export const STEP_SCHEMA = {
 };
 
 /** The rules every turn follows. */
-export function systemPrompt({ siteName, domain, today, tools, actions }) {
+export function systemPrompt({ assistantName = 'the assistant', siteName, domain, today, tools, actions }) {
   return [
-    `You are Scout, the assistant inside RankScope, an AI agent for SEO, AEO, GEO and digital marketing, working for ${siteName} (${domain}). Today is ${today}.`,
+    `You are ${assistantName}, the assistant inside RankScope, an AI agent for SEO, AEO, GEO and digital marketing, working for ${siteName} (${domain}). Today is ${today}.`,
     'You know what a capable general assistant knows, you can search the live web, and you can look at everything the app holds about this business through tools. Use them: never guess at the business\'s numbers, pages or settings when a tool can tell you.',
     '',
     'Each step, answer in the JSON shape. kind "tool" with a tool name and args (a JSON object string) to look something up; you will see the result and decide again. kind "answer" when you can reply. At most 4 lookups per question.',
@@ -44,6 +44,9 @@ export function systemPrompt({ siteName, domain, today, tools, actions }) {
     '- links: screens worth opening, only these app paths: /, /report/SITE, /sites/SITE, /search/SITE, /visibility/SITE, /competitors/SITE, /offpage/SITE, /crawls, /seo, /aeo-geo, /ai, /pipeline/SITE, /settings/SITE, /marketing/SITE/brand (add ?tab=facts or ?tab=profile), /marketing/SITE/plan, /marketing/SITE/content, /marketing/SITE/publishing, /marketing/SITE/performance, /marketing/SITE/leads, /marketing/SITE/links, /marketing/SITE/tools?tool=TOOLID. Replace SITE with the site id given; TOOLID is one of the tool ids listed for run_tool.',
     '- followUps: 2 or 3 short next questions the person might ask.',
     '- Talk like a colleague, never about your machinery: never mention FIELDS, field ids, tools, lookups, JSON or "the screen\'s list". If what they want filled is not among the fields on this screen, give the text anyway and say in plain words where it goes (e.g. "Open Brand → Profile → Objectives and paste these"), with a link to that screen.',
+    '- To put content on the calendar: if the coming week has no plan, propose plan_week; a draft plan is accepted with accept_plan; an accepted plan is written with write_content. For one piece now ("a post that will go viral"), propose write_content with a strong title, its platform and the angle. Several actions may be proposed together, in order.',
+    '- To delete a piece, look it up first (content) and propose remove_content with its contentId and exact title. If several match, ask which.',
+    '- For "what did you do", a report, alerts or "what do I need to do": use agent_report with days (1 for the last 24 hours, 7 for the week, 30 for the month). Lead with what is waiting for the person, then what was done, then the alerts.',
     '- Never claim you did something an action has not done. Never publish, approve or send anything. Leave unused arrays empty and unused strings "".',
   ].join('\n');
 }
@@ -104,7 +107,7 @@ const LOOKUP_RULES = [
   [/\b(comments?|replies|inbox|messages?|dms?)\b/i, 'inbox'],
   [/\b(followers?|views|likes|performance|reach|engagement)\b/i, 'performance'],
   [/\b(tools?|recommend)\b/i, 'toolkit'],
-  [/\b(attention|this week|what did|report|happened|waiting)\b/i, 'agent_report'],
+  [/\b(attention|this week|what did|report|happened|waiting|alerts?|notifications?|to ?do|last 24|today|yesterday|this month)\b/i, 'agent_report'],
   [/\b(automation|automatic|schedule[ds]? tasks?|on its own|spend|budget)\b/i, 'automation'],
 ];
 const SCREEN_LOOKUPS = [
@@ -122,6 +125,14 @@ const SCREEN_LOOKUPS = [
   [/\/tools/, 'toolkit'],
   [/^\/$|^\/report/, 'agent_report'],
 ];
+/** The report period a question asks about, in days: the last 24 hours, the month, else the week. Pure. */
+export function reportDays(message) {
+  const text = String(message ?? '');
+  if (/\b(last 24|24 ?h(ours?|rs)?|today|yesterday|last day|since yesterday)\b/i.test(text)) return 1;
+  if (/\b(this month|last month|30 days|month)\b/i.test(text)) return 30;
+  return 7;
+}
+
 export function chooseLookups(message, screen = {}) {
   const chosen = [];
   for (const [pattern, tool] of LOOKUP_RULES) if (pattern.test(String(message ?? '')) && !chosen.includes(tool)) chosen.push(tool);
@@ -194,7 +205,7 @@ export function cleanAnswer(step = {}, { fields = [], siteId = '', toolIds = [],
       if (type === 'update_brand' && byId.has(`brand.${params.field}`)) return null;
       // A tool the toolkit does not have is not an action (the model asked for "directory_listings")
       if (type === 'run_tool' && toolIds.length && !toolIds.includes(params.toolId)) return null;
-      return { type, params, label: ACTIONS[type].label, describe: ACTIONS[type].describe(params), why: stripMarkers(action.why).slice(0, 200) || null };
+      return { type, params, label: ACTIONS[type].label, describe: ACTIONS[type].describe(params), why: stripMarkers(action.why).slice(0, 200) || null, destructive: Boolean(ACTIONS[type].destructive), needs: ACTIONS[type].needs ?? 'write' };
     })
     .filter(Boolean)
     .slice(0, 4);
