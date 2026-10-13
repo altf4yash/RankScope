@@ -336,7 +336,8 @@ export const api = {
   growthProgress: (id, runId) => request(`/sites/${id}/marketing/tools/runs/${runId}/progress`),
   assistant: (id) => request(`/sites/${id}/assistant`),
   askAssistant: (id, body) => request(`/sites/${id}/assistant/ask`, { method: 'POST', body: JSON.stringify(body) }),
-  assistantAct: (id, type, params) => request(`/sites/${id}/assistant/act`, { method: 'POST', body: JSON.stringify({ type, params }) }),
+  // `messageId` + `ref` ("question:0", "action:1") record on the answer that its card was done
+  assistantAct: (id, type, params, { messageId = null, ref = null } = {}) => request(`/sites/${id}/assistant/act`, { method: 'POST', body: JSON.stringify({ type, params, messageId, ref }) }),
   clearAssistant: (id) => request(`/sites/${id}/assistant`, { method: 'DELETE' }),
   liveProfiles: (id) => request(`/sites/${id}/marketing/profiles`),
   refreshProfiles: (id) => request(`/sites/${id}/marketing/profiles/refresh`, { method: 'POST' }),

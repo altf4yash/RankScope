@@ -48,6 +48,7 @@ const LOOKUP_WORDS = {
   agent_report: 'Reading the agent report',
   toolkit: 'Checking the tools',
   automation: 'Reading the automation',
+  publishing: 'Reading the publishing setup',
 };
 
 /** Whether the assistant can answer now, and why not. */
@@ -180,8 +181,18 @@ export async function ask(site, actor, { message, screen = {}, fields = [] }, { 
 }
 
 /** Runs an action the person confirmed on a card. */
-export async function act(site, actor, { type, params }, io) {
-  return runAction(site, type, params, actor, io);
+export async function act(site, actor, { type, params, messageId = null, ref = null }, io) {
+  const result = await runAction(site, type, params, actor, io);
+  // Kept on the answer it came from, so the card shows "done" after the panel is closed and opened again:
+  // a question is not asked twice, and an action cannot be run twice from the same card
+  if (messageId && /^(question|action):\d{1,2}$/.test(String(ref ?? ''))) {
+    const message = await assistantStore.get(site.id, String(messageId)).catch(() => null);
+    if (message && message.role === 'assistant' && message.userName === userOf(actor)) {
+      const done = { message: result.message ?? null, link: result.link ?? null, value: type === 'save_fact' ? String(params?.value ?? '').slice(0, 500) : null, at: new Date().toISOString() };
+      await assistantStore.update(site.id, message.id, { data: { ...(message.data ?? {}), done: { ...(message.data?.done ?? {}), [ref]: done } } }).catch((err) => logger.warn(`Assistant: could not mark ${ref} done: ${err.message}`));
+    }
+  }
+  return result;
 }
 
 /**

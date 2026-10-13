@@ -123,3 +123,23 @@ describe('Coffee (the assistant): automation and plans', () => {
     assert.ok(ACTIONS.write_content);
   });
 });
+
+describe('Coffee (the assistant): a card is done once, and stays done', () => {
+  test('an answered question and a confirmed action are kept on the answer they came from', async () => {
+    const { act } = await import('../src/services/assistant/index.js');
+    const { assistantStore } = await import('../src/store/assistantStore.js');
+    const other = { id: randomUUID(), domain: 'done.example.com', name: 'Done Co', categories: [] };
+    const answer = await assistantStore.insert({ siteId: other.id, userName: 'ed', role: 'assistant', content: 'What is your main domain?', data: { questions: [{ question: 'Main domain?', factLabel: 'Main domain' }] } });
+    await act(other, editor, { type: 'save_fact', params: { label: 'Main domain', value: 'tommyandfurry.com' }, messageId: answer.id, ref: 'question:0' });
+    const saved = await assistantStore.get(other.id, answer.id);
+    assert.equal(saved.data.done['question:0'].value, 'tommyandfurry.com');
+    assert.equal(saved.data.questions.length, 1, 'the rest of the answer is untouched');
+
+    // Someone else's answer, or a made-up reference, is never marked
+    const theirs = await assistantStore.insert({ siteId: other.id, userName: 'someone-else', role: 'assistant', content: 'x', data: {} });
+    await act(other, editor, { type: 'save_fact', params: { label: 'Phone', value: '1800' }, messageId: theirs.id, ref: 'question:0' });
+    await act(other, editor, { type: 'save_fact', params: { label: 'Phone', value: '1800' }, messageId: answer.id, ref: 'anything' });
+    assert.deepEqual((await assistantStore.get(other.id, theirs.id)).data, {});
+    assert.deepEqual(Object.keys((await assistantStore.get(other.id, answer.id)).data.done), ['question:0']);
+  });
+});

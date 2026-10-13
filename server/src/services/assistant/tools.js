@@ -17,6 +17,7 @@ import { calendar, listIdeas } from '../marketing/planning/index.js';
 import { offPageSummary } from '../offpage/index.js';
 import { buildAgentReport } from '../report/index.js';
 import { buildVisibilityReport } from '../visibility/index.js';
+import { publishingStore } from '../../store/publishingStore.js';
 import { HIDDEN_TASKS } from './actions.js';
 
 /**
@@ -258,6 +259,24 @@ export const TOOLS = {
       const kit = await toolkitFor(site);
       const names = new Map(kit.tools.map((tool) => [tool.id, tool.name]));
       return { recommended: kit.recommended.map((row) => ({ tool: row.toolId, name: names.get(row.toolId), reason: row.reason })), tools: kit.tools.map((tool) => ({ id: tool.id, name: tool.name })) };
+    },
+  },
+  publishing: {
+    description: 'How the site publishes: whether n8n is connected, the accounts it posts to (platform, name, ID), the channels and what waits on each. Never any token.',
+    args: {},
+    run: async (site) => {
+      // Only the fields a list may show: credentials never leave the publishing service
+      const [connections, channels] = await Promise.all([publishingStore.connections.find({ siteId: site.id }), publishingStore.channels.find({ siteId: site.id })]);
+      return {
+        connections: connections.map((connection) => ({
+          connector: connection.connector,
+          status: connection.status,
+          accounts: (connection.settings?.accounts ?? []).map((account) => ({ platform: account.platform, name: account.name, id: account.targetId ?? null })),
+          workflowBuilt: Boolean(connection.settings?.n8n?.managed),
+        })),
+        channels: channels.map((channel) => ({ platform: channel.platform, name: channel.name ?? channel.label ?? null, enabled: channel.enabled !== false })),
+        note: connections.length ? null : 'Nothing is connected yet: accounts are added on Publishing → Channels, then "Set up n8n".',
+      };
     },
   },
   automation: {

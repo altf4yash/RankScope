@@ -212,17 +212,18 @@ function FillCard({ message }) {
   );
 }
 
-function QuestionCard({ question, siteId }) {
+function QuestionCard({ question, siteId, messageId, index, done = null }) {
   const [value, setValue] = useState('');
-  const [saved, setSaved] = useState(false);
+  // Answered before (the server keeps it on the message): shown as saved, never asked again
+  const [saved, setSaved] = useState(done ? done.value || true : false);
   const [busy, setBusy] = useState(false);
   const blocked = useBlockedReason('write');
   const save = async () => {
     setBusy(true);
     try {
-      const result = await api.assistantAct(siteId, 'save_fact', { label: question.factLabel || question.question, value });
+      const result = await api.assistantAct(siteId, 'save_fact', { label: question.factLabel || question.question, value }, { messageId, ref: `question:${index}` });
       toast.success(result.message);
-      setSaved(true);
+      setSaved(value);
       dataChanged('brand');
     } catch (err) {
       toast.error(err.message);
@@ -235,8 +236,11 @@ function QuestionCard({ question, siteId }) {
       <p className="text-[13px] font-medium">{question.question}</p>
       {question.example && <p className="text-xs text-muted-foreground">For example: {question.example}</p>}
       {saved ? (
-        <p className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
-          <Check className="size-3.5" /> Saved to Brand → Facts as “{question.factLabel}”, verified by you.
+        <p className="flex items-start gap-1 text-xs text-emerald-700 dark:text-emerald-400 [overflow-wrap:anywhere]">
+          <Check className="mt-px size-3.5 shrink-0" />
+          <span>
+            Saved{typeof saved === 'string' ? ` “${saved}”` : ''} to Brand → Facts as “{question.factLabel}”, verified by you.
+          </span>
         </p>
       ) : (
         <div className="flex gap-1.5">
@@ -250,8 +254,10 @@ function QuestionCard({ question, siteId }) {
   );
 }
 
-function ActionCard({ action, siteId }) {
-  const [state, setState] = useState(null);
+function ActionCard({ action, siteId, messageId, index, done = null }) {
+  // Done before (kept on the message by the server): its result is shown and the button is gone, so the same
+  // card can never run the action twice
+  const [state, setState] = useState(done);
   const [busy, setBusy] = useState(false);
   // What the action needs is the server's (an admin's for automation), shown here as on any other button
   const blocked = useBlockedReason(action.needs ?? 'write');
@@ -263,7 +269,7 @@ function ActionCard({ action, siteId }) {
     if (!confirmed) return;
     setBusy(true);
     try {
-      const result = await api.assistantAct(siteId, action.type, action.params);
+      const result = await api.assistantAct(siteId, action.type, action.params, { messageId, ref: `action:${index}` });
       setState(result);
       toast.success(result.message);
       if (result.changed) dataChanged(result.changed);
@@ -331,11 +337,20 @@ function useReveal(text, animate) {
   return { step: done ? 0 : step, done };
 }
 
-function AssistantMessage({ message, siteId, onAsk, animate = false, onShown }) {
+function AssistantMessage({ message, siteId, onAsk, animate = false, onShown, onRevealed }) {
   const navigate = useNavigate();
   const data = message.data ?? {};
   const ref = useRef(null);
   const { step, done } = useReveal(message.content ?? '', animate);
+  // Once the words have settled (and the cards had their moment), this answer is history: never replayed.
+  // The callback is read from a ref, so a parent re-render does not restart the wait
+  const revealed = useRef(onRevealed);
+  revealed.current = onRevealed;
+  useEffect(() => {
+    if (!animate || !done) return undefined;
+    const timer = setTimeout(() => revealed.current?.(), 600);
+    return () => clearTimeout(timer);
+  }, [animate, done]);
   useEffect(() => {
     // After the list's own scroll-to-bottom: bring the start of a new answer into view
     if (!animate) return undefined;
@@ -353,8 +368,8 @@ function AssistantMessage({ message, siteId, onAsk, animate = false, onShown }) 
     <div ref={ref} className={cn('space-y-2', animate && 'motion-safe:[&>*:not(:first-child)]:animate-in motion-safe:[&>*:not(:first-child)]:fade-in-0 motion-safe:[&>*:not(:first-child)]:slide-in-from-bottom-1')}>
       <Markdown text={message.content} />
       {data.fills?.length > 0 && <FillCard message={message} />}
-      {data.questions?.map((question, index) => <QuestionCard key={index} question={question} siteId={siteId} />)}
-      {data.actions?.map((action, index) => <ActionCard key={index} action={action} siteId={siteId} />)}
+      {data.questions?.map((question, index) => <QuestionCard key={index} question={question} siteId={siteId} messageId={message.id} index={index} done={data.done?.[`question:${index}`]} />)}
+      {data.actions?.map((action, index) => <ActionCard key={index} action={action} siteId={siteId} messageId={message.id} index={index} done={data.done?.[`action:${index}`]} />)}
       {data.links?.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {data.links.map((link) => (
@@ -453,6 +468,8 @@ export function AssistantWidget({ pageLabel }) {
   }, [siteId]);
   useEffect(() => {
     if (open) load();
+    // An answer is revealed once, when it arrives: closing the panel ends that, so reopening shows it at once
+    else setFreshId(null);
   }, [open, load]);
 
   useEffect(() => {
@@ -581,7 +598,7 @@ export function AssistantWidget({ pageLabel }) {
                   {message.content}
                 </div>
               ) : (
-                <AssistantMessage key={message.id} message={message} siteId={siteId} onAsk={ask} animate={message.id === freshId} onShown={showStart} />
+                <AssistantMessage key={message.id} message={message} siteId={siteId} onAsk={ask} animate={message.id === freshId} onShown={showStart} onRevealed={() => setFreshId((current) => (current === message.id ? null : current))} />
               ),
             )}
             {busy && (
