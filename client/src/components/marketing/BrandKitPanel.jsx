@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, RefreshCw, Save, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { PremiumKitSection } from './PremiumKitSection';
 import { MusicLibrarySection } from './MusicLibrarySection';
 import { confirmAction } from '@/components/confirm';
-import { useAssistantFields } from '@/lib/assistant';
+import { useAssistantFields, useDataChanged } from '@/lib/assistant';
 
 /**
  * Brand → Brand kit (M8): how the images the agent draws look. The preview is drawn by the server from
@@ -96,17 +96,29 @@ export function BrandKitPanel({ siteId }) {
   const [preview, setPreview] = useState({ url: null, template: 'poster', aspect: '4:5', loading: false, error: null });
   const previewUrl = useRef(null);
 
+  const loadKit = useCallback(
+    () =>
+      api
+        .brandKit(siteId)
+        .then((next) => {
+          setData(next);
+          setDraft(editable(next.kit));
+        })
+        .catch((err) => toast.error(err.message)),
+    [siteId],
+  );
   useEffect(() => {
-    api
-      .brandKit(siteId)
-      .then((next) => {
-        setData(next);
-        setDraft(editable(next.kit));
-      })
-      .catch((err) => toast.error(err.message));
-  }, [siteId]);
+    loadKit();
+  }, [loadKit]);
 
   const dirty = useMemo(() => data && draft && JSON.stringify(draft) !== JSON.stringify(editable(data.kit)), [data, draft]);
+  // The assistant set the logo or colours: shown at once. Unsaved edits here are kept (a reload would lose them),
+  // so the kit is re-read only while the form is unchanged
+  const dirtyNow = useRef(false);
+  dirtyNow.current = Boolean(dirty);
+  useDataChanged('brand', () => {
+    if (!dirtyNow.current) loadKit();
+  });
 
   // Redraw the preview a moment after the last change (the server draws it from the unsaved kit)
   useEffect(() => {

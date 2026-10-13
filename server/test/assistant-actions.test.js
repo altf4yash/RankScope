@@ -267,3 +267,24 @@ describe('Coffee (the assistant): facts the website already states', () => {
     assert.match(describeBrandFill({ offerings: [{ name: 'A' }] }, [], [fact]), /Found on your website, confirm below:\*\* Licence \/ registration number \(1135\)/);
   });
 });
+
+describe('Coffee (the assistant): a fill keeps to the profile\'s limits', () => {
+  test('an entry over its limit is cut at a word, never refusing the whole save', async () => {
+    const { brandFill, clipText } = await import('../src/services/assistant/actions.js');
+    assert.equal(clipText('Compare plans from many insurers before you buy', 20), 'Compare plans from');
+    assert.equal(clipText('short', 20), 'short');
+    const long = 'Explain how motor, health, life, pet, personal, property and business insurance differ, with what each covers and excludes, in plain words';
+    const empty = { voice: { traits: [] }, contentPreferences: { topicsToPrioritize: [], hashtags: [] }, compliance: {}, objectives: [] };
+    const { patch } = brandFill({ profile: empty, facts: [] }, { contentPreferences: { topicsToPrioritize: [long, long, 'Claims'] }, voice: { traits: Array.from({ length: 12 }, (_, i) => `trait ${i}`) } }, {});
+    assert.ok(patch.contentPreferences.topicsToPrioritize.every((topic) => topic.length <= 120));
+    assert.deepEqual(patch.contentPreferences.topicsToPrioritize.length, 2, 'a duplicate after cutting is dropped');
+    assert.equal(patch.voice.traits.length, 8);
+  });
+
+  test('a fill with over-long drafts saves through the real profile rules', async () => {
+    const other = { id: randomUUID(), domain: 'limits.example.com', name: 'Limits Co', categories: [] };
+    const long = 'x '.repeat(300).trim();
+    const result = await runAction(other, 'fill_brand', { contentPreferences: { topicsToPrioritize: [long] }, voice: { preferredTerms: [long] }, personas: [{ name: long, pains: [long] }] }, editor);
+    assert.match(result.message, /Added to the brand/);
+  });
+});
