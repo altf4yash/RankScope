@@ -73,7 +73,7 @@ describe('Coffee (the assistant): deleting a piece never guesses', () => {
   });
 
   test('two pieces with that title: it asks which, naming both', async () => {
-    await assert.rejects(pieceToRemove(site, { title: 'What does dog insurance cover in India?' }), /2 pieces match[\s\S]*instagram[\s\S]*linkedin/);
+    await assert.rejects(pieceToRemove(site, { title: 'What does dog insurance cover in India?' }), /2 pieces match(?=[\s\S]*instagram)(?=[\s\S]*linkedin)/);
     assert.equal((await pieceToRemove(site, { title: 'What does dog insurance cover in India?', platform: 'linkedin' })).platform, 'linkedin');
   });
 
@@ -141,5 +141,129 @@ describe('Coffee (the assistant): a card is done once, and stays done', () => {
     await act(other, editor, { type: 'save_fact', params: { label: 'Phone', value: '1800' }, messageId: answer.id, ref: 'anything' });
     assert.deepEqual((await assistantStore.get(other.id, theirs.id)).data, {});
     assert.deepEqual(Object.keys((await assistantStore.get(other.id, answer.id)).data.done), ['question:0']);
+  });
+});
+
+describe('Coffee (the assistant): filling the brand', () => {
+  test('only what is empty is filled, nothing written is overwritten, and invalid choices are dropped', async () => {
+    const { brandFill, brandFillSummary } = await import('../src/services/assistant/actions.js');
+    const brand = {
+      profile: {
+        summary: 'Our own summary',
+        positioning: null,
+        voice: { tone: null, traits: [], do: ['Be plain'], dont: [], preferredTerms: [], bannedTerms: [], emoji: null, languages: [] },
+        objectives: [],
+        contentPreferences: { market: 'IN', timezone: null, platforms: [], formats: [], postsPerWeek: null, ctas: [], hashtags: [], topicsToPrioritize: [], topicsToAvoid: [] },
+        compliance: { regulator: null, disclaimers: [], bannedClaims: [], reviewNotes: null },
+        brandTerms: [],
+      },
+      offerings: [{ name: 'Health insurance' }],
+      personas: [],
+    };
+    const params = {
+      summary: 'A new summary',
+      positioning: 'Independent advice',
+      voice: { tone: 'friendly', do: ['Something else'], emoji: 'lots', languages: 'English; Hindi' },
+      objectives: [{ goal: 'More enquiries', metric: 'leads', target: '500', priority: 'urgent' }],
+      contentPreferences: { platforms: ['instagram', 'tiktok'], postsPerWeek: '4' },
+      compliance: { regulator: 'IRDAI', disclaimers: ['Insurance is the subject matter of solicitation.'] },
+      offerings: [{ name: 'health  insurance' }, { name: 'Pet insurance', category: 'Not a category', benefits: 'Vet bills; Surgery' }],
+      personas: [{ name: 'Pet parents', channels: ['instagram', 'snapchat'], pains: 'Vet costs' }],
+    };
+    const { patch, offerings, personas } = brandFill(brand, params, { categories: ['Health insurance'] });
+    assert.equal(patch.summary, undefined, 'a written summary is kept');
+    assert.equal(patch.positioning, 'Independent advice');
+    assert.equal(patch.voice.tone, 'friendly');
+    assert.deepEqual(patch.voice.do, ['Be plain'], 'a list someone filled is kept');
+    assert.equal(patch.voice.emoji, null, 'an emoji policy that is not a choice is dropped');
+    assert.deepEqual(patch.voice.languages, ['English', 'Hindi']);
+    assert.deepEqual(patch.objectives, [{ goal: 'More enquiries', metric: 'leads', target: null, priority: 'medium' }], 'never a target, an unknown priority becomes medium');
+    assert.deepEqual(patch.contentPreferences.platforms, ['instagram']);
+    assert.equal(patch.contentPreferences.postsPerWeek, 4);
+    assert.equal(patch.compliance.regulator, 'IRDAI');
+    assert.deepEqual(offerings.map((offering) => [offering.name, offering.category, offering.benefits]), [['Pet insurance', null, ['Vet bills', 'Surgery']]], 'a duplicate is skipped, an unknown category left empty');
+    assert.deepEqual(personas[0].channels, ['instagram']);
+    assert.match(brandFillSummary(params), /positioning, voice, objectives, channels, compliance, 2 offerings, 1 persona/);
+  });
+
+  test('a confirmed fill saves through the brand service, and a second one adds nothing', async () => {
+    const other = { id: randomUUID(), domain: 'fill.example.com', name: 'Fill Co', categories: [] };
+    const params = { positioning: 'Plain advice, many insurers', offerings: [{ name: 'Car insurance', description: 'Cover for cars' }], personas: [{ name: 'First-time car owners' }] };
+    const first = await runAction(other, 'fill_brand', params, editor);
+    assert.match(first.message, /positioning, 1 offering, 1 persona/);
+    const again = await runAction(other, 'fill_brand', params, editor);
+    assert.match(again.message, /Nothing to add/);
+  });
+});
+
+describe('Coffee (the assistant): "fill the brand" is handled by code', () => {
+  test('the request is recognised on any Brand tab, and metrics are read however they are written', async () => {
+    const { isBrandFillRequest, describeBrandFill } = await import('../src/services/assistant/brandFill.js');
+    const { metricNamed } = await import('../src/services/assistant/actions.js');
+    assert.equal(isBrandFillRequest('Fill Brand tab', { path: '/marketing/x/brand' }), true);
+    assert.equal(isBrandFillRequest("what's remaining on Brand tab to fill", {}), true);
+    assert.equal(isBrandFillRequest('fill everything here', { path: '/marketing/x/brand' }), true);
+    assert.equal(isBrandFillRequest('What is our brand voice?', { path: '/marketing/x/brand' }), false);
+    assert.equal(isBrandFillRequest('fill in the tool', { path: '/marketing/x/tools' }), false);
+    assert.equal(metricNamed('Qualified leads'), 'leads');
+    assert.equal(metricNamed('Website traffic'), 'traffic');
+    assert.equal(metricNamed('Happiness'), null);
+    const text = describeBrandFill({ offerings: [{ name: 'Motor insurance' }, { name: 'Health insurance' }], personas: [{ name: 'Pet parents' }], objectives: [{ goal: 'More enquiries' }] });
+    assert.match(text, /Products and services:\*\* Motor insurance, Health insurance/);
+    assert.match(text, /targets are yours to set/);
+    assert.match(describeBrandFill(null), /no empty fields/);
+    const sections = [{ id: 'basics', label: 'Business basics', done: true }, { id: 'offerings', label: 'Products and services', done: false }, { id: 'competitors', label: 'Competitors', done: false }];
+    const withStatus = describeBrandFill({ offerings: [{ name: 'Car insurance' }], voice: { emoji: 'sparing', languages: ['English'] } }, sections);
+    assert.ok(withStatus.includes('**Already filled (1 of 3):** Business basics'));
+    assert.ok(withStatus.includes('**Still to fill:** Products and services, Competitors'));
+    assert.ok(withStatus.includes('**Brand voice:** emoji, languages'));
+    assert.match(withStatus, /Yours to do:[\s\S]*Competitors screen/);
+  });
+});
+
+describe('Coffee (the assistant): a drafted number is a fact', () => {
+  test('text with a number nobody verified is left out; a verified one is kept; claims to avoid keep theirs', async () => {
+    const { brandFill } = await import('../src/services/assistant/actions.js');
+    const empty = { voice: {}, contentPreferences: {}, compliance: { regulator: null, disclaimers: [], bannedClaims: [] }, objectives: [] };
+    const params = { compliance: { regulator: 'IRDAI', disclaimers: ['We are a direct broker, Licence No. 1135.', 'Insurance is the subject matter of solicitation.'], bannedClaims: ['100% claim settlement'] }, positioning: 'Trusted by 50,000 families' };
+    const without = brandFill({ profile: empty, facts: [] }, params, {});
+    assert.deepEqual(without.patch.compliance.disclaimers, ['Insurance is the subject matter of solicitation.']);
+    assert.deepEqual(without.patch.compliance.bannedClaims, ['100% claim settlement']);
+    assert.equal(without.patch.positioning, undefined, 'an unverified count is not a positioning');
+    const withFact = brandFill({ profile: empty, facts: [{ key: 'licence', value: 'IRDAI licence 1135', verifiedAt: '2026-10-01' }] }, params, {});
+    assert.equal(withFact.patch.compliance.disclaimers.length, 2);
+  });
+});
+
+describe('Coffee (the assistant): facts the website already states', () => {
+  test('email, phone, licence and company number are read with exact patterns; the footer value wins', async () => {
+    const { findFacts } = await import('../src/services/assistant/siteFacts.js');
+    const footer = 'Call +91 84700 67555 · info@tommyandfurry.com · IRDAI Licence No. 1135 · CIN U66290PN2025PTC241215 · © 2026';
+    const pages = [
+      { url: 'https://x.test/', text: `Welcome. ${footer}` },
+      { url: 'https://x.test/about', text: `Founded in 2025. ${footer}` },
+      { url: 'https://x.test/blog', text: 'An article quoting 1800 123 4567 and press@other.com once.' },
+    ];
+    const facts = Object.fromEntries(findFacts(pages).map((fact) => [fact.key, fact]));
+    assert.equal(facts.email.value, 'info@tommyandfurry.com');
+    assert.equal(facts.email.count, 2);
+    assert.equal(facts.phone.value, '+91 84700 67555');
+    assert.equal(facts['licence-number'].value, '1135');
+    assert.equal(facts.cin.value, 'U66290PN2025PTC241215');
+    assert.equal(facts.phone.url, 'https://x.test/');
+    assert.deepEqual(findFacts([{ url: 'https://x.test/', text: 'Nothing here but the year 2026.' }]), []);
+    // Any business, anywhere: nothing about the patterns is specific to one site or country
+    const uk = Object.fromEntries(findFacts([{ url: 'https://uk.test/', text: 'Call us on +44 20 7946 0958 or write to hello@shop.co.uk. Company registration number 01234567.' }]).map((fact) => [fact.key, fact.value]));
+    assert.equal(uk.phone, '+44 20 7946 0958');
+    assert.equal(uk.email, 'hello@shop.co.uk');
+    assert.equal(uk['licence-number'], '01234567');
+    assert.equal(Object.fromEntries(findFacts([{ url: 'https://us.test/', text: 'Questions? (415) 555-0123' }]).map((fact) => [fact.key, fact.value])).phone, '(415) 555-0123');
+  });
+
+  test('found facts are offered filled in, to confirm, and the answer names them', async () => {
+    const { factQuestion, describeBrandFill } = await import('../src/services/assistant/brandFill.js');
+    const fact = { key: 'licence-number', label: 'Licence / registration number', value: '1135', url: 'https://x.test/' };
+    assert.deepEqual(factQuestion(fact), { question: 'Licence / registration number: found on your website. Is this right?', example: '', factLabel: 'Licence / registration number', factKey: 'licence-number', value: '1135', source: 'https://x.test/' });
+    assert.match(describeBrandFill({ offerings: [{ name: 'A' }] }, [], [fact]), /Found on your website, confirm below:\*\* Licence \/ registration number \(1135\)/);
   });
 });

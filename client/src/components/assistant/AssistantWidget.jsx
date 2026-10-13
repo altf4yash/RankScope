@@ -213,7 +213,9 @@ function FillCard({ message }) {
 }
 
 function QuestionCard({ question, siteId, messageId, index, done = null }) {
-  const [value, setValue] = useState('');
+  // A fact found on the website arrives filled in, with its page: the person checks it and confirms
+  const found = Boolean(question.value);
+  const [value, setValue] = useState(question.value ?? '');
   // Answered before (the server keeps it on the message): shown as saved, never asked again
   const [saved, setSaved] = useState(done ? done.value || true : false);
   const [busy, setBusy] = useState(false);
@@ -221,7 +223,7 @@ function QuestionCard({ question, siteId, messageId, index, done = null }) {
   const save = async () => {
     setBusy(true);
     try {
-      const result = await api.assistantAct(siteId, 'save_fact', { label: question.factLabel || question.question, value }, { messageId, ref: `question:${index}` });
+      const result = await api.assistantAct(siteId, 'save_fact', { label: question.factLabel || question.question, value, ...(question.factKey ? { key: question.factKey } : {}) }, { messageId, ref: `question:${index}` });
       toast.success(result.message);
       setSaved(value);
       dataChanged('brand');
@@ -235,6 +237,15 @@ function QuestionCard({ question, siteId, messageId, index, done = null }) {
     <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/5 p-2.5">
       <p className="text-[13px] font-medium">{question.question}</p>
       {question.example && <p className="text-xs text-muted-foreground">For example: {question.example}</p>}
+      {found && /^https?:\/\//.test(question.source ?? '') && !saved && (
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          Found on{' '}
+          <a href={question.source} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+            {question.source.replace(/^https?:\/\/(www\.)?/, '')}
+          </a>
+          . Check it, correct it if needed, and confirm.
+        </p>
+      )}
       {saved ? (
         <p className="flex items-start gap-1 text-xs text-emerald-700 dark:text-emerald-400 [overflow-wrap:anywhere]">
           <Check className="mt-px size-3.5 shrink-0" />
@@ -246,10 +257,88 @@ function QuestionCard({ question, siteId, messageId, index, done = null }) {
         <div className="flex gap-1.5">
           <input value={value} onChange={(event) => setValue(event.target.value)} placeholder="Your answer" className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-[13px]" />
           <Button size="sm" className="h-7" disabled={busy || !value.trim() || Boolean(blocked)} title={blocked ?? 'Saved as a verified fact: every agent uses it from now on'} onClick={save}>
-            {busy ? <Loader2 className="animate-spin" /> : null} Save
+            {busy ? <Loader2 className="animate-spin" /> : null} {found ? 'Confirm' : 'Save'}
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The Brand form's own names for what a brand fill adds. */
+const FILL_LABELS = {
+  summary: 'What the business does',
+  positioning: 'Why customers choose it',
+  tone: 'Tone',
+  traits: 'Personality',
+  do: 'Always',
+  dont: 'Never',
+  preferredTerms: 'Preferred terms',
+  bannedTerms: 'Banned words',
+  emoji: 'Emoji',
+  languages: 'Languages',
+  market: 'Market',
+  timezone: 'Time zone',
+  platforms: 'Platforms',
+  formats: 'Formats',
+  postsPerWeek: 'Posts per week',
+  ctas: 'Calls to action',
+  hashtags: 'Hashtags',
+  topicsToPrioritize: 'Priority topics',
+  topicsToAvoid: 'Topics to avoid',
+  regulator: 'Regulator',
+  disclaimers: 'Disclaimers',
+  bannedClaims: 'Claims to avoid',
+};
+
+/** Every value a brand fill will add, for the person to read before Apply. Collapsed until opened. */
+function BrandFillReview({ params = {} }) {
+  const rows = [];
+  for (const field of ['summary', 'positioning']) if (params[field]) rows.push([FILL_LABELS[field], params[field]]);
+  for (const section of ['voice', 'contentPreferences', 'compliance']) {
+    for (const [key, value] of Object.entries(params[section] ?? {})) rows.push([FILL_LABELS[key] ?? key, Array.isArray(value) ? value.join(' · ') : String(value)]);
+  }
+  for (const objective of params.objectives ?? []) rows.push(['Objective', `${objective.goal}${objective.metric ? ` (${objective.metric})` : ''}`]);
+  for (const offering of params.offerings ?? []) rows.push(['Offering', `${offering.name}${offering.description ? `: ${offering.description}` : ''}`]);
+  for (const persona of params.personas ?? []) rows.push(['Persona', `${persona.name}${persona.description ? `: ${persona.description}` : ''}`]);
+  if (!rows.length) return null;
+  return (
+    <details className="group rounded-md border bg-muted/30 text-xs">
+      <summary className="cursor-pointer select-none px-2 py-1.5 font-medium">Review the {rows.length} values it adds</summary>
+      <dl className="max-h-72 space-y-1.5 overflow-y-auto border-t px-2 py-2">
+        {rows.map(([label, value], index) => (
+          <div key={index} className="min-w-0">
+            <dt className="text-[11px] text-muted-foreground">{label}</dt>
+            <dd className="[overflow-wrap:anywhere]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+/**
+ * What the brand kit card will set: the logo as the website shows it, and the colours as swatches. An SVG
+ * logo is shown through an <img> (never inline markup), so nothing in it can run.
+ */
+function BrandKitPreview({ params = {} }) {
+  const [broken, setBroken] = useState(false);
+  const logo = /^https?:\/\//i.test(params.logoUrl ?? '') ? params.logoUrl : params.logoSvg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(params.logoSvg)}` : null;
+  const colors = Object.entries(params.colors ?? {}).filter(([, hex]) => /^#[0-9a-f]{6}$/i.test(hex));
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/30 p-2">
+      {logo && !broken && (
+        <div className="flex h-12 max-w-[160px] items-center rounded border bg-white px-2">
+          <img src={logo} alt="Logo from the website" className="max-h-10 max-w-full object-contain" onError={() => setBroken(true)} referrerPolicy="no-referrer" />
+        </div>
+      )}
+      {logo && broken && <span className="text-xs text-muted-foreground">The logo preview did not load; Apply still downloads it from the website.</span>}
+      {colors.map(([key, hex]) => (
+        <span key={key} className="flex items-center gap-1.5 text-xs">
+          <span className="size-5 rounded border" style={{ background: hex }} />
+          <span className="capitalize">{key}</span> <code className="text-[11px] text-muted-foreground">{hex}</code>
+        </span>
+      ))}
     </div>
   );
 }
@@ -281,11 +370,13 @@ function ActionCard({ action, siteId, messageId, index, done = null }) {
   };
   // The card's title already says exactly what will happen; the button only names the verb, so a long title
   // (a piece's full name) can never widen the panel
-  const buttonLabel = action.destructive ? 'Delete' : action.type === 'run_tool' ? 'Run it' : action.label || 'Go ahead';
+  const buttonLabel = action.destructive ? 'Delete' : action.type === 'run_tool' ? 'Run it' : ['fill_brand', 'apply_brand_kit'].includes(action.type) ? 'Apply' : action.label || 'Go ahead';
   return (
     <div className="min-w-0 space-y-1.5 rounded-lg border p-2.5">
       <p className="text-[13px] font-medium [overflow-wrap:anywhere]">{action.describe}</p>
       {action.why && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{action.why}</p>}
+      {action.type === 'fill_brand' && <BrandFillReview params={action.params} />}
+      {action.type === 'apply_brand_kit' && <BrandKitPreview params={action.params} />}
       {state ? (
         <p className="text-xs text-emerald-700 dark:text-emerald-400">
           {state.message}{' '}
@@ -368,8 +459,9 @@ function AssistantMessage({ message, siteId, onAsk, animate = false, onShown, on
     <div ref={ref} className={cn('space-y-2', animate && 'motion-safe:[&>*:not(:first-child)]:animate-in motion-safe:[&>*:not(:first-child)]:fade-in-0 motion-safe:[&>*:not(:first-child)]:slide-in-from-bottom-1')}>
       <Markdown text={message.content} />
       {data.fills?.length > 0 && <FillCard message={message} />}
-      {data.questions?.map((question, index) => <QuestionCard key={index} question={question} siteId={siteId} messageId={message.id} index={index} done={data.done?.[`question:${index}`]} />)}
+      {/* What can be applied comes first, straight under the answer; the questions follow */}
       {data.actions?.map((action, index) => <ActionCard key={index} action={action} siteId={siteId} messageId={message.id} index={index} done={data.done?.[`action:${index}`]} />)}
+      {data.questions?.map((question, index) => <QuestionCard key={index} question={question} siteId={siteId} messageId={message.id} index={index} done={data.done?.[`question:${index}`]} />)}
       {data.links?.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {data.links.map((link) => (
@@ -475,6 +567,23 @@ export function AssistantWidget({ pageLabel }) {
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
   }, [state?.messages?.length, busy, step]);
+
+  // Opening the panel lands on the latest message, at once: the conversation's length has not changed
+  // since it was closed, so the scroll above never fires, and the list opened at the oldest message.
+  // Twice: on the first render with what was already loaded, and again when the reload arrives
+  const jumpsLeft = useRef(0);
+  useEffect(() => {
+    if (open) jumpsLeft.current = 2;
+  }, [open]);
+  useEffect(() => {
+    if (!open || !jumpsLeft.current || !state?.messages?.length) return undefined;
+    jumpsLeft.current -= 1;
+    const frame = requestAnimationFrame(() => {
+      const list = listRef.current;
+      if (list) list.scrollTop = list.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, state]);
 
   const starters = useMemo(() => (STARTERS.find(([pattern]) => pattern.test(location.pathname)) ?? STARTERS.at(-1))[1], [location.pathname]);
 

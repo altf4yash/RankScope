@@ -8,7 +8,8 @@ import { aiSpent } from '../ai/spend.js';
 import { brandDigest, buildBrandContext } from '../marketing/brand/context.js';
 import { getBrand } from '../marketing/brand/index.js';
 import { listInbox, unqualifiedLeads } from '../marketing/inbox/index.js';
-import { actionCatalogue, missingFor, pieceToRemove, runAction, TOOL_IDS, toolValues } from './actions.js';
+import { ACTIONS, actionCatalogue, missingFor, pieceToRemove, runAction, TOOL_IDS, toolValues } from './actions.js';
+import { describeBrandFill, describeKitFill, draftBrandFill, draftKitFill, factQuestion, isBrandFillRequest, isKitRequest } from './brandFill.js';
 import { chooseLookups, cleanAnswer, reportDays, STEP_SCHEMA, stepArgs, systemPrompt, turnPrompt } from './prompt.js';
 import { safeColumns } from './rows.js';
 import { runAssistantTool, toolCatalogue, TOOLS } from './tools.js';
@@ -156,6 +157,52 @@ export async function ask(site, actor, { message, screen = {}, fields = [] }, { 
       action.describe = `Run ${tool.name}`;
       const missing = missingFor(tool.fields, { ...tool.prefill.values, ...action.params.values });
       if (missing.length) action.missing = missing;
+    }
+  }
+  // "Fill the brand": drafted in a fixed shape and answered by code, never left to the model's format
+  const cardFor = (type, params) => ({ type, params, label: ACTIONS[type].label, describe: ACTIONS[type].describe(params), why: null, destructive: false, needs: 'write' });
+  const kitOnly = !isBrandFillRequest(text, screen) && isKitRequest(text);
+  if (kitOnly) {
+    // "Get the logo and colours from the website": the kit card alone
+    onStep({ label: 'Reading the logo and colours on your website…' });
+    try {
+      const kit = await draftKitFill(site);
+      answer.actions = [...(kit.params ? [cardFor('apply_brand_kit', kit.params)] : []), ...answer.actions.filter((action) => action.type !== 'apply_brand_kit')].slice(0, 4);
+      answer.fills = answer.fills.filter((fill) => !String(fill.id).startsWith('kit.color'));
+      answer.answer = kit.params ? ['Here is what your website shows for the brand kit:', ...describeKitFill(kit.params)].join('\n') : kit.reason;
+      sources.length = 0;
+    } catch (err) {
+      logger.warn(`Assistant: reading the brand kit from ${site.domain} failed: ${err.message}`);
+    }
+  }
+  if (isBrandFillRequest(text, screen)) {
+    onStep({ label: 'Drafting what the brand is missing…' });
+    try {
+      const [draft, kit] = await Promise.all([draftBrandFill(site), draftKitFill(site).catch(() => ({ params: null }))]);
+      cost += draft.costUsd ?? 0;
+      const cards = [...(draft.params ? [cardFor('fill_brand', draft.params)] : []), ...(kit.params ? [cardFor('apply_brand_kit', kit.params)] : [])];
+      answer.actions = [...cards, ...answer.actions.filter((action) => !['fill_brand', 'apply_brand_kit'].includes(action.type))].slice(0, 4);
+      // The card fills only what is empty; a form suggestion would replace what is already written
+      // (found live: "What the business does" was offered over the business's own summary)
+      answer.fills = [];
+      answer.answer = describeBrandFill(draft.params, draft.sections, draft.facts ?? [], describeKitFill(kit.params));
+      // Facts the site states come first, already filled in to confirm. The model's own questions stay only
+      // for what neither the site nor the app's defaults answer (market, time zone and languages are on the card)
+      const foundKeys = new Set((draft.facts ?? []).map((fact) => fact.key));
+      const asked = answer.questions.filter((question) => {
+        const label = `${question.factLabel} ${question.question}`.toLowerCase();
+        if (/market|time ?zone|language/.test(label)) return false;
+        if (foundKeys.has('licence-number') && /licen[cs]e|registration/.test(label)) return false;
+        if (foundKeys.has('phone') && /phone|contact number|mobile/.test(label)) return false;
+        if (foundKeys.has('email') && /e-?mail/.test(label)) return false;
+        if (foundKeys.has('cin') && /\bcin\b|company number|corporate identity/.test(label)) return false;
+        return true;
+      });
+      answer.questions = [...(draft.facts ?? []).map(factQuestion), ...asked].slice(0, 6);
+      // The answer is written from the brand and the site's own pages, so the model's web results are not its sources
+      sources.length = 0;
+    } catch (err) {
+      logger.warn(`Assistant: drafting the brand fill for ${site.domain} failed: ${err.message}`);
     }
   }
   // A delete names the exact piece on its card, found before the person confirms; one that matches nothing,

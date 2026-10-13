@@ -8,7 +8,8 @@ import { automationStore } from '../../store/automationStore.js';
 import { isAppMode } from '../auth/index.js';
 import { allows } from '../auth/policy.js';
 import { frequenciesFor, resolveSchedules, taskById } from '../automation/schedule.js';
-import { saveFact, updateProfile } from '../marketing/brand/index.js';
+import { createOffering, createPersona, getBrand, saveFact, updateProfile } from '../marketing/brand/index.js';
+import { CONTENT_FORMATS, EMOJI_POLICIES, OBJECTIVE_METRICS, PLATFORMS as PROFILE_PLATFORMS, PRIORITIES, TONES } from '../marketing/brand/profile.js';
 import { listContent, removeContent, writeOne, writePlan } from '../marketing/content/index.js';
 import { draftReplies, qualifyNewLeads } from '../marketing/inbox/index.js';
 import { createIdea, generatePlan, listPlans, updatePlan } from '../marketing/planning/index.js';
@@ -154,6 +155,42 @@ export const ACTIONS = {
       return { message: `Added "${idea.title}" to Plan → Ideas.`, link: { label: 'Open the plan', path: `/marketing/${site.id}/plan` }, changed: 'plan' };
     },
   },
+  fill_brand: {
+    label: 'Fill in the brand',
+    describe: (params) => `Fill in the brand: ${brandFillSummary(params) || 'what is missing'}`,
+    run: async (site, params, actor) => {
+      // Works from any Brand tab (no form needs to be open), and only ever fills what is empty
+      const brand = await getBrand(site);
+      const { patch, offerings, personas } = brandFill(brand, params, site);
+      const added = [];
+      if (Object.keys(patch).length) {
+        await updateProfile(site, patch, actor);
+        added.push(...Object.keys(patch).map((field) => PROFILE_LABELS[field] ?? field));
+      }
+      for (const offering of offerings) await createOffering(site, offering, actor);
+      for (const persona of personas) await createPersona(site, persona, actor);
+      if (offerings.length) added.push(`${offerings.length} offering${offerings.length === 1 ? '' : 's'}`);
+      if (personas.length) added.push(`${personas.length} persona${personas.length === 1 ? '' : 's'}`);
+      if (!added.length) return { message: 'Nothing to add: everything proposed was already filled in, so nothing was changed.', link: { label: 'Open Brand', path: `/marketing/${site.id}/brand` }, changed: 'brand' };
+      return { message: `Added to the brand: ${added.join(', ')}. Check them on Brand and edit anything that is not right.`, link: { label: 'Open Brand', path: `/marketing/${site.id}/brand` }, changed: 'brand' };
+    },
+  },
+  apply_brand_kit: {
+    label: 'Set the brand kit from the website',
+    describe: (params) => `Set the brand kit from your website: ${[params.logoUrl || params.logoSvg ? 'the logo' : null, params.colors?.primary ? 'the primary colour' : null, params.colors?.accent ? 'the accent colour' : null].filter(Boolean).join(', ') || 'nothing new'}`,
+    run: async (site, params, actor) => {
+      const { applyKitFromWebsite } = await import('../marketing/media/index.js');
+      const colors = Object.fromEntries(['primary', 'accent', 'dark', 'light'].filter((key) => /^#[0-9a-f]{6}$/i.test(params.colors?.[key] ?? '')).map((key) => [key, params.colors[key].toLowerCase()]));
+      const logoUrl = /^https?:\/\//i.test(params.logoUrl ?? '') ? params.logoUrl : null;
+      const logoSvg = !logoUrl && typeof params.logoSvg === 'string' && params.logoSvg.length < 200_000 ? params.logoSvg : null;
+      const { changed } = await applyKitFromWebsite(site, { logoUrl, logoSvg, colors }, actor);
+      return {
+        message: changed.length ? `Set ${changed.join(', ')} from your website. Change anything on Brand → Brand kit.` : 'The brand kit already had its logo and colours, so nothing was changed.',
+        link: { label: 'Open the brand kit', path: `/marketing/${site.id}/brand?tab=kit` },
+        changed: 'brand',
+      };
+    },
+  },
   plan_week: {
     label: 'Plan a week of content',
     describe: (params) => `Plan the week of ${params.weekStart || 'next Monday'} (research, then a calendar for you to accept)`,
@@ -229,6 +266,137 @@ export const ACTIONS = {
   },
 };
 
+/** The fixed choices of the brand profile's fields (`brand/profile.js`). */
+const CHOICES = {
+  'voice.tone': TONES,
+  'voice.emoji': EMOJI_POLICIES,
+  'contentPreferences.platforms': PROFILE_PLATFORMS,
+  'contentPreferences.formats': CONTENT_FORMATS,
+};
+
+/** An objective's metric however it was written: "Qualified leads" is leads, "Website traffic" is traffic. Pure. */
+export function metricNamed(text) {
+  const words = String(text ?? '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  return OBJECTIVE_METRICS.find((metric) => words.some((word) => word === metric || `${word}s` === metric || word === `${metric}s`)) ?? null;
+}
+
+const PROFILE_LABELS = { summary: 'summary', positioning: 'positioning', voice: 'brand voice', objectives: 'objectives', contentPreferences: 'channels and content preferences', compliance: 'compliance rules', brandTerms: 'brand terms' };
+const isEmpty = (value) => value == null || value === '' || (Array.isArray(value) && !value.length);
+const asList = (value) => (Array.isArray(value) ? value : value == null || value === '' ? [] : String(value).split(/\s*[\n;]\s*/)).map((entry) => String(entry).trim()).filter(Boolean);
+const nameKey = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The proposed fill with every text that carries an unverified number taken out. "Claims to avoid" and
+ * banned terms keep theirs: "100% claim settlement" there is a warning, not a claim. Pure.
+ */
+function withoutUnverifiedNumbers(params, unverified) {
+  const keep = (text) => (text && !unverified(text) ? text : null);
+  const keepList = (items) => (Array.isArray(items) ? items.filter((item) => !unverified(item)) : items);
+  const out = { ...params };
+  for (const field of ['summary', 'positioning']) if (out[field] != null) out[field] = keep(out[field]);
+  if (out.compliance) out.compliance = { ...out.compliance, disclaimers: keepList(out.compliance.disclaimers), regulator: keep(out.compliance.regulator) ?? null };
+  if (out.voice) out.voice = { ...out.voice, do: keepList(out.voice.do), dont: keepList(out.voice.dont) };
+  if (out.contentPreferences) out.contentPreferences = { ...out.contentPreferences, ctas: keepList(out.contentPreferences.ctas) };
+  if (Array.isArray(out.objectives)) out.objectives = out.objectives.filter((objective) => !unverified(objective?.goal));
+  if (Array.isArray(out.offerings)) out.offerings = out.offerings.map((offering) => ({ ...offering, description: keep(offering?.description), audience: keep(offering?.audience), benefits: keepList(offering?.benefits) }));
+  if (Array.isArray(out.personas)) out.personas = out.personas.map((persona) => ({ ...persona, description: keep(persona?.description) }));
+  return out;
+}
+
+/** What a fill would add, in words, for the card. Pure. */
+export function brandFillSummary(params = {}) {
+  const parts = [];
+  for (const field of ['summary', 'positioning']) if (params[field]) parts.push(field);
+  if (params.voice && Object.keys(params.voice).length) parts.push('voice');
+  if (asList(params.objectives).length || (Array.isArray(params.objectives) && params.objectives.length)) parts.push('objectives');
+  if (params.contentPreferences && Object.keys(params.contentPreferences).length) parts.push('channels');
+  if (params.compliance && Object.keys(params.compliance).length) parts.push('compliance');
+  if (Array.isArray(params.offerings) && params.offerings.length) parts.push(`${params.offerings.length} offering${params.offerings.length === 1 ? '' : 's'}`);
+  if (Array.isArray(params.personas) && params.personas.length) parts.push(`${params.personas.length} persona${params.personas.length === 1 ? '' : 's'}`);
+  return parts.join(', ');
+}
+
+/**
+ * What a brand fill may change, from what was proposed and what the brand already holds. Pure.
+ *
+ * Only empty things are filled: a field someone wrote is never overwritten, nested fields (voice,
+ * channels, compliance) are filled key by key, and an offering or persona with a name already there is
+ * skipped. Objective targets are numbers only the business can set, so they are always left empty, and
+ * facts (licence numbers, phone…) are not part of a fill at all: they are asked for and saved as facts.
+ */
+export function brandFill(brand, params = {}, site = {}) {
+  const profile = brand.profile ?? {};
+  const patch = {};
+  // A number in drafted text (a licence number, a price, a count) is a fact: kept only if a verified fact
+  // holds it. Found live: a drafted disclaimer read "Licence No. 1135" while the licence was not verified
+  const verified = (brand.facts ?? []).filter((fact) => fact.verifiedAt).map((fact) => String(fact.value).replace(/\D/g, '')).join(' ');
+  const unverified = (text) => (String(text ?? '').match(/\d[\d,.]{2,}/g) ?? []).some((number) => !verified.includes(number.replace(/\D/g, '')));
+  params = withoutUnverifiedNumbers(params, unverified);
+  for (const field of ['summary', 'positioning']) {
+    if (isEmpty(profile[field]) && String(params[field] ?? '').trim()) patch[field] = String(params[field]).trim();
+  }
+  const fillObject = (field, given, listKeys = []) => {
+    if (!given || typeof given !== 'object') return;
+    const current = profile[field] ?? {};
+    const next = { ...current };
+    let changed = false;
+    for (const [key, value] of Object.entries(given)) {
+      if (!(key in current) || !isEmpty(current[key])) continue;
+      let clean = listKeys.includes(key) ? asList(value) : value;
+      // A choice the profile does not know would refuse the whole save: it is dropped instead
+      const allowed = CHOICES[`${field}.${key}`];
+      if (allowed) clean = Array.isArray(clean) ? clean.map((entry) => String(entry).toLowerCase()).filter((entry) => allowed.includes(entry)) : allowed.includes(String(clean).toLowerCase()) ? String(clean).toLowerCase() : null;
+      if (field === 'contentPreferences' && key === 'postsPerWeek') clean = Number.isInteger(Number(clean)) && Number(clean) >= 0 && Number(clean) <= 50 ? Number(clean) : null;
+      if (isEmpty(clean)) continue;
+      next[key] = clean;
+      changed = true;
+    }
+    if (changed) patch[field] = next;
+  };
+  fillObject('voice', params.voice, ['traits', 'do', 'dont', 'preferredTerms', 'bannedTerms', 'languages']);
+  fillObject('contentPreferences', params.contentPreferences, ['platforms', 'formats', 'ctas', 'hashtags', 'topicsToPrioritize', 'topicsToAvoid']);
+  fillObject('compliance', params.compliance, ['disclaimers', 'bannedClaims']);
+  if (isEmpty(profile.objectives) && Array.isArray(params.objectives) && params.objectives.length) {
+    patch.objectives = params.objectives
+      .filter((entry) => entry?.goal)
+      .slice(0, 5)
+      .map(({ goal, metric = null, priority = 'medium' }) => ({
+        goal,
+        metric: metricNamed(metric),
+        target: null,
+        priority: PRIORITIES.includes(String(priority).toLowerCase()) ? String(priority).toLowerCase() : 'medium',
+      }));
+  }
+  if (isEmpty(profile.brandTerms) && asList(params.brandTerms).length) patch.brandTerms = asList(params.brandTerms);
+
+  const categories = (site.categories ?? []).map((entry) => String(entry).toLowerCase());
+  const haveOfferings = new Set((brand.offerings ?? []).map((offering) => nameKey(offering.name)));
+  const offerings = (Array.isArray(params.offerings) ? params.offerings : [])
+    .filter((offering) => offering?.name && !haveOfferings.has(nameKey(offering.name)))
+    .slice(0, 8)
+    .map(({ name, description = null, category = null, benefits = [], audience = null }) => ({
+      name: String(name).trim(),
+      description,
+      // A category the site does not have would be refused: left empty rather than failing the fill
+      category: category && categories.includes(String(category).toLowerCase()) ? category : null,
+      benefits: asList(benefits),
+      audience,
+    }));
+  const havePersonas = new Set((brand.personas ?? []).map((persona) => nameKey(persona.name)));
+  const personas = (Array.isArray(params.personas) ? params.personas : [])
+    .filter((persona) => persona?.name && !havePersonas.has(nameKey(persona.name)))
+    .slice(0, 6)
+    .map(({ name, description = null, goals = [], pains = [], objections = [], channels = [] }) => ({
+      name: String(name).trim(),
+      description,
+      goals: asList(goals),
+      pains: asList(pains),
+      objections: asList(objections),
+      channels: asList(channels).map((entry) => entry.toLowerCase()).filter((entry) => PROFILE_PLATFORMS.includes(entry)),
+    }));
+  return { patch, offerings, personas };
+}
+
 const PLAN_ORDER = (a, b) => String(a.periodStart).localeCompare(String(b.periodStart));
 
 /** The plan an action works on: the one named, else the soonest current or future plan in that status. */
@@ -267,6 +435,7 @@ export const actionCatalogue = () =>
   [
     '- save_fact { label, value, key? }: save a fact the person told you (verified by them)',
     '- update_brand { field: "summary" | "positioning", value }: change one of these profile texts when the person is not on the Brand screen',
+    '- fill_brand { summary?, positioning?, voice?: { tone, traits[], do[], dont[], preferredTerms[], bannedTerms[], emoji, languages[] }, objectives?: [{ goal, metric, priority }], contentPreferences?: { platforms[], formats[], postsPerWeek, ctas[], hashtags[], topicsToPrioritize[], topicsToAvoid[] }, compliance?: { regulator, disclaimers[], bannedClaims[] }, offerings?: [{ name, description, category, benefits[], audience }], personas?: [{ name, description, goals[], pains[], objections[], channels[] }] }: fill in everything the brand is missing, from any Brand tab, in one card. Only empty fields are filled; never facts or targets',
     `- run_tool { toolId, values? }: run a marketing tool with the app's own filling (values change fields). toolId is one of: ${TOOL_IDS.join(', ')}`,
     '- start_crawl {}: crawl the whole site again',
     '- sync_search_console {}: pull the latest Search Console data',
