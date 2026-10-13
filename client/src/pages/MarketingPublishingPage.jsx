@@ -11,6 +11,7 @@ import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/us
 import { DataTable, Metric, MetricRow, PageTitle, Panel, PanelHeader, StateDot, Td, Th } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
+import { useAssistantFields } from '@/lib/assistant';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { confirmAction } from '@/components/confirm';
@@ -490,9 +491,45 @@ const toRows = (accounts) => accounts.map((account) => ({ ...account, targetId: 
 const fromRows = (rows) => rows.map((row) => ({ platform: row.platform, name: row.name, targetId: row.targetId || null }));
 const rowField = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-[13px]';
 
+/** The platform a word names: its key or its label ("LinkedIn", "Google Business", "Twitter" is x). */
+const platformNamed = (text) => {
+  const squash = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const word = squash(text);
+  if (!word) return null;
+  if (word === 'twitter') return 'x';
+  return Object.entries(N8N_PLATFORM_LABELS).find(([key, label]) => squash(key) === word || squash(label) === word || word.startsWith(squash(label)))?.[0] ?? null;
+};
+
 /** Editable account rows: platform, the name people know it by, and the platform's own ID. */
 function AccountRows({ rows, setRows, channelFor = () => null }) {
   const set = (index, patch) => setRows((current) => current.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  // The assistant can fill these ("add Facebook Tommy and Furry 5890…"): one line per account. An ID is kept
+  // only if the person gave it (a fact column), so none is ever invented; the person still presses Save or Set up
+  useAssistantFields([
+    {
+      id: 'publishing.accounts',
+      label: 'Accounts to post to (one per line: name | platform | ID)',
+      value: rows.map((row) => [row.name, row.platform, row.targetId ?? ''].join(' | ')).join('\n'),
+      limit: 3000,
+      columns: [
+        { name: 'name' },
+        { name: 'platform', options: Object.keys(N8N_PLATFORM_LABELS), match: { x: ['twitter'], google_business: ['google', 'gbp'] } },
+        { name: 'id', fact: true },
+      ],
+      apply: (value) => {
+        const next = String(value)
+          .split('\n')
+          .map((line) => line.split('|').map((part) => part.trim()))
+          .filter(([name]) => name)
+          .map(([name, platform = '', targetId = '']) => ({ name, platform: platformNamed(platform), targetId }))
+          .filter((row) => row.platform)
+          .slice(0, 20);
+        if (!next.length) return false;
+        setRows(next);
+        return true;
+      },
+    },
+  ]);
   return (
     <>
       <ul className="space-y-2">

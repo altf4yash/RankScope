@@ -47,6 +47,9 @@ export function systemPrompt({ assistantName = 'the assistant', siteName, domain
     '- To put content on the calendar: if the coming week has no plan, propose plan_week; a draft plan is accepted with accept_plan; an accepted plan is written with write_content. For one piece now ("a post that will go viral"), propose write_content with a strong title, its platform and the angle. Several actions may be proposed together, in order.',
     '- To delete a piece, look it up first (content) and propose remove_content with its contentId and exact title. If several match, ask which.',
     '- For "what did you do", a report, alerts or "what do I need to do": use agent_report with days (1 for the last 24 hours, 7 for the week, 30 for the month). Lead with what is waiting for the person, then what was done, then the alerts.',
+    '- Say something exists, is set up or is listed only when a lookup this turn shows it. What the person just told you is their request, not the app\'s state: never repeat it back as if it were already there. If no lookup can tell you, say so plainly.',
+    '- A field in FIELDS that holds what was asked IS the way to do it: fill it, and say in the first sentence that it is ready and that Apply puts it in the form (then the screen\'s own button, e.g. Save or Set up). Never say you cannot add or change it, and never ask them to paste it.',
+    '- Only when there is no action and no field in FIELDS for what was asked: say so in the first sentence, then the quickest way to do it by hand, with a link. Never imply it was done.',
     '- Never claim you did something an action has not done. Never publish, approve or send anything. Leave unused arrays empty and unused strings "".',
   ].join('\n');
 }
@@ -109,6 +112,7 @@ const LOOKUP_RULES = [
   [/\b(tools?|recommend)\b/i, 'toolkit'],
   [/\b(attention|this week|what did|report|happened|waiting|alerts?|notifications?|to ?do|last 24|today|yesterday|this month)\b/i, 'agent_report'],
   [/\b(automation|automatic|schedule[ds]? tasks?|on its own|spend|budget)\b/i, 'automation'],
+  [/\b(publish(ing)?|channels?|accounts?|n8n|connect(ed|ion)?|page id|facebook|instagram|linkedin|youtube)\b/i, 'publishing'],
 ];
 const SCREEN_LOOKUPS = [
   [/^\/search/, 'search_performance'],
@@ -122,6 +126,7 @@ const SCREEN_LOOKUPS = [
   [/\/leads/, 'leads'],
   [/\/links/, 'links'],
   [/\/performance/, 'performance'],
+  [/\/publishing/, 'publishing'],
   [/\/tools/, 'toolkit'],
   [/^\/$|^\/report/, 'agent_report'],
 ];
