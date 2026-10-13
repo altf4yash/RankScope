@@ -266,6 +266,59 @@ export const ACTIONS = {
   },
 };
 
+/**
+ * The brand profile's own limits (`brand/profile.js`): characters per entry and entries per list. A fill
+ * keeps to them, because one entry over its limit refuses the whole save (found live: a drafted priority
+ * topic of more than 120 characters failed "Fill in the brand" with nothing saved).
+ */
+const LIMITS = {
+  'voice.traits': [40, 8],
+  'voice.do': [200, 15],
+  'voice.dont': [200, 15],
+  'voice.preferredTerms': [60, 30],
+  'voice.bannedTerms': [60, 50],
+  'voice.languages': [40, 5],
+  'contentPreferences.ctas': [120, 10],
+  'contentPreferences.hashtags': [40, 30],
+  'contentPreferences.topicsToPrioritize': [120, 20],
+  'contentPreferences.topicsToAvoid': [120, 20],
+  'compliance.disclaimers': [500, 10],
+  'compliance.bannedClaims': [200, 30],
+  'compliance.regulator': [200],
+  summary: [4000],
+  positioning: [2000],
+  'objectives.goal': [200],
+  'offering.name': [200],
+  'offering.description': [4000],
+  'offering.audience': [500],
+  'offering.benefits': [200, 12],
+  'persona.name': [120],
+  'persona.description': [2000],
+  'persona.list': [200, 10],
+};
+
+/** A text cut to `max` characters at the last whole word (never mid-word). Pure. */
+export function clipText(value, max) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (!max || text.length <= max) return text;
+  const cut = text.slice(0, max + 1);
+  const space = cut.lastIndexOf(' ');
+  return (space > max * 0.5 ? cut.slice(0, space) : text.slice(0, max)).replace(/[\s,;:.–-]+$/, '');
+}
+
+/** A list kept to its limits: each entry clipped, duplicates and empties dropped, at most `items` long. Pure. */
+const clipList = (items, [length, count = 20] = []) => {
+  const seen = new Set();
+  const out = [];
+  for (const item of asList(items)) {
+    const clipped = clipText(item, length);
+    if (!clipped || seen.has(clipped.toLowerCase())) continue;
+    seen.add(clipped.toLowerCase());
+    out.push(clipped);
+  }
+  return out.slice(0, count);
+};
+
 /** The fixed choices of the brand profile's fields (`brand/profile.js`). */
 const CHOICES = {
   'voice.tone': TONES,
@@ -333,7 +386,7 @@ export function brandFill(brand, params = {}, site = {}) {
   const unverified = (text) => (String(text ?? '').match(/\d[\d,.]{2,}/g) ?? []).some((number) => !verified.includes(number.replace(/\D/g, '')));
   params = withoutUnverifiedNumbers(params, unverified);
   for (const field of ['summary', 'positioning']) {
-    if (isEmpty(profile[field]) && String(params[field] ?? '').trim()) patch[field] = String(params[field]).trim();
+    if (isEmpty(profile[field]) && String(params[field] ?? '').trim()) patch[field] = clipText(params[field], LIMITS[field][0]);
   }
   const fillObject = (field, given, listKeys = []) => {
     if (!given || typeof given !== 'object') return;
@@ -342,7 +395,8 @@ export function brandFill(brand, params = {}, site = {}) {
     let changed = false;
     for (const [key, value] of Object.entries(given)) {
       if (!(key in current) || !isEmpty(current[key])) continue;
-      let clean = listKeys.includes(key) ? asList(value) : value;
+      const limit = LIMITS[`${field}.${key}`];
+      let clean = listKeys.includes(key) ? clipList(value, limit) : typeof value === 'string' && limit ? clipText(value, limit[0]) : value;
       // A choice the profile does not know would refuse the whole save: it is dropped instead
       const allowed = CHOICES[`${field}.${key}`];
       if (allowed) clean = Array.isArray(clean) ? clean.map((entry) => String(entry).toLowerCase()).filter((entry) => allowed.includes(entry)) : allowed.includes(String(clean).toLowerCase()) ? String(clean).toLowerCase() : null;
@@ -361,13 +415,13 @@ export function brandFill(brand, params = {}, site = {}) {
       .filter((entry) => entry?.goal)
       .slice(0, 5)
       .map(({ goal, metric = null, priority = 'medium' }) => ({
-        goal,
+        goal: clipText(goal, LIMITS['objectives.goal'][0]),
         metric: metricNamed(metric),
         target: null,
         priority: PRIORITIES.includes(String(priority).toLowerCase()) ? String(priority).toLowerCase() : 'medium',
       }));
   }
-  if (isEmpty(profile.brandTerms) && asList(params.brandTerms).length) patch.brandTerms = asList(params.brandTerms);
+  if (isEmpty(profile.brandTerms) && asList(params.brandTerms).length) patch.brandTerms = clipList(params.brandTerms, [60, 20]);
 
   const categories = (site.categories ?? []).map((entry) => String(entry).toLowerCase());
   const haveOfferings = new Set((brand.offerings ?? []).map((offering) => nameKey(offering.name)));
@@ -375,23 +429,23 @@ export function brandFill(brand, params = {}, site = {}) {
     .filter((offering) => offering?.name && !haveOfferings.has(nameKey(offering.name)))
     .slice(0, 8)
     .map(({ name, description = null, category = null, benefits = [], audience = null }) => ({
-      name: String(name).trim(),
-      description,
+      name: clipText(name, LIMITS['offering.name'][0]),
+      description: description ? clipText(description, LIMITS['offering.description'][0]) : null,
       // A category the site does not have would be refused: left empty rather than failing the fill
       category: category && categories.includes(String(category).toLowerCase()) ? category : null,
-      benefits: asList(benefits),
-      audience,
+      benefits: clipList(benefits, LIMITS['offering.benefits']),
+      audience: audience ? clipText(audience, LIMITS['offering.audience'][0]) : null,
     }));
   const havePersonas = new Set((brand.personas ?? []).map((persona) => nameKey(persona.name)));
   const personas = (Array.isArray(params.personas) ? params.personas : [])
     .filter((persona) => persona?.name && !havePersonas.has(nameKey(persona.name)))
     .slice(0, 6)
     .map(({ name, description = null, goals = [], pains = [], objections = [], channels = [] }) => ({
-      name: String(name).trim(),
-      description,
-      goals: asList(goals),
-      pains: asList(pains),
-      objections: asList(objections),
+      name: clipText(name, LIMITS['persona.name'][0]),
+      description: description ? clipText(description, LIMITS['persona.description'][0]) : null,
+      goals: clipList(goals, LIMITS['persona.list']),
+      pains: clipList(pains, LIMITS['persona.list']),
+      objections: clipList(objections, LIMITS['persona.list']),
       channels: asList(channels).map((entry) => entry.toLowerCase()).filter((entry) => PROFILE_PLATFORMS.includes(entry)),
     }));
   return { patch, offerings, personas };

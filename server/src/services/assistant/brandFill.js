@@ -101,6 +101,7 @@ const SYSTEM = [
   'Offerings are what the business sells, named as its pages name them (at most 8). Personas are the kinds of customer the pages speak to (at most 5).',
   'For a regulated business (insurance, lending, health, investments), compliance names the regulator the pages mention and the disclaimers and claims to avoid that such a business needs; leave the regulator empty if no page names one.',
   'Plain, specific language in the brand\'s own terms. No marketing fluff.',
+  'Keep list items short: topics, calls to action and rules under 100 characters each; terms, traits and languages a few words; hashtags one word.',
 ].join('\n');
 
 const clip = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
