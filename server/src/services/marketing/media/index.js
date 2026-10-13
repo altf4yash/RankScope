@@ -142,6 +142,55 @@ export async function uploadLogo(site, stream, { declaredType, name }, actor) {
 }
 
 /**
+ * The logo and colours read from the brand's website (the assistant's Brand kit card), once a person applied
+ * them. Fills only what is unset: a kit with a logo keeps it, and a colour someone changed from the neutral
+ * default stays. The logo is downloaded under the SSRF guard and stored like an upload (an SVG or ICO is
+ * drawn to a transparent PNG first), so `cleanKit` keeps it as one of our own files.
+ *
+ * @param {{ logoUrl?: string, logoSvg?: string, colors?: object }} input
+ */
+export async function applyKitFromWebsite(site, { logoUrl = null, logoSvg = null, colors = {} } = {}, actor) {
+  const { downloadLogo, logoKind, logoPage, svgRatio } = await import('../../assistant/brandAssets.js');
+  const { renderPng } = await import('./render.js');
+  const { kit: current } = await getKit(site);
+  const neutral = defaultKit({ ...site, country: site.country ?? config.visibility.country }).colors;
+  const changed = [];
+
+  let logo = current.logo ?? null;
+  if (!logo && (logoUrl || logoSvg)) {
+    const bytes = logoSvg ? Buffer.from(String(logoSvg)) : await downloadLogo(logoUrl);
+    const kind = logoKind(bytes);
+    if (!kind) throw new HttpError(415, 'The logo on the website is not an image this app can use. Upload one on Brand → Brand kit.');
+    let stored;
+    if (['png', 'jpg', 'gif', 'webp'].includes(kind)) {
+      stored = await storeBuffer(bytes, { name: `logo-from-website.${kind}`, format: kind });
+    } else {
+      // Drawn in the crawler's Chrome from a data URI (the renderer loads nothing else), transparent around it
+      const ratio = kind === 'svg' ? Math.min(6, Math.max(1 / 3, svgRatio(bytes.toString('utf8')))) : 1;
+      const width = ratio >= 1 ? 600 : Math.round(600 * ratio);
+      const height = ratio >= 1 ? Math.round(600 / ratio) : 600;
+      const mime = kind === 'svg' ? 'image/svg+xml' : 'image/x-icon';
+      const png = await renderPng(logoPage(`data:${mime};base64,${bytes.toString('base64')}`), { width, height, transparent: true });
+      stored = await storeBuffer(png, { name: 'logo-from-website.png', format: 'png', width, height });
+    }
+    logo = { url: stored.url, width: stored.width, height: stored.height, name: stored.name };
+    changed.push('the logo');
+  }
+
+  const nextColors = { ...current.colors };
+  for (const [key, value] of Object.entries(colors ?? {})) {
+    if (!(key in nextColors) || !value) continue;
+    // Only a colour still at the neutral default is replaced
+    if (String(nextColors[key]).toLowerCase() !== String(neutral[key]).toLowerCase()) continue;
+    nextColors[key] = value;
+    changed.push(`the ${key} colour`);
+  }
+  if (!changed.length) return { changed, kit: current };
+  const saved = await writeKit(site, cleanKit({ colors: nextColors, logo }, { ...current, logo }), actor, `Set ${changed.join(', ')} from the website`);
+  return { changed, kit: saved.kit };
+}
+
+/**
  * A sample card in the kit, as JPEG bytes (nothing stored). `input` previews unsaved changes.
  */
 export async function previewKit(site, input = null, { template = 'bold', aspect = '4:5' } = {}) {

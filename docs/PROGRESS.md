@@ -1246,3 +1246,16 @@ proposed and not built.
   Checked live on TommyAndFurry: the 24-hour report, "content that will go viral" (proposed a Reel to write) and removing
   the landing page (red card for the exact page); $0.019 for the three. 717 server + 16 voice-agent tests pass.
 - **2026-10-13:** The assistant is renamed **Coffee** (was Scout), and its name is now one App setting (Settings → AI → Assistant name, `config.assistant.name`): the server uses it in the prompt and messages, and the screen reads it from `/api/me` (`hooks/useAssistantName.js`). The mark is `components/assistant/AssistantMark.jsx`.
+- **2026-10-13:** **Coffee fills the brand from the website.** "Fill the brand" (any Brand tab) is handled by code
+  (`assistant/brandFill.js`): the answer opens with the 10 sections filled / still to fill, one `fill_brand` card
+  drafts every empty field (fixed schema, only missing sections; never overwrites; numbers only if a verified fact holds
+  them; market and time zone from the app's defaults), Review lists each value and Apply saves. Facts the site states
+  (email, phone, licence / registration number, CIN) are found by exact patterns (`assistant/siteFacts.js`: the crawl
+  plus the live home page of the site and of its main domain, footers included) and arrive filled in, with their page,
+  to Confirm. The brand kit's **logo and colours** come from the site too (`assistant/brandAssets.js`): logo from JSON-LD,
+  the header logo, then the icons; downloaded under the SSRF guard, SVG/ICO drawn to PNG in the renderer, stored like an
+  upload (`applyKitFromWebsite`); colours from theme-color, named CSS variables, SVG fills and the logo's own pixels
+  (`imagePalette` in `media/render.js`, buckets by hue and lightness); only an unset logo and colours still at the
+  neutral default are replaced. TommyAndFurry: logo from its JSON-LD, primary #0a773c, accent #d82813 (the logo's red).
+  Also: the reveal plays once, answered cards stay done (`data.done` on the message), the chat opens at the latest
+  message, Coffee fills the Publishing accounts and reads the publishing setup.

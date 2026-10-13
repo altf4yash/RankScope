@@ -170,6 +170,9 @@ client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/Au
                            prompt.js, smartflo.js (Click-to-Call Support), index.js; store/callingStore.js (024);
                            controllers/callingController.js (/api/sites/:id/calling*); hooks /api/hooks/calling|voice/:siteId/*;
                            client pages/CallingPage.jsx (/calling/:siteId); Settings → AI calling (engine toggle, keys)
+  services/assistant/       Coffee (M11): index.js (the loop), tools.js (lookups), actions.js (confirmed actions), prompt.js,
+                           brandFill.js ("fill the brand": drafted by code), siteFacts.js (facts on the site, by pattern),
+                           brandAssets.js (logo and colours from the site); the name is the App setting assistant.name
 voice-agent/               the AI calling agent's voice (own workspace, `npm run voice`, own .env): src/call.js (Smartflo
                            stream, playback, barge-in, end, report), engines/pipeline.js (Sarvam + lookup + Claude, primary),
                            engines/realtime.js (OpenAI Realtime), sarvam.js, claude.js (fetch, no SDK), audio.js (µ-law decode)

@@ -28,6 +28,64 @@ async function withPage(width, height, work) {
   }
 }
 
+/**
+ * The main colours of an image (a logo), counted in the same sandboxed Chrome: the image is drawn on a canvas
+ * from its data URI and its pixels are bucketed. White, near-black, greys and transparent pixels are left out:
+ * they are a logo's background and outline, never its brand colour. Returns `[{ hex, share }]`, largest first.
+ */
+export async function imagePalette(dataUri, { max = 6 } = {}) {
+  return withPage(64, 64, async (page) => {
+    await page.setContent('<!doctype html><html><body></body></html>', { waitUntil: 'load', timeout: TIMEOUT_MS });
+    return page.evaluate(
+      async (src, limit) => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const scale = Math.min(1, 200 / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const context = canvas.getContext('2d');
+        context.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        const buckets = new Map();
+        let counted = 0;
+        for (let at = 0; at < data.length; at += 4) {
+          const [r, g, b, a] = [data[at], data[at + 1], data[at + 2], data[at + 3]];
+          if (a < 200) continue;
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          const lightness = (max + min) / 510;
+          const saturation = max === min ? 0 : (max - min) / (255 - Math.abs(max + min - 255));
+          if (saturation < 0.3 || lightness > 0.9 || lightness < 0.1) continue;
+          // Bucketed by hue (15° bands) and lightness (4 bands), not by exact shade: anti-aliased text is
+          // hundreds of shades of one colour, and must count as one colour against a flat background block
+          let hue = 0;
+          if (max !== min) {
+            const d = max - min;
+            hue = max === r ? ((g - b) / d + (g < b ? 6 : 0)) * 60 : max === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60;
+          }
+          const key = Math.floor(hue / 15) * 4 + Math.min(3, Math.floor(lightness * 4));
+          const entry = buckets.get(key) ?? { r: 0, g: 0, b: 0, n: 0 };
+          entry.r += r;
+          entry.g += g;
+          entry.b += b;
+          entry.n += 1;
+          buckets.set(key, entry);
+          counted += 1;
+        }
+        const hex = (value) => Math.round(value).toString(16).padStart(2, '0');
+        return [...buckets.values()]
+          .sort((x, y) => y.n - x.n)
+          .slice(0, limit)
+          .map((entry) => ({ hex: `#${hex(entry.r / entry.n)}${hex(entry.g / entry.n)}${hex(entry.b / entry.n)}`, share: counted ? entry.n / counted : 0 }));
+      },
+      dataUri,
+      max,
+    );
+  });
+}
+
 /** The page drawn at `width`×`height`, as JPEG bytes. */
 export async function renderJpeg(html, { width, height, quality = 90 }) {
   return withPage(width, height, async (page) => {
