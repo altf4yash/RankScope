@@ -6,7 +6,8 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { getBrowser } from '../src/services/crawler/renderer.js';
-import { cardHeadline, plannedMedia } from '../src/services/marketing/media/auto.js';
+import { cardHeadline, hasPlannedMedia, MAX_ATTEMPTS, mediaDue, plannedMedia } from '../src/services/marketing/media/auto.js';
+import { voiceBlocker } from '../src/services/marketing/media/kit.js';
 import { backgroundArgs, concatList, frameFilter, joinArgs, sceneArgs } from '../src/services/marketing/video/compose.js';
 import { findFfmpeg } from '../src/services/marketing/video/ffmpeg.js';
 import { _useVideoServices, _videosSettled, rankClips, startVideo, videoJob } from '../src/services/marketing/video/index.js';
@@ -139,6 +140,38 @@ describe('the media agent (pure)', () => {
     assert.equal(plannedMedia({ format: 'post', body: {}, media: [{ type: 'image', url: 'https://x/a.jpg' }] }), null, 'already has its picture');
     assert.equal(cardHeadline({ body: { caption: 'Is your cat’s next vet visit covered? Compare plans online.' } }), 'Is your cat’s next vet visit covered?');
   });
+
+  test('what is still missing: a video, slides or an empty picture slot', () => {
+    assert.equal(hasPlannedMedia(reel({ media: [{ type: 'video' }] })), false);
+    assert.equal(hasPlannedMedia(reel({ media: [{ type: 'video', kind: 'video', url: 'https://x/v.mp4' }] })), true);
+    assert.equal(hasPlannedMedia({ format: 'carousel', body: { slides: [{ heading: 'a' }, { heading: 'b' }] }, media: [{ url: 'https://x/1.jpg' }] }), true);
+    assert.equal(hasPlannedMedia({ format: 'post', body: {}, media: [{ type: 'image', description: 'cat' }] }), false);
+  });
+
+  test('the scheduler retries a piece the agent never finished, three times at most, never one it finished', () => {
+    const now = Date.parse('2026-10-14T12:00:00Z');
+    const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
+    const waiting = (mediaAgent) => reel({ status: 'pending_approval', media: [{ type: 'video' }], mediaAgent });
+    assert.equal(mediaDue(waiting(null), { now }), true, 'never tried (written before the agent, or lost to a restart)');
+    assert.equal(mediaDue(waiting({ status: 'working', attempts: 1, at: ago(10) }), { now }), false, 'still making it');
+    assert.equal(mediaDue(waiting({ status: 'working', attempts: 1, at: ago(50) }), { now }), true, 'a job lost mid-way');
+    assert.equal(mediaDue(waiting({ status: 'working', attempts: 1, at: ago(10) }), { now, bootAt: now - 5 * 60_000 }), true, 'a job from before a restart');
+    assert.equal(mediaDue(waiting({ status: 'failed', attempts: 1, at: ago(30) }), { now }), false, 'not again within the hour');
+    assert.equal(mediaDue(waiting({ status: 'failed', attempts: 2, at: ago(70) }), { now }), true);
+    assert.equal(mediaDue(waiting({ status: 'failed', attempts: MAX_ATTEMPTS, at: ago(70) }), { now }), false, 'left to a person');
+    assert.equal(mediaDue(waiting({ status: 'done', attempts: 1, at: ago(70) }), { now }), false, 'a person removed what it made');
+    assert.equal(mediaDue(waiting(null), { now, running: true }), false, 'a video is rendering');
+    assert.equal(mediaDue({ ...waiting(null), status: 'approved' }, { now }), false, 'only pieces waiting for approval');
+  });
+
+  test('a voice that cannot speak says why: not set up, or paid with no budget', () => {
+    const kit = (voice, premiumMonthlyUsd = 0) => ({ voice: { provider: voice }, premiumMonthlyUsd });
+    assert.equal(voiceBlocker(kit('google'), { google: true }), null);
+    assert.match(voiceBlocker(kit('google'), {}), /Google service account/);
+    assert.match(voiceBlocker(kit('sarvam'), { google: true }), /Sarvam AI voice needs its API key/);
+    assert.match(voiceBlocker(kit('sarvam'), { sarvam: true }), /premium budget is 0/);
+    assert.equal(voiceBlocker(kit('elevenlabs', 5), { elevenlabs: true }), null);
+  });
 });
 
 describe('making a video (ffmpeg + headless Chrome; stand-in voice, no footage)', async () => {
@@ -208,5 +241,27 @@ describe('making a video (ffmpeg + headless Chrome; stand-in voice, no footage)'
     assert.equal(videoInfo(await readStored(video.url))?.format, 'mp4');
     assert.deepEqual(await readdir(path.join(dir, '.work')), [], 'the working files are cleaned up');
     assert.equal(imageInfo(Buffer.alloc(0)), null);
+  });
+
+  test('a voice that is not set up is skipped: the video is captioned instead, and says why; asked for by name, it refuses', { skip: !ffmpegFound && 'ffmpeg is not installed' }, async () => {
+    let spoken = 0;
+    _useVideoServices({ synthesize: async () => (spoken += 1, assert.fail('nothing is spoken')), searchClips: async () => [], voiceReady: () => ({ google: false }) });
+    const media = [{ type: 'video', description: 'The Reel', aspectRatio: '9:16', altText: '' }];
+    const row = await contentStore.items.insert({ siteId: site.id, ...reel(), body: { ...reel().body, media }, text: 'x', media, hashtags: [], quality: { passed: true }, status: 'pending_approval', approvalStatus: 'pending', version: 1 });
+    await assert.rejects(startVideo(site, row.id, null, { voice: true }), /No voiceover: the Google voice needs/);
+    let finished = null;
+    const job = await startVideo(site, row.id, null, { captions: false, onFinish: (done) => (finished = done) });
+    assert.deepEqual([job.voice, job.captions], [false, true], 'captions on: a silent video without them says nothing');
+    assert.match(job.voiceSkipped, /Google service account/);
+    await _videosSettled();
+    const video = (await contentStore.items.get(site.id, row.id)).media[0];
+    assert.deepEqual([video.drawn.voice, video.drawn.captions], [null, true]);
+    assert.match(video.drawn.voiceSkipped, /Google service account/);
+    assert.equal(finished?.status, 'done', 'the media agent hears how it went');
+    assert.equal(spoken, 0);
+    _useVideoServices({
+      synthesize: async (text) => ({ wav: wavOf(Buffer.alloc(Math.round(text.length * 0.05 * SAMPLE_RATE) * 2)), seconds: text.length * 0.05, characters: text.length, voice: { name: 'test' } }),
+      searchClips: async () => [],
+    });
   });
 });

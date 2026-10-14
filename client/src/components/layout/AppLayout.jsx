@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { ChevronRight, LogOut, Menu, Plus, UserRound, X } from 'lucide-react';
+import { ChevronRight, CircleHelp, LogOut, Menu, Plus, UserRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/lib/auth';
 import { PageLabelProvider } from '@/components/shell';
 import { api } from '@/lib/api';
+import { docForPath } from '@/lib/docs';
 import { cn } from '@/lib/utils';
 import { AppSidebar } from './AppSidebar';
 import { AssistantWidget } from '@/components/assistant/AssistantWidget';
@@ -40,6 +41,7 @@ const CRUMBS = [
   { match: /^\/marketing(\/[^/]+)?\/leads$/, trail: ['Marketing', 'Leads'] },
   { match: /^\/marketing(\/[^/]+)?\/links$/, trail: ['Marketing', 'Links'] },
   { match: /^\/marketing(\/[^/]+(\/brand)?)?$/, trail: ['Marketing', 'Brand'] },
+  { match: /^\/docs\/[^/]+$/, trail: ['Help center', 'Guide'] },
 ];
 
 function Breadcrumbs({ pathname, pageLabel }) {
@@ -74,7 +76,21 @@ function Breadcrumbs({ pathname, pageLabel }) {
 const CRUMB_LINKS = {
   Sites: '/sites',
   Crawls: '/crawls',
+  'Help center': '/docs',
 };
+
+/** "?" opens the guide for the screen you are on (the help center itself when a screen has none). */
+function HelpButton({ pathname }) {
+  if (/^\/docs(\/|$)/.test(pathname)) return null;
+  const doc = docForPath(pathname);
+  return (
+    <Button asChild variant="ghost" size="icon" className="size-7 text-muted-foreground">
+      <Link to={doc ? `/docs/${doc.slug}` : '/docs'} aria-label={doc ? `Guide: ${doc.title}` : 'Help center'} title={doc ? 'Open the guide for this screen' : 'Help center'}>
+        <CircleHelp className="size-4" />
+      </Link>
+    </Button>
+  );
+}
 
 /**
  * Who the app thinks you are. Approvals and the audit trail are recorded against this name, so it is
@@ -200,6 +216,7 @@ export function AppLayout() {
             <div className="ml-auto flex items-center gap-2">
               <CurrentUser />
               <ApiStatus />
+              <HelpButton pathname={location.pathname} />
               <Button asChild needs="write" size="sm" className="h-7 text-[13px]">
                 <Link to="/crawl/new">
                   <Plus className="size-3.5" /> New crawl

@@ -35,7 +35,8 @@ const PAGES = [
   [/^\/marketing(\/[^/]+)?\/leads\/?$/, 'Everyone who enquired, their stage, and follow-ups timed by rule (business hours, at most one a day). Nothing here sends a message by itself.'],
   [/^\/marketing(\/[^/]+)?\/links\/?$/, 'Places that should link to you (directories, outreach, coverage) and whether the link is really there, checked by the crawler.'],
   [/^\/marketing(\/|$)/, 'What the marketing agents know about the business: profile, voice, offerings, audience, verified facts and brand kit. Every agent reads it.'],
-  [/^\/settings(\/|$)/, 'What runs on its own and how often (per site), the monthly spend cap, keys and limits, and who can use the app.'],
+  [/^\/docs(\/|$)/, 'Guides to every screen, with screenshots and short videos: what it is for, what is on it, and how to do the common jobs.'],
+  [/^\/settings(\/|$)/,'What runs on its own and how often (per site), the monthly spend cap, keys and limits, and who can use the app.'],
 ];
 
 export const helpForPath = (pathname) => PAGES.find(([pattern]) => pattern.test(pathname))?.[1] ?? null;
@@ -127,3 +128,23 @@ const TERMS = {
 
 /** The help text for a label, if it is a known term. Only plain-string labels are looked up. */
 export const termHelp = (label) => (typeof label === 'string' ? TERMS[label.trim().toLowerCase()] ?? null : null);
+
+/** Words the glossary writes as the app does (SEO, AI, Google…): `TERMS` keys are lower-case. */
+const PROPER = { seo: 'SEO', aeo: 'AEO', geo: 'GEO', ctr: 'CTR', lcp: 'LCP', cls: 'CLS', ai: 'AI', google: 'Google', html: 'HTML' };
+const glossaryLabel = (label) => {
+  const words = label.replace(/[a-z]+/g, (word) => PROPER[word] ?? word);
+  return words[0].toUpperCase() + words.slice(1);
+};
+
+/**
+ * Every term once, A–Z, for the help center's glossary. Labels that share one text ("impressions",
+ * "impr.") are one entry under the first, longest-spelled label.
+ */
+export function glossaryTerms() {
+  const seen = new Map();
+  for (const [label, text] of Object.entries(TERMS)) {
+    const current = seen.get(text);
+    if (!current || label.length > current.length) seen.set(text, label);
+  }
+  return [...seen].map(([text, label]) => ({ term: glossaryLabel(label), text })).sort((a, b) => a.term.localeCompare(b.term));
+}

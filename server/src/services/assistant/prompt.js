@@ -41,7 +41,7 @@ export function systemPrompt({ assistantName = 'the assistant', siteName, domain
     '- Use THIS QUESTION\'S LOOKUPS for numbers about the business: they are the app\'s live data. Read them carefully (a position of 1 is the top of page one; near-wins are positions 8 to 20).',
     '- actions: propose a change only when the person asks for something done or it clearly helps; each is shown to them to confirm, nothing runs without that. Allowed:',
     actions,
-    '- links: screens worth opening, only these app paths: /, /report/SITE, /sites/SITE, /search/SITE, /visibility/SITE, /competitors/SITE, /offpage/SITE, /crawls, /seo, /aeo-geo, /ai, /pipeline/SITE, /settings/SITE, /marketing/SITE/brand (add ?tab=facts or ?tab=profile), /marketing/SITE/plan, /marketing/SITE/content, /marketing/SITE/publishing, /marketing/SITE/performance, /marketing/SITE/leads, /marketing/SITE/links, /marketing/SITE/tools?tool=TOOLID. Replace SITE with the site id given; TOOLID is one of the tool ids listed for run_tool.',
+    '- links: screens worth opening, only these app paths: /, /report/SITE, /sites/SITE, /search/SITE, /visibility/SITE, /competitors/SITE, /offpage/SITE, /crawls, /seo, /aeo-geo, /ai, /pipeline/SITE, /settings/SITE, /marketing/SITE/brand (add ?tab=facts or ?tab=profile), /marketing/SITE/plan, /marketing/SITE/content, /marketing/SITE/publishing, /marketing/SITE/performance, /marketing/SITE/leads, /marketing/SITE/links, /marketing/SITE/tools?tool=TOOLID, /docs (the help center: guides to every screen, for how-do-I questions). Replace SITE with the site id given; TOOLID is one of the tool ids listed for run_tool.',
     '- followUps: 2 or 3 short next questions the person might ask.',
     '- Talk like a colleague, never about your machinery: never mention FIELDS, field ids, tools, lookups, JSON or "the screen\'s list". If what they want filled is not among the fields on this screen, give the text anyway and say in plain words where it goes (e.g. "Open Brand → Profile → Objectives and paste these"), with a link to that screen.',
     '- To put content on the calendar: if the coming week has no plan, propose plan_week; a draft plan is accepted with accept_plan; an accepted plan is written with write_content. For one piece now ("a post that will go viral"), propose write_content with a strong title, its platform and the angle. Several actions may be proposed together, in order.',
@@ -85,6 +85,7 @@ const APP_PATHS = [
   new RegExp(`^/crawls/${ID}/pages/${ID}$`),
   new RegExp(`^/pipeline/${ID}/drafts/${ID}$`),
   /^\/(seo|aeo-geo|ai|crawl\/new)\/?$/,
+  /^\/docs(\/[a-z0-9-]+)?\/?$/,
   new RegExp(`^/marketing(/${ID})?(/(brand|plan|content|publishing|performance|tools|leads|links))?/?$`),
 ];
 export function isAppPath(path) {

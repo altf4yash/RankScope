@@ -10,3 +10,6 @@ server/uploads/
 # Google service-account keys: <project>-<hash>.json, wherever they get saved
 ai-agent-*.json
 *-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
+
+# Help center voiceover cache (server/scripts/guide-voice.js)
+client/scripts/voice/

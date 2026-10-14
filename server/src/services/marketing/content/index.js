@@ -291,6 +291,8 @@ async function runJob({ siteId, contentId, actor, previousStatus = null }) {
       ...fields,
       // A rewrite is new content: whatever was approved before was not this
       ...CLEAR_APPROVAL,
+      // ...and the media agent starts again on it (its attempts belonged to the old version)
+      mediaAgent: null,
       costUsd: Number(((row.costUsd ?? 0) + (result.costUsd ?? 0)).toFixed(5)) || null,
       profileVersion: brand.profile.version ?? null,
       version,
@@ -1031,16 +1033,22 @@ export async function listContent(site, { status = null, platform = null, campai
 export async function getContent(site, id) {
   const row = await settle(site, await findContent(site, id));
   const spec = specFor(row.platform, row.format);
-  const [versions, draft, approvals, attempts, channel, deliveries] = await Promise.all([
+  const [versions, draft, approvals, attempts, channel, deliveries, kit] = await Promise.all([
     contentStore.versions.find({ siteId: site.id, contentId: id }, { fields: ['id', 'version', 'reason', 'createdBy', 'createdAt'] }),
     row.draftId ? draftStore.get(site.id, row.draftId) : null,
     approvalHistory(site, id),
     publishingStore.attempts.find({ siteId: site.id, contentId: id }),
     row.channelId ? publishingStore.channels.get(site.id, row.channelId) : null,
     deliveriesOf(site, id),
+    // Loaded here: the media module builds on this one
+    import('../media/index.js').then(({ getKit }) => getKit(site)).then((found) => found.kit).catch(() => null),
   ]);
   return {
     content: row,
+    // Exactly what is posted with the media (the publisher's caption: a Reel's script and a carousel's slides
+    // are not), for the preview that shows the piece as it will look on its network
+    caption: spec?.checkText ? spec.checkText(row.body ?? {}) : row.text ?? '',
+    identity: { name: site.name || site.domain, domain: site.domain, logo: kit?.logo?.url ?? null, handle: kit?.handle || null, colors: kit?.colors ?? null },
     // The hash the approver's screen sends back, so an approval lands only on what they saw
     hash: contentHash(row),
     // Reach signals, measured by code on every view (free); the keyword is the last final check's

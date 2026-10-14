@@ -429,6 +429,10 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**Help center (`/docs`) built (2026-10-14), not committed.** 27 guides with 22 screenshots and 7 walkthrough videos
+captured from the real app, narrated in Indian English by Sarvam (captions kept on screen) ([HELP_CENTER.md](HELP_CENTER.md)).
+**Next:** review the guides and videos with the team, then commit.
+
 **AI calling agent: Phases 1b and 3a done (2026-10-13), not committed.** The n8n workflow has a calling branch
 (enquiry → RankScope; missed-call WhatsApp via Meta's WhatsApp Cloud API + SMS to a provider URL; result → panel remark;
 addresses in its "Calling settings" node; one-click setup marks `features: 'calling'`). The voice agent is `voice-agent/`
@@ -1259,3 +1263,29 @@ proposed and not built.
   neutral default are replaced. TommyAndFurry: logo from its JSON-LD, primary #0a773c, accent #d82813 (the logo's red).
   Also: the reveal plays once, answered cards stay done (`data.done` on the message), the chat opens at the latest
   message, Coffee fills the Publishing accounts and reads the publishing setup.
+- **2026-10-14:** Built the in-app help center at `/docs` (sidebar "Help center", a "?" in the top bar that opens the guide
+  for the current screen): 27 guides in `client/src/lib/docs.js` (getting started, every screen, roles, the assistant, a
+  glossary generated from `help.js` TERMS, Q&A), real screenshots and 7 walkthrough videos with a visible cursor and captions,
+  captured by `client/scripts/capture-guide.cjs` against a basic-mode server on :5055. Videos are built from Chrome's
+  screencast frames with their timestamps (Puppeteer's recorder drifted up to 1s). Narrated by Sarvam
+  (Bulbul v3, speaker priya, en-IN; `server/scripts/guide-voice.js`, $0.08 for all 39 lines; Google TTS wanted a
+  prepayment), captions kept, each caption timed to its spoken line. The assistant may link to `/docs`.
+- **2026-10-14 (media agent finishes what it starts):** Found live: two pieces reached approval with no media and no
+  trace (failures were only logged; a dev-server restart killed the video job). The media agent now records each
+  attempt on the piece (migration 025 `media_agent`), a free `media` scheduler task (continuous) remakes what is
+  missing, and the piece's media shows "Ready to publish" / "Being made" / why it failed, with "Try again now".
+  A voice that is not set up (or a paid one with no budget) is skipped and the video captioned instead; video scenes
+  use free AI photos only when the brand kit chose them. A Reel written with a slot per scene now keeps one video slot.
+  Pixabay photo downloads retry on 429; a card falls back to the poster without a photo. UI: the piece's media
+  section is compact cards with the make tools folded away once ready; Brand kit is four tabs (Look, Automatic media,
+  Video, Premium), with the voice choice moved from Premium to Video. 741 + 16 tests pass; screenshots at 1440 and 390.
+- **2026-10-14 (as posted):** A piece's Preview now shows it as its network will: Instagram feed and carousel (swipe,
+  counter, dots, caption cut at 125 characters), Facebook, LinkedIn (document carousel with a page bar), YouTube (player,
+  title, channel, description), X, Google Business, a Reel/Short phone screen and a Story, built from the exact posted
+  caption (`caption` in the content view) and the brand kit's logo and handle (`identity`). "Full text" / "Script and
+  text" still shows everything. Compact: under the preview, ready media folds to one line, three or more pictures show
+  as a thumbnail grid, and "Written from" folds to one line. Checked at 1440 and 390 with no sideways scroll.
+- **2026-10-14 (compact preview, no empty scenes):** The network preview is compact (smaller cards, text and icons);
+  the media section is back as it was (the one-line fold was reverted at the user's request; the thumbnail grid stays).
+  A video scene with nothing of its own now borrows an unused clip or photo from a nearby scene, else the nearest
+  scene's picture, instead of 14 seconds of bare background. 742 + 16 tests pass.

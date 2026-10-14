@@ -10,7 +10,7 @@ export function premiumBlocker(status, service) {
   if (!status) return 'Loading…';
   if (service === 'fal' && !status.fal) return 'Add the fal.ai API key in Settings → Marketing → Media';
   if (service === 'elevenlabs' && !status.elevenlabs) return 'Add the ElevenLabs API key in Settings → Marketing → Media';
-  if (!status.budgetUsd) return 'Set a monthly premium budget in Brand → Brand kit';
+  if (!status.budgetUsd) return 'Set a monthly premium budget in Brand → Brand kit → Premium';
   if (status.remainingUsd <= 0) return "This month's premium budget is used up";
   return null;
 }

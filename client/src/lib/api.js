@@ -285,6 +285,8 @@ export const api = {
   searchPhotos: (id, q, orientation = 'all') => request(`/sites/${id}/marketing/media/photos?${new URLSearchParams({ q, orientation })}`),
   premium: (id) => request(`/sites/${id}/marketing/premium`),
   premiumVoices: (id) => request(`/sites/${id}/marketing/premium/voices`),
+  // The media agent again, now, for a piece it could not finish: { mediaAgent, media }
+  retryAutoMedia: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/auto-media`, { method: 'POST', body: '{}' }),
   startVideo: (id, contentId, body = {}) => request(`/sites/${id}/marketing/content/${contentId}/video`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.job),
   /** `{ job, defaults: { voice } }` */
   videoJob: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/video`),

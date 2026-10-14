@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Loader2, LogIn, ScanSearch } from 'lucide-react';
+import { AlertTriangle, Loader2, LogIn } from 'lucide-react';
 import { toast } from 'sonner';
+import { BrandLockup } from '@/components/layout/BrandLockup';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -26,15 +27,7 @@ function Shell({ title, description, children }) {
   return (
     <div className="flex min-h-svh items-center justify-center bg-muted/30 px-4 py-10">
       <div className="w-full max-w-sm space-y-5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <ScanSearch className="size-4" />
-          </div>
-          <div className="leading-tight">
-            <div className="text-sm font-semibold tracking-tight">RankScope</div>
-            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">SEO · AEO · GEO</div>
-          </div>
-        </div>
+        <BrandLockup large />
         <div className="space-y-4 rounded-xl border bg-card p-6 shadow-sm">
           <div className="space-y-1">
             <h1 className="text-lg font-semibold">{title}</h1>

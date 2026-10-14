@@ -76,6 +76,9 @@ describe('grounding and guard rails (found live)', () => {
   test('only real screens and real tools: the model linked to /audit and ran "directory_listings"', () => {
     assert.equal(isAppPath('/marketing/8693cde8-3007-4354-bcd1-ed61c41ae778/audit'), false);
     assert.equal(isAppPath('/marketing/8693cde8-3007-4354-bcd1-ed61c41ae778/brand?tab=facts'), true);
+    assert.equal(isAppPath('/docs'), true);
+    assert.equal(isAppPath('/docs/search-performance'), true);
+    assert.equal(isAppPath('/docs/a/b'), false);
     const out = cleanAnswer({ answer: 'x', actions: [{ type: 'run_tool', params: '{"toolId":"directory_listings"}', why: '' }, { type: 'run_tool', params: '{"toolId":"directory"}', why: '' }], links: [{ label: 'Tool', path: '/marketing/s1/tools?tool=directory_listings' }] }, { siteId: 's1', toolIds: TOOL_IDS });
     assert.deepEqual(out.actions.map((action) => action.params.toolId), ['directory']);
     assert.deepEqual(out.links, []);

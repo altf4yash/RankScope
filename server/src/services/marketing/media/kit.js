@@ -72,7 +72,7 @@ export function defaultKit(site = {}) {
     autoMedia: true,
     // ...and its photos are stock ones unless free AI photos are chosen
     autoPhotoSource: 'stock',
-    // Videos are spoken by default; off makes them with captions only (for watching with the sound off)
+    // Videos are spoken by default (a voice that is not set up is skipped); off makes them with captions only
     videoVoice: true,
     // ...and captioned by default; off leaves the footage, the logo and each scene's on-screen line
     videoCaptions: true,
@@ -208,6 +208,20 @@ function cleanLogo(logo) {
   const url = String(logo.url ?? '');
   if (!/\/api\/public\/media\/[0-9a-f]{32}\.(png|jpg|gif|webp)$/.test(url)) return null;
   return { url, width: Number(logo.width) || null, height: Number(logo.height) || null, name: String(logo.name ?? '').slice(0, 200) || null };
+}
+
+/**
+ * Why the kit's video voice cannot speak now, or null when it can. `ready` says which voice services are
+ * set up ({ google, sarvam, elevenlabs }). A video made automatically skips a voice that cannot speak and is
+ * captioned instead, until the voice is set up. Pure.
+ */
+export function voiceBlocker(kit, ready = {}) {
+  const provider = kit?.voice?.provider ?? 'google';
+  if (provider === 'google') return ready.google ? null : 'the Google voice needs the Google service account (Settings → SEO → Google)';
+  const name = provider === 'sarvam' ? 'Sarvam AI' : 'ElevenLabs';
+  if (!ready[provider]) return `the ${name} voice needs its API key (Settings → Marketing → Media)`;
+  if (!(Number(kit.premiumMonthlyUsd) > 0)) return `the ${name} voice is paid and the premium budget is 0 (Brand → Brand kit → Premium)`;
+  return null;
 }
 
 /** White or the kit's dark colour, whichever reads better on `background` (WCAG contrast). Pure. */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarClock, Check, ExternalLink, Film, ImagePlus, Loader2, RotateCcw, Send, Sparkles, Undo2, Upload, X } from 'lucide-react';
+import { CalendarClock, Check, ExternalLink, Film, ImageIcon, ImagePlus, Loader2, Plus, RotateCcw, Send, Sparkles, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,7 @@ import { timeAgo } from '@/lib/format';
 import { useAuth, useBlockedReason } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { humanize } from './fields';
+import { confirmAction } from '@/components/confirm';
 
 /**
  * Marketing agent, phase 4: what happens to a piece after the AI review.
@@ -594,16 +595,19 @@ export function ReachSection({ reach, last }) {
 }
 
 /**
- * The media a piece needs, with the real image or video attached, or controls to attach one: upload
- * from the computer, or a public link. `allowAdd` adds a slot for media the piece did not describe
- * (a post sent from Tools has none).
+ * The media a piece needs: each slot as a card, with the real image or video when it is there, else the
+ * brief for it and controls to attach one (upload from the computer, or a public link). `allowAdd` offers
+ * a slot for media the piece did not describe (a post sent from Tools has none).
  */
 export function MediaList({ siteId, content, onChanged, allowAdd = true }) {
   const editable = !LOCKED_STATUSES.has(content.status) && content.status !== 'generating';
   const media = content.media ?? [];
+  // A script is one video: an older piece with an empty slot per scene shows only the video's and a thumbnail
+  const shown = (item, index) => scriptSlotShown(content, item, index);
   const [urls, setUrls] = useState({});
   const [busy, setBusy] = useState(null);
   const [progress, setProgress] = useState(null);
+  const [adding, setAdding] = useState(false);
 
   const upload = async (index, file) => {
     if (!file) return;
@@ -613,6 +617,7 @@ export function MediaList({ siteId, content, onChanged, allowAdd = true }) {
     try {
       await api.uploadContentMedia(siteId, content.id, index, file, setProgress);
       toast.success('Uploaded');
+      setAdding(false);
       onChanged();
     } catch (err) {
       toast.error(err.message);
@@ -628,12 +633,23 @@ export function MediaList({ siteId, content, onChanged, allowAdd = true }) {
       await api.attachContentImage(siteId, content.id, index, url);
       toast.success(url ? 'Attached' : 'Removed');
       setUrls((current) => ({ ...current, [index]: '' }));
+      setAdding(false);
       onChanged();
     } catch (err) {
       toast.error(err.message);
     } finally {
       setBusy(null);
     }
+  };
+
+  const remove = async (index, item) => {
+    const what = item.kind === 'video' ? 'video' : 'image';
+    const ok = await confirmAction({
+      title: `Remove this ${what}?`,
+      description: `It comes off this piece${content.approvalStatus === 'approved' ? ', which goes back for approval' : ''}. Make it again or upload another any time.`,
+      confirmLabel: 'Remove',
+    });
+    if (ok) attach(index, null);
   };
 
   const controls = (index, label) => (
@@ -648,78 +664,187 @@ export function MediaList({ siteId, content, onChanged, allowAdd = true }) {
     />
   );
 
+  // Three or more pictures (a carousel's slides, a Story's frames) show as a grid of thumbnails, not a card each
+  const pictures = media.map((item, index) => ({ item, index })).filter(({ item }) => item.url && item.kind !== 'video');
+  const grid = pictures.length >= 3;
+
   return (
-    <ul className="space-y-1.5">
-      {media.map((item, index) => (
-        <li key={index} className="space-y-1.5 rounded-md bg-muted/40 p-2 text-[13px]">
-          {(item.description || item.aspectRatio) && (
-            <div>
-              <span className="font-medium">{humanize(item.type)}</span>
-              {item.aspectRatio && <span className="text-muted-foreground"> · {item.aspectRatio}</span>}
-              {item.description && <p>{item.description}</p>}
-              {item.altText && <p className="text-xs text-muted-foreground">Alt text: {item.altText}</p>}
-            </div>
-          )}
-          {item.url ? (
-            <div className="flex items-center gap-2">
-              {item.kind === 'video' ? (
-                item.format === 'mp4' ? (
-                  <video src={item.url} controls preload="metadata" playsInline className={cn('shrink-0 rounded border bg-black', item.height > item.width ? 'h-40 w-auto' : 'h-24 w-auto')} />
-                ) : (
-                  <span className="flex size-14 shrink-0 items-center justify-center rounded border bg-muted">
-                    <Film className="size-5 text-muted-foreground" />
-                  </span>
-                )
-              ) : (
-                <img src={item.url} alt={item.altText || ''} className="size-14 shrink-0 rounded border object-cover" loading="lazy" />
-              )}
-              <div className="min-w-0 flex-1 text-xs text-muted-foreground">
-                <a href={item.url} target="_blank" rel="noreferrer" className="block truncate hover:underline">
-                  {item.name ?? item.url}
+    <div className="space-y-2">
+      {grid && (
+        <div className="space-y-1.5 rounded-lg border bg-card p-2.5 text-[13px]">
+          <div className="flex items-center gap-2">
+            <ImageIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="font-medium">
+              {pictures.length} {humanize(pictures[0].item.type || 'image').toLowerCase()}s
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {[pictures[0].item.width && `${pictures[0].item.width}×${pictures[0].item.height}`, pictures[0].item.drawn && 'drawn in your brand kit'].filter(Boolean).join(' · ')}
+            </span>
+          </div>
+          <ol className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+            {pictures.map(({ item, index }, order) => (
+              <li key={index} className="group relative">
+                <a href={item.url} target="_blank" rel="noreferrer" title={item.altText || undefined}>
+                  <img src={item.url} alt={item.altText || ''} loading="lazy" className="w-full rounded-md border object-cover" style={{ aspectRatio: item.width && item.height ? `${item.width} / ${item.height}` : '4 / 5' }} />
                 </a>
-                <div>
-                  {item.kind === 'video'
-                    ? `video · ${item.format}${item.seconds ? ` · ${Math.round(item.seconds)}s` : ''}${item.size ? ` · ${(item.size / 1048576).toFixed(1)} MB` : ''}`
-                    : `${item.width}×${item.height} ${item.format}`}
-                </div>
-              </div>
-              {editable && (
-                <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" needs="write" disabled={busy === index} onClick={() => attach(index, null)}>
-                  Remove
-                </Button>
-              )}
-            </div>
-          ) : (
-            editable && controls(index, `${humanize(item.type)} ${index + 1}`)
-          )}
-        </li>
-      ))}
-      {editable && allowAdd && media.length < 20 && (
-        <li className="space-y-1.5 rounded-md border border-dashed p-2 text-[13px]">
-          <div className="font-medium">{media.length ? 'Add another image or video' : 'Add an image or video'}</div>
-          {controls(media.length, 'new media')}
-        </li>
+                <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[10px] font-medium text-white">{order + 1}</span>
+                {editable && (
+                  <Button
+                    size="icon"
+                    variant="secondary"
+                    className="absolute right-1 top-1 size-6 opacity-90 sm:opacity-0 sm:group-hover:opacity-100"
+                    aria-label={`Remove ${order + 1}`}
+                    needs="write"
+                    disabled={busy === index}
+                    onClick={() => remove(index, item)}
+                  >
+                    {busy === index ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
-    </ul>
+      {media.some((item, index) => shown(item, index) && !(grid && item.url && item.kind !== 'video')) && (
+        <ul className="space-y-2">
+          {media.map((item, index) => shown(item, index) && !(grid && item.url && item.kind !== 'video') && (
+            <li key={index} className={cn('rounded-lg p-2.5 text-[13px]', item.url ? 'border bg-card' : 'border border-dashed')}>
+              {item.url ? (
+                <AttachedMedia item={item} onRemove={editable ? () => remove(index, item) : null} busy={busy === index} />
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <MediaKindIcon item={item} />
+                    <span className="font-medium">{humanize(item.type)}</span>
+                    {item.aspectRatio && <span className="text-xs text-muted-foreground">{item.aspectRatio}</span>}
+                    <span className="ml-auto text-[11px] font-medium text-amber-700 dark:text-amber-400">Not made yet</span>
+                  </div>
+                  {item.description && <Brief text={item.description} />}
+                  {editable && controls(index, `${humanize(item.type)} ${index + 1}`)}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable && allowAdd && media.length < 20 &&
+        (adding ? (
+          <div className="space-y-2 rounded-lg border border-dashed p-2.5 text-[13px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">{media.length ? 'Add another image or video' : 'Add an image or video'}</span>
+              <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" aria-label="Close" onClick={() => setAdding(false)}>
+                <X className="size-3.5" />
+              </Button>
+            </div>
+            {controls(media.length, 'new media')}
+          </div>
+        ) : (
+          <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" needs="write" onClick={() => setAdding(true)}>
+            <Plus /> Add your own image or video
+          </Button>
+        ))}
+    </div>
   );
 }
 
-/** Upload from the computer (with progress) or attach a public link. */
+/**
+ * Whether a media slot is real media to make: for a script (one video), the first video slot, a thumbnail and
+ * anything attached; other empty slots are scene directions (the server's `oneVideoSlot`).
+ */
+export function scriptSlotShown(content, item, index) {
+  const scripted = (content.body?.scenes?.length ?? 0) > 0 || (content.body?.chapters?.length ?? 0) > 0;
+  if (!scripted || item.url || /thumbnail/i.test(`${item.type ?? ''} ${item.description ?? ''}`)) return true;
+  return index === (content.media ?? []).findIndex((entry) => !entry.url && /video|reel|short|clip|footage/i.test(entry.type ?? ''));
+}
+
+function MediaKindIcon({ item }) {
+  const Icon = item.kind === 'video' || /video|reel|short/i.test(item.type ?? '') ? Film : ImageIcon;
+  return <Icon className="size-4 shrink-0 text-muted-foreground" />;
+}
+
+/** What a slot asks for, two lines at most until it is opened. */
+function Brief({ text }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 160;
+  return (
+    <p className="text-xs text-muted-foreground">
+      <span className={cn(!open && long && 'line-clamp-2')}>{text}</span>
+      {long && (
+        <button type="button" className="mt-0.5 block font-medium text-foreground/70 hover:underline" onClick={() => setOpen((current) => !current)}>
+          {open ? 'Less' : 'The full brief'}
+        </button>
+      )}
+    </p>
+  );
+}
+
+/** An attached image or video: the picture itself, what it is, and how it was made. */
+function AttachedMedia({ item, onRemove, busy }) {
+  const tall = item.height > item.width;
+  const facts =
+    item.kind === 'video'
+      ? [item.format?.toUpperCase(), item.seconds ? `${Math.round(item.seconds)}s` : null, item.size ? `${(item.size / 1048576).toFixed(1)} MB` : null]
+      : [item.width && item.height ? `${item.width}×${item.height}` : null, item.format?.toUpperCase()];
+  const made = item.drawn?.template === 'video'
+    ? [item.drawn.voice ? 'voiceover' : 'no voice', item.drawn.captions ? 'captions' : null, item.drawn.music ? 'music' : null].filter(Boolean).join(', ')
+    : item.drawn
+      ? 'drawn in your brand kit'
+      : null;
+  return (
+    <div className="flex items-start gap-3">
+      {item.kind === 'video' ? (
+        item.format === 'mp4' ? (
+          <video src={item.url} controls preload="metadata" playsInline className={cn('shrink-0 rounded-md border bg-black', tall ? 'h-44 w-auto' : 'h-28 w-auto max-w-[60%]')} />
+        ) : (
+          <span className="flex size-16 shrink-0 items-center justify-center rounded-md border bg-muted">
+            <Film className="size-5 text-muted-foreground" />
+          </span>
+        )
+      ) : (
+        <a href={item.url} target="_blank" rel="noreferrer" className="shrink-0">
+          <img src={item.url} alt={item.altText || ''} className={cn('rounded-md border object-cover', tall ? 'h-28 w-auto' : 'h-20 w-auto max-w-40')} loading="lazy" />
+        </a>
+      )}
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="font-medium">{humanize(item.type || (item.kind === 'video' ? 'video' : 'image'))}</div>
+            <div className="text-xs text-muted-foreground">{facts.filter(Boolean).join(' · ')}</div>
+          </div>
+          {onRemove && (
+            <Button size="icon" variant="ghost" className="size-7 shrink-0 text-muted-foreground hover:text-destructive" aria-label="Remove" needs="write" disabled={busy} onClick={onRemove}>
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+            </Button>
+          )}
+        </div>
+        {made && <p className="text-xs text-muted-foreground">Made by the agent: {made}</p>}
+        {item.drawn?.voiceSkipped && <p className="text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-400">No voice: {item.drawn.voiceSkipped}.</p>}
+        {item.altText && <p className="line-clamp-2 text-xs text-muted-foreground">Alt text: {item.altText}</p>}
+        <a href={item.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+          Open <ExternalLink className="size-3" />
+        </a>
+      </div>
+    </div>
+  );
+}
+
+/** Upload from the computer (with progress) or attach a public link, in one row. */
 function AttachControls({ label, busy, progress, url, onUrl, onAttach, onUpload }) {
   const blocked = useBlockedReason('write');
   const uploading = busy && progress !== null;
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap gap-2">
         <label
           title={blocked ?? undefined}
           className={cn(
-            'inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-[13px] font-medium',
+            'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-background px-2.5 text-[13px] font-medium',
             blocked || busy ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted',
           )}
         >
           {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-          {uploading ? `Uploading ${Math.round(progress * 100)}%` : 'Upload from computer'}
+          {uploading ? `Uploading ${Math.round(progress * 100)}%` : 'Upload'}
           <input
             type="file"
             aria-label={`Upload ${label}`}
@@ -732,19 +857,18 @@ function AttachControls({ label, busy, progress, url, onUrl, onAttach, onUpload 
             }}
           />
         </label>
-        <span className="text-xs text-muted-foreground">or paste a public link</span>
+        <div className="flex min-w-0 flex-1 basis-full gap-2 sm:basis-64">
+          <Input aria-label={`Link for ${label}`} placeholder="or paste a public link (JPEG, PNG, MP4…)" value={url} onChange={(event) => onUrl(event.target.value)} className="h-8 min-w-0 text-[13px]" />
+          <Button size="sm" variant="outline" needs="write" disabled={busy || !url.trim()} onClick={onAttach}>
+            {busy && !uploading ? <Loader2 className="animate-spin" /> : <ImagePlus />} Attach
+          </Button>
+        </div>
       </div>
       {uploading && (
         <div className="h-1 overflow-hidden rounded bg-muted">
           <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
         </div>
       )}
-      <div className="flex gap-2">
-        <Input aria-label={`Link for ${label}`} placeholder="https://… (JPEG, PNG, MP4…)" value={url} onChange={(event) => onUrl(event.target.value)} className="h-8 min-w-0 text-[13px]" />
-        <Button size="sm" variant="outline" needs="write" disabled={busy || !url.trim()} onClick={onAttach}>
-          {busy && !uploading ? <Loader2 className="animate-spin" /> : <ImagePlus />} Attach
-        </Button>
-      </div>
     </div>
   );
 }

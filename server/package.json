@@ -8,6 +8,7 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "reset-admin": "node scripts/reset-admin.js",
+    "guide:voice": "node scripts/guide-voice.js",
     "test": "node --test"
   },
   "dependencies": {

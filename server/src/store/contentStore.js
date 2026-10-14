@@ -46,6 +46,8 @@ const content = defineTable({
     model: { column: 'model' },
     costUsd: { column: 'cost_usd', type: 'number' },
     error: { column: 'error' },
+    // Migration 025: the media agent's last attempt ({ status, kind, note, attempts, at })
+    mediaAgent: { column: 'media_agent', type: 'json' },
     createdBy: { column: 'created_by' },
     createdAt: { column: 'created_at', type: 'datetime' },
     updatedAt: { column: 'updated_at', type: 'datetime' },
@@ -74,7 +76,7 @@ export const CONTENT_LIST_FIELDS = [
   'platform', 'format', 'topic', 'title', 'media', 'hashtags', 'quality', 'status', 'approvalStatus',
   'approvedBy', 'approvedAt', 'approvedVersion', 'reviewNote', 'channelId',
   'scheduledDate', 'scheduledTime', 'timezone', 'publishAt', 'publishedAt', 'publishedUrl', 'externalId',
-  'version', 'provider', 'model', 'costUsd', 'error', 'createdBy', 'createdAt', 'updatedAt',
+  'version', 'provider', 'model', 'costUsd', 'error', 'mediaAgent', 'createdBy', 'createdAt', 'updatedAt',
 ];
 
 let active = { content: content.memory(), versions: versions.memory() };
