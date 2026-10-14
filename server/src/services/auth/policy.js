@@ -26,6 +26,8 @@ const RULES = [
   ['admin', new RegExp(`^PUT ${S}/automation$`)],
   // When, how often and how a site's AI agent calls people
   ['admin', new RegExp(`^PUT ${S}/calling/profile$`)],
+  // The site's n8n secret, for the panel's backend .env
+  ['admin', new RegExp(`^GET ${S}/calling/backend-settings$`)],
   // How a site receives what it publishes: where articles go, and the secret that sends them
   ['admin', new RegExp(`^(PUT|POST) ${S}/publishing(/test)?$`)],
   ['admin', new RegExp(`^(POST|PUT|PATCH|DELETE) ${S}/marketing/(connections|channels)(/|$)`)],

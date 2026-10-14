@@ -1,5 +1,6 @@
 import {
   addKnowledge,
+  backendSettings,
   buildKnowledge,
   callingStatus,
   callNow,
@@ -28,6 +29,13 @@ export const callingController = {
   /** GET — what is set up, what is missing, this week's numbers, the hook addresses and the settings. */
   async status(req, res) {
     res.json(await callingStatus(await findSite(req.params.id)));
+  },
+
+  /** GET /backend-settings — the n8n address and secret for the panel's backend .env (admins; audited). */
+  async backendSettings(req, res) {
+    const settings = await backendSettings(await findSite(req.params.id), req.actor);
+    res.set('Cache-Control', 'no-store');
+    res.json(settings);
   },
 
   /** PUT /profile — calling hours, attempts, categories, follow-ups, the fallback line. */

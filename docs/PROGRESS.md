@@ -433,7 +433,17 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 captured from the real app, narrated in Indian English by Sarvam (captions kept on screen) ([HELP_CENTER.md](HELP_CENTER.md)).
 **Next:** review the guides and videos with the team, then commit.
 
-**AI calling agent: Phases 1b and 3a done (2026-10-13), not committed.** The n8n workflow has a calling branch
+**AI calling agent: connected to the panel's backend (2026-10-14).** Scope for the pilot: enquiry → AI
+call (from 7965801284 or another existing Smartflo number, the senior's choice, not a 1600-series number) → result as a
+panel remark, with missed calls retried; WhatsApp/SMS follow-ups are later work and off by default. `tommyfury-backend`
+branch `feature/ai-calling-hook` (from `server`, for the senior to review and deploy): `utils/aiCalling.js` posts each new
+enquiry to n8n after `/quote` and the 13 per-type forms save (background, 5 s timeout, never affects the response, skips a
+refused IRDAI consent, no KYC fields), and `POST /api/calling/remark` saves the AI's remark against the right table's row;
+both use `N8N_CALLING_URL` / `N8N_CALLING_SECRET` (+ optional `N8N_CALLING_REMARK_USER_ID`). RankScope: the n8n remark step
+posts `{ source_table, source_id, remark }` with the workflow's Header Auth; AI calling shown again. **Next:** Tata enables
+the VOICE Bot (asked by the senior), Click to Call Support and webhooks; deploy both; keys in `voice-agent/.env`; test calls.
+
+**AI calling agent: Phases 1b and 3a done (2026-10-13), committed in e69f16a.** The n8n workflow has a calling branch
 (enquiry → RankScope; missed-call WhatsApp via Meta's WhatsApp Cloud API + SMS to a provider URL; result → panel remark;
 addresses in its "Calling settings" node; one-click setup marks `features: 'calling'`). The voice agent is `voice-agent/`
 (Node, `npm run voice`, its own `.env`): Smartflo's VOICE Bot connects to `/smartflo`; **pipeline is the primary engine**
@@ -1289,3 +1299,12 @@ proposed and not built.
   the media section is back as it was (the one-line fold was reverted at the user's request; the thumbnail grid stays).
   A video scene with nothing of its own now borrows an unused clip or photo from a nearby scene, else the nearest
   scene's picture, instead of 14 seconds of bare background. 742 + 16 tests pass.
+- **2026-10-14 (AI calling to the panel's backend):** `tommyfury-backend` gets `utils/aiCalling.js` (new enquiries to n8n
+  from `/quote` and the shared per-type store, in the background) and `POST /api/calling/remark` (n8n's secret; the remark
+  on the row's own table), checked with http and db stubbed (10 checks). RankScope's n8n remark step uses the workflow's
+  secret and sends `{ source_table, source_id, remark }`; WhatsApp/SMS follow-ups off by default; AI calling shown again.
+  742 + 16 tests pass.
+- **2026-10-14 (the backend's .env from RankScope):** AI calling → Setup step 5, "Your panel's backend: two lines for its .env":
+  admins press Show and copy `N8N_CALLING_URL` (n8n's public address + the site's webhook path; null when that address is
+  localhost) and `N8N_CALLING_SECRET` (the site's sealed n8n secret, also Smartflo's webhook header). Each reveal is audited
+  and the answer is `no-store`. Checked at 1440/390. 743 + 16 tests pass.

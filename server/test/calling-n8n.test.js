@@ -4,7 +4,8 @@ import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { starterWorkflow } from '../src/integrations/n8n/workflow.js';
-import { saveProfile, sendFollowups } from '../src/services/calling/index.js';
+import { backendSettings, saveProfile, sendFollowups } from '../src/services/calling/index.js';
+import { auditStore } from '../src/store/auditStore.js';
 import { connectWithToken } from '../src/services/marketing/publishing/connections.js';
 import { _resetVaultKey } from '../src/services/vault/index.js';
 import { callingStore } from '../src/store/callingStore.js';
@@ -75,12 +76,11 @@ describe('calling: the n8n workflow step', () => {
     assert.match(refused.error, /whatsapp: Template not approved/);
   });
 
-  test("the remark goes to the enquiry's own row", () => {
+  test("the remark goes to the enquiry's own row, with the workflow's own secret", () => {
     const remark = byName('Calling: add the remark in the panel');
+    assert.equal(remark.parameters.genericAuthType, 'httpHeaderAuth');
     const body = evaluate(remark.parameters.jsonBody, { body: { call: { enquiryRef: 'health_insurance_quotes:42' }, remark: 'AI call: callback.' } });
-    assert.equal(body.register_id, '42');
-    assert.equal(body.source_table, 'health_insurance_quotes');
-    assert.equal(body.remark, 'AI call: callback.');
+    assert.deepEqual(body, { source_id: '42', source_table: 'health_insurance_quotes', remark: 'AI call: callback.' });
   });
 });
 
@@ -109,7 +109,7 @@ describe('calling: follow-ups through a stand-in n8n', () => {
     const connection = await connectWithToken(site, 'n8n', { webhookPath: '/webhook/rankscope-publish', secret: SECRET, accounts: [{ platform: 'facebook', name: 'Page', targetId: '111' }] }, { type: 'user', username: 'tester' });
     const row = await publishingStore.connections.get(site.id, connection.id);
     await publishingStore.connections.update(site.id, connection.id, { settings: { ...row.settings, n8n: { managed: true, features: ['calling'] } } });
-    await saveProfile(site, { followups: { whatsappTemplate: 'missed_call', smsText: 'Hi {name}', smsTemplateId: '1107161234567890' } }, null);
+    await saveProfile(site, { followups: { whatsapp: true, sms: true, whatsappTemplate: 'missed_call', smsText: 'Hi {name}', smsTemplateId: '1107161234567890' } }, null);
   });
 
   after(() => {
@@ -131,5 +131,24 @@ describe('calling: follow-ups through a stand-in n8n', () => {
     assert.equal(byChannel.whatsapp.status, 'sent');
     assert.equal(byChannel.sms.status, 'failed');
     assert.match(byChannel.sms.error, /SMS provider/);
+  });
+
+  test("the panel backend's two .env values: n8n's public address and the site's secret, each reveal audited", async () => {
+    const editorUrl = config.n8n.editorUrl;
+    config.n8n.editorUrl = 'https://n8n.example.com';
+    try {
+      const shown = await backendSettings(site, { type: 'user', username: 'admin' });
+      assert.deepEqual(shown, { url: 'https://n8n.example.com/webhook/rankscope-publish', path: '/webhook/rankscope-publish', secret: SECRET });
+      const events = await auditStore.list({ siteId: site.id });
+      const reveal = events.find((event) => event.action === 'calling.backend-settings.reveal');
+      assert.ok(reveal, 'the reveal is in the audit trail');
+      assert.ok(!JSON.stringify(reveal).includes(SECRET), 'never the secret itself');
+      config.n8n.editorUrl = 'http://localhost:5678';
+      assert.equal((await backendSettings(site, null)).url, null, "n8n's address on this server is not the backend's");
+    } finally {
+      config.n8n.editorUrl = editorUrl;
+    }
+    const bare = await siteStore.create({ domain: `bare-${Date.now()}.example.com`, name: 'Bare', categories: [], competitors: [] });
+    await assert.rejects(backendSettings(bare, null), (error) => error.status === 409 && /not connected/.test(error.message));
   });
 });

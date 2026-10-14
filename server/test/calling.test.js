@@ -177,12 +177,16 @@ describe('calling: after Smartflo reports', () => {
   });
 
   test('follow-ups come from the profile, never invented; a channel not set up says why', () => {
-    const none = followupMessages({ call: { phone: '9876543210', name: 'Asha' }, profile: DEFAULT_PROFILE, brandName: 'Acme', categoryLabel: 'Health' });
+    const off = followupMessages({ call: { phone: '9876543210', name: 'Asha' }, profile: DEFAULT_PROFILE, brandName: 'Acme', categoryLabel: 'Health' });
+    assert.match(off.whatsapp.skip, /off/, 'off by default');
+    assert.match(off.sms.skip, /off/);
+    const on = { ...DEFAULT_PROFILE.followups, whatsapp: true, sms: true };
+    const none = followupMessages({ call: { phone: '9876543210', name: 'Asha' }, profile: { ...DEFAULT_PROFILE, followups: on }, brandName: 'Acme', categoryLabel: 'Health' });
     assert.match(none.whatsapp.skip, /template/);
     assert.match(none.sms.skip, /DLT/);
     const set = followupMessages({
       call: { phone: '9876543210', name: 'Asha' },
-      profile: { ...DEFAULT_PROFILE, followups: { ...DEFAULT_PROFILE.followups, whatsappTemplate: 'missed_call', smsText: 'Hi {name}, {brand} tried to call you about {category}.', smsTemplateId: '1107161234567890' } },
+      profile: { ...DEFAULT_PROFILE, followups: { ...on, whatsappTemplate: 'missed_call', smsText: 'Hi {name}, {brand} tried to call you about {category}.', smsTemplateId: '1107161234567890' } },
       brandName: 'Acme',
       categoryLabel: 'Health insurance',
     });
@@ -429,6 +433,7 @@ describe('calling: access', () => {
     assert.equal(levelFor('POST', '/api/sites/abc/calling/calls/x/call-now'), 'approve');
     assert.equal(levelFor('POST', '/api/sites/abc/calling/knowledge'), 'write');
     assert.equal(levelFor('GET', '/api/sites/abc/calling'), 'read');
+    assert.equal(levelFor('GET', '/api/sites/abc/calling/backend-settings'), 'admin', 'the n8n secret is an admin\'s');
   });
 
   test('the voice hook refuses a missing or wrong token', async () => {

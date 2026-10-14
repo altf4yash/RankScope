@@ -31,7 +31,8 @@ export const DEFAULT_PROFILE = Object.freeze({
   agentName: '',
   categories: [],
   fallbackLine: DEFAULT_FALLBACK_LINE,
-  followups: { whatsapp: true, sms: true, whatsappTemplate: '', whatsappLanguage: 'en', smsText: '', smsTemplateId: '' },
+  // WhatsApp and SMS after a missed call are later work (2026-10-14): off until a site switches them on
+  followups: { whatsapp: false, sms: false, whatsappTemplate: '', whatsappLanguage: 'en', smsText: '', smsTemplateId: '' },
   excludedUrls: [],
 });
 
