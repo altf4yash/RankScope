@@ -4,7 +4,7 @@ import path from 'node:path';
 import { logger } from '../../../utils/logger.js';
 import { HttpError } from '../../../utils/errors.js';
 import { editableContent, mediaPosition, setMedia, stripAttachment } from '../content/index.js';
-import { assetsFor, getKit } from '../media/index.js';
+import { assetsFor, getKit, voiceServices } from '../media/index.js';
 import { downloadClip, downloadPhoto, searchClips, searchPhotos } from '../media/pixabay.js';
 import { renderJpeg, renderPng } from '../media/render.js';
 import { cardHtml } from '../media/templates.js';
@@ -15,11 +15,12 @@ import { pickScenes } from './scenes.js';
 import { ffmpeg } from './ffmpeg.js';
 import { backdropHtml, captionHtml, kineticCaptionHtml, sceneOverlayHtml } from './overlays.js';
 import { captionChunks, KINETIC_MAX_FRAMES, kineticFrames, readingSeconds, videoPlan } from './plan.js';
-import { synthesize } from './tts.js';
+import { synthesize, voiceFor } from './tts.js';
 import { aiClip, clipDuration, isFalConfigured } from '../premium/fal.js';
 import { DEFAULT_ELEVEN_VOICE, elevenMusic, elevenSpeak, isElevenConfigured } from '../premium/eleven.js';
 import { assertBudget, estimateVideo, prices, recordSpend, voicePrice } from '../premium/index.js';
-import { isSarvamConfigured, SARVAM_MODEL, sarvamSpeak } from '../premium/sarvam.js';
+import { SARVAM_MODEL, sarvamSpeak } from '../premium/sarvam.js';
+import { voiceBlocker } from '../media/kit.js';
 import { config } from '../../../config/index.js';
 
 /**
@@ -41,15 +42,17 @@ let queue = Promise.resolve();
 const CLIP_SECONDS = 7;
 const END_CARD_SECONDS = 2.5;
 
-const publicJob = (job) => (job ? { id: job.id, contentId: job.contentId, status: job.status, step: job.step, progress: job.progress, error: job.error, startedAt: job.startedAt, finishedAt: job.finishedAt, seconds: job.seconds ?? null, voice: job.voice, captions: job.captions, hook: job.hook, music: job.music, musicSource: job.musicSource ?? null, track: job.track ? { name: job.track.name, mood: job.track.mood } : null, estimateUsd: job.estimateUsd ?? 0, spentUsd: job.spentUsd ?? 0 } : null);
+const publicJob = (job) => (job ? { id: job.id, contentId: job.contentId, status: job.status, step: job.step, progress: job.progress, error: job.error, startedAt: job.startedAt, finishedAt: job.finishedAt, seconds: job.seconds ?? null, voice: job.voice, voiceSkipped: job.voiceSkipped ?? null, captions: job.captions, hook: job.hook, music: job.music, musicSource: job.musicSource ?? null, track: job.track ? { name: job.track.name, mood: job.track.mood } : null, estimateUsd: job.estimateUsd ?? 0, spentUsd: job.spentUsd ?? 0 } : null);
 
 /** The latest video job for a piece, or null. */
 export const videoJob = (contentId) => publicJob(jobs.get(contentId));
 
 /** For tests: replace the voice and the footage search (no network, no spend). */
-let services = { synthesize, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic };
+let services = { synthesize, voiceCheck: voiceFor, voiceReady: voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic };
 export function _useVideoServices(overrides) {
-  services = { synthesize, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, ...overrides };
+  // A test that stubs the voice never asks Google whether it can speak, and every voice is ready
+  const stubbed = Boolean(overrides.synthesize);
+  services = { synthesize, voiceCheck: stubbed ? async () => null : voiceFor, voiceReady: stubbed ? () => ({ google: true, sarvam: true, elevenlabs: true }) : voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, ...overrides };
 }
 
 /**
@@ -59,35 +62,58 @@ export function _useVideoServices(overrides) {
  * default applies only when its service is set up. Premium is estimated and checked against the month's
  * budget here, so an over-budget video is refused at once rather than failing half-way.
  */
-export async function startVideo(site, contentId, actor, { voice, captions, hook, music } = {}) {
+export async function startVideo(site, contentId, actor, { voice, captions, hook, music, onFinish = null } = {}) {
   const { row } = await editableContent(site, contentId);
   const plan = videoPlan(row, { categories: site.categories ?? [] });
   const running = jobs.get(contentId);
   if (running && ['queued', 'running'].includes(running.status)) return publicJob(running);
   const { kit } = await getKit(site);
-  const withVoice = voice === undefined ? kit.videoVoice !== false : Boolean(voice);
-  const withCaptions = captions === undefined ? kit.videoCaptions !== false : Boolean(captions);
+  // The kit's voice speaks only when it can: one not set up (or a paid one with no budget left) is skipped,
+  // and the video is captioned instead, until it is. A voice a person asks for by name must work or say why.
+  const autoVoice = voice === undefined;
+  let withVoice = autoVoice ? kit.videoVoice !== false : Boolean(voice);
+  let voiceSkipped = withVoice ? voiceBlocker(kit, services.voiceReady()) : null;
+  if (voiceSkipped && !autoVoice) throw new HttpError(409, `No voiceover: ${voiceSkipped}.`);
+  if (voiceSkipped) withVoice = false;
+  let withCaptions = captions === undefined ? kit.videoCaptions !== false : Boolean(captions);
+  // A silent video without captions would say nothing
+  if (voiceSkipped) withCaptions = true;
   const withHook = hook === undefined ? Boolean(kit.videoHookClip) && isFalConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(hook);
   // Music: a track from the site's own library (free), or an original one by ElevenLabs (paid)
   const musicSource = musicSourceFor(kit, music, { eleven: isElevenConfigured() && kit.premiumMonthlyUsd > 0 });
-  if (musicSource === 'missing') throw new HttpError(409, 'Background music needs tracks in the music library (Brand → Brand kit → Music for videos), or the ElevenLabs key and a premium budget.');
+  if (musicSource === 'missing') throw new HttpError(409, 'Background music needs tracks in the music library (Brand → Brand kit → Video → Music for videos), or the ElevenLabs key and a premium budget.');
   const withMusic = Boolean(musicSource);
   const paidMusic = musicSource === 'elevenlabs';
   const track = musicSource === 'library' ? pickTrack(kit.music, { mood: moodFor([row.title, ...plan.scenes.map((scene) => scene.narration)].join(' ')), key: contentId }) : null;
-  // A paid voice (ElevenLabs, Sarvam) counts against the month's premium budget; Google's is free
-  const voiceProvider = withVoice ? kit.voice?.provider ?? 'google' : null;
-  const premiumVoice = voiceProvider === 'elevenlabs' || voiceProvider === 'sarvam';
   if (withHook && !isFalConfigured()) throw new HttpError(409, 'The AI opening clip needs the fal.ai API key (Settings → Marketing → Media).');
-  if ((paidMusic || voiceProvider === 'elevenlabs') && !isElevenConfigured()) throw new HttpError(409, `${paidMusic ? 'Background music by ElevenLabs' : 'The ElevenLabs voice'} needs the ElevenLabs API key (Settings → Marketing → Media).`);
-  if (voiceProvider === 'sarvam' && !isSarvamConfigured()) throw new HttpError(409, 'The Sarvam voice needs the Sarvam AI API key (Settings → Marketing → Media).');
-  const plannedSeconds = plan.scenes.reduce((sum, scene) => sum + (withVoice ? Math.max(scene.seconds, scene.narration.length / 15) : readingSeconds(scene)), 0) + END_CARD_SECONDS;
-  const estimateUsd = estimateVideo({
-    hookSeconds: withHook ? Number.parseInt(clipDuration(plan.scenes[0]?.seconds ?? 4), 10) : 0,
-    musicSeconds: paidMusic ? plannedSeconds : 0,
-    voiceCharacters: premiumVoice ? plan.scenes.reduce((sum, scene) => sum + scene.narration.length, 0) : 0,
-  }, { ...prices(), voicePerThousandChars: voicePrice(voiceProvider) });
-  if (estimateUsd > 0) await assertBudget(site, estimateUsd, 'This video\'s premium options');
-  const job = { id: randomUUID(), contentId, status: 'queued', step: 'Waiting for the video before it', progress: 0, error: null, startedAt: new Date().toISOString(), finishedAt: null, voice: withVoice, captions: withCaptions, hook: withHook, music: withMusic, musicSource, track, estimateUsd, spentUsd: 0 };
+  if (paidMusic && !isElevenConfigured()) throw new HttpError(409, 'Background music by ElevenLabs needs the ElevenLabs API key (Settings → Marketing → Media).');
+  // A paid voice (ElevenLabs, Sarvam) counts against the month's premium budget; Google's is free
+  const estimateWith = (spoken) => {
+    const provider = spoken ? kit.voice?.provider ?? 'google' : null;
+    const paidVoice = provider === 'elevenlabs' || provider === 'sarvam';
+    const plannedSeconds = plan.scenes.reduce((sum, scene) => sum + (spoken ? Math.max(scene.seconds, scene.narration.length / 15) : readingSeconds(scene)), 0) + END_CARD_SECONDS;
+    return estimateVideo({
+      hookSeconds: withHook ? Number.parseInt(clipDuration(plan.scenes[0]?.seconds ?? 4), 10) : 0,
+      musicSeconds: paidMusic ? plannedSeconds : 0,
+      voiceCharacters: paidVoice ? plan.scenes.reduce((sum, scene) => sum + scene.narration.length, 0) : 0,
+    }, { ...prices(), voicePerThousandChars: voicePrice(provider) });
+  };
+  let estimateUsd = estimateWith(withVoice);
+  if (estimateUsd > 0) {
+    try {
+      await assertBudget(site, estimateUsd, 'This video\'s premium options');
+    } catch (err) {
+      // Over the month's budget because of the paid voice: an automatic video goes without it
+      const unvoiced = withVoice && autoVoice ? estimateWith(false) : null;
+      if (unvoiced === null || unvoiced === estimateUsd) throw err;
+      if (unvoiced > 0) await assertBudget(site, unvoiced, 'This video\'s premium options');
+      voiceSkipped = `the paid voice is over this month's premium budget (${err.message})`;
+      withVoice = false;
+      withCaptions = true;
+      estimateUsd = unvoiced;
+    }
+  }
+  const job = { id: randomUUID(), contentId, status: 'queued', step: 'Waiting for the video before it', progress: 0, error: null, startedAt: new Date().toISOString(), finishedAt: null, voice: withVoice, autoVoice, voiceSkipped, captions: withCaptions, hook: withHook, music: withMusic, musicSource, track, estimateUsd, spentUsd: 0, onFinish };
   jobs.set(contentId, job);
   queue = queue.then(() => run(job, site, contentId, plan, actor)).catch(() => {});
   return publicJob(job);
@@ -126,8 +152,21 @@ async function run(job, site, contentId, plan, actor) {
     let aiScenes = 0;
     const stockPhotos = [];
     // What each scene shows, chosen here: stock footage that matches the line, else a matching stock photo,
-    // else a free AI photo of the line, else a photo of what the piece is about, else the brand background
+    // else a free AI photo of the line (when the kit chose free AI photos), else a photo of what the piece is
+    // about, else the brand background
     step(job, 'Choosing the scenes', 3);
+    // Google's voice can be set up (the service account) yet switched off (the Text-to-Speech API): asked once
+    // here, so an automatic video goes without a voice instead of failing at its first scene
+    if (job.voice && job.autoVoice && (kit.voice?.provider ?? 'google') === 'google') {
+      try {
+        await services.voiceCheck(kit.voice ?? {});
+      } catch (err) {
+        if (err?.status !== 409) throw err;
+        job.voice = false;
+        job.captions = true;
+        job.voiceSkipped = err.message.replace(/\.$/, '');
+      }
+    }
     const chosen = await pickScenes(site, contentId, plan, kit, actor, { search: services.searchClips, photoSearch: services.searchPhotos, photoDownload: services.downloadPhoto });
 
     for (const [index, scene] of plan.scenes.entries()) {
@@ -298,12 +337,14 @@ async function run(job, site, contentId, plan, actor) {
           type: base.type || 'video',
           aspectRatio: frame.aspect,
           ...stored,
-          drawn: { template: 'video', scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, captions: job.captions, characters, clips: clipIds, photos: stockPhotos, aiScenes, ...(job.music && job.musicSource === 'library' ? { music: { source: 'library', name: job.track.name, mood: job.track.mood, from: job.track.source || null, licenceUrl: job.track.licenceUrl || null } } : {}), ...(job.hook || (job.music && job.musicSource === 'elevenlabs') || job.spentUsd ? { premium: { hook: job.hook, music: job.music && job.musicSource === 'elevenlabs', costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
+          drawn: { template: 'video', scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, ...(job.voiceSkipped ? { voiceSkipped: job.voiceSkipped } : {}), captions: job.captions, characters, clips: clipIds, photos: stockPhotos, aiScenes, ...(job.music && job.musicSource === 'library' ? { music: { source: 'library', name: job.track.name, mood: job.track.mood, from: job.track.source || null, licenceUrl: job.track.licenceUrl || null } } : {}), ...(job.hook || (job.music && job.musicSource === 'elevenlabs') || job.spentUsd ? { premium: { hook: job.hook, music: job.music && job.musicSource === 'elevenlabs', costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
           // An AI-made clip is marked: Meta and YouTube ask for realistic AI media to be labelled
           ...(job.hook || aiScenes ? { aiGenerated: true } : {}),
           ...(clipIds.length || stockPhotos.length ? { credit: { source: 'Pixabay' } } : {}),
         };
-        return position === media.length ? [...media, item] : media.map((entry, i) => (i === position ? item : entry));
+        const next = position === media.length ? [...media, item] : media.map((entry, i) => (i === position ? item : entry));
+        // Pieces written before the writer kept one video slot have one per scene: the video stands for them all
+        return next.filter((entry, i) => i === position || entry.url || /thumbnail/i.test(`${entry.type ?? ''} ${entry.description ?? ''}`));
       },
       actor,
       { action: 'marketing.content.video', describe: () => ({ summary: `Made a ${Math.round(stored.seconds)}-second video for`, details: { scenes: plan.scenes.length, characters, clips: clipIds.length } }) },
@@ -318,5 +359,7 @@ async function run(job, site, contentId, plan, actor) {
   } finally {
     job.finishedAt = new Date().toISOString();
     await rm(work, { recursive: true, force: true }).catch(() => {});
+    // The media agent records how its video went
+    if (job.onFinish) await Promise.resolve(job.onFinish(publicJob(job))).catch((err) => logger.warn(`video ${job.id}: ${err.message}`));
   }
 }

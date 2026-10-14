@@ -1259,3 +1259,22 @@ proposed and not built.
   neutral default are replaced. TommyAndFurry: logo from its JSON-LD, primary #0a773c, accent #d82813 (the logo's red).
   Also: the reveal plays once, answered cards stay done (`data.done` on the message), the chat opens at the latest
   message, Coffee fills the Publishing accounts and reads the publishing setup.
+- **2026-10-14 (media agent finishes what it starts):** Found live: two pieces reached approval with no media and no
+  trace (failures were only logged; a dev-server restart killed the video job). The media agent now records each
+  attempt on the piece (migration 025 `media_agent`), a free `media` scheduler task (continuous) remakes what is
+  missing, and the piece's media shows "Ready to publish" / "Being made" / why it failed, with "Try again now".
+  A voice that is not set up (or a paid one with no budget) is skipped and the video captioned instead; video scenes
+  use free AI photos only when the brand kit chose them. A Reel written with a slot per scene now keeps one video slot.
+  Pixabay photo downloads retry on 429; a card falls back to the poster without a photo. UI: the piece's media
+  section is compact cards with the make tools folded away once ready; Brand kit is four tabs (Look, Automatic media,
+  Video, Premium), with the voice choice moved from Premium to Video. 741 + 16 tests pass; screenshots at 1440 and 390.
+- **2026-10-14 (as posted):** A piece's Preview now shows it as its network will: Instagram feed and carousel (swipe,
+  counter, dots, caption cut at 125 characters), Facebook, LinkedIn (document carousel with a page bar), YouTube (player,
+  title, channel, description), X, Google Business, a Reel/Short phone screen and a Story, built from the exact posted
+  caption (`caption` in the content view) and the brand kit's logo and handle (`identity`). "Full text" / "Script and
+  text" still shows everything. Compact: under the preview, ready media folds to one line, three or more pictures show
+  as a thumbnail grid, and "Written from" folds to one line. Checked at 1440 and 390 with no sideways scroll.
+- **2026-10-14 (compact preview, no empty scenes):** The network preview is compact (smaller cards, text and icons);
+  the media section is back as it was (the one-line fold was reverted at the user's request; the thumbnail grid stays).
+  A video scene with nothing of its own now borrows an unused clip or photo from a nearby scene, else the nearest
+  scene's picture, instead of 14 seconds of bare background. 742 + 16 tests pass.

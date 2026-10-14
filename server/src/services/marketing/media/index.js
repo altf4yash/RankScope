@@ -8,11 +8,14 @@ import { imageInfo } from '../publishing/media.js';
 import { readStored, storeAudio, storeBuffer, storeUpload } from '../publishing/uploads.js';
 import { mediaSeconds } from '../video/ffmpeg.js';
 import { MUSIC_MOODS, MUSIC_SOURCES } from '../video/music.js';
-import { CAPTION_STYLES, MUSIC_MAX, PHOTO_SOURCES, cleanKit, defaultKit, FONTS, kitWarnings, SARVAM_SPEAKERS, sizeFor, SIZES, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
+import { CAPTION_STYLES, MUSIC_MAX, PHOTO_SOURCES, cleanKit, defaultKit, FONTS, kitWarnings, SARVAM_SPEAKERS, sizeFor, SIZES, voiceBlocker, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
 import { config } from '../../../config/index.js';
 import { downloadPhoto, isPixabayConfigured, searchPhotos } from './pixabay.js';
 import { assertBudget, freePhotosToday, prices, recordSpend } from '../premium/index.js';
 import { aiPhoto } from '../premium/fal.js';
+import { isElevenConfigured } from '../premium/eleven.js';
+import { isSarvamConfigured } from '../premium/sarvam.js';
+import { loadServiceAccount } from '../../google/auth.js';
 import { cloudflarePhoto, isCloudflareConfigured } from './cloudflare.js';
 import { contentStore } from '../../../store/contentStore.js';
 import { specFor } from '../content/platforms.js';
@@ -89,8 +92,14 @@ export async function getKit(site) {
     templates: Object.entries(CARD_TEMPLATES).map(([id, label]) => ({ id, label })),
     pixabay: isPixabayConfigured(),
     cloudflare: isCloudflareConfigured(),
+    // Which video voices can speak now, and why the chosen one cannot (videos skip it until then)
+    voiceServices: voiceServices(),
+    voiceBlocked: voiceBlocker(kit, voiceServices()),
   };
 }
+
+/** The video voices that are set up: Google (the service account), Sarvam and ElevenLabs (their keys). */
+export const voiceServices = () => ({ google: Boolean(loadServiceAccount()), sarvam: isSarvamConfigured(), elevenlabs: isElevenConfigured() });
 
 async function writeKit(site, kit, actor, summary) {
   const row = await kitRow(site);

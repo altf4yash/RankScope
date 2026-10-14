@@ -86,6 +86,7 @@ export function createMarketingRouter() {
   router.post('/content/:contentId/visuals', media.visuals);
   router.post('/content/:contentId/visuals/ai-options', media.aiPhotoOptions);
   router.post('/content/:contentId/video', media.startVideo);
+  router.post('/content/:contentId/auto-media', media.autoMedia);
   router.get('/content/:contentId/photos', media.suggestPhotos);
   router.get('/content/:contentId/video', media.videoJob);
 

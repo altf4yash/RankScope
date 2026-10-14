@@ -18,9 +18,12 @@ import { MOTIONS } from './compose.js';
  *
  *   stock       a Pixabay clip whose tags name most of the scene's own words (`isStrongMatch`)
  *   stockPhoto  a Pixabay photo matching the scene's own words (far more photos than videos), moved slowly
- *   photo       a free AI photo made for that scene's line (Cloudflare, the photographer's brief), moved
+ *   photo       a free AI photo made for that scene's line (Cloudflare, the photographer's brief), moved;
+ *               only when the brand kit's photos are "free AI photos" (`autoPhotoSource: 'free-ai'`)
  *   stockPhoto  a Pixabay photo of what the whole piece is about (`pieceSubject`), for a line naming nothing
- *   backdrop    the brand background, only when all of that fails; never a loosely matching clip
+ *   borrowed    a clip or photo that matched a nearby scene and is unused, else the nearest scene's picture
+ *               again (`borrowFromNeighbours`): the same piece, so on topic
+ *   backdrop    the brand background, only when the whole piece found nothing; never a loosely matching clip
  *
  * Pixabay allows ~100 calls a minute: photos are searched only for scenes without a clip, the second
  * orientation only when the first found too few, and downloads go one at a time with a retry on 429.
@@ -215,7 +218,7 @@ export async function pickScenes(site, contentId, plan, kit, actor, { search = s
     });
   await withStockPhotos(true);
 
-  if (isCloudflareConfigured()) {
+  if (kit.autoPhotoSource === 'free-ai' && isCloudflareConfigured()) {
     await inBatches(scenes.filter((entry) => !entry.pick), PHOTO_CONCURRENCY, async (entry) => {
       const scene = plan.scenes.find((item) => item.index === entry.index);
       entry.pick = await aiPhoto(site, contentId, scene, plan.frame, kit, sceneSubject(scene, fallback), actor).catch((err) => {
@@ -226,6 +229,44 @@ export async function pickScenes(site, contentId, plan, kit, actor, { search = s
   }
   // No AI photo (the day's allowance used up, or none set up): a stock photo of what the piece is about
   await withStockPhotos(false);
+  await borrowFromNeighbours(scenes, usedPhotos, photoDownload);
   for (const entry of scenes) if (!entry.pick) entry.pick = { kind: 'backdrop' };
   return scenes;
+}
+
+/** Other scenes, nearest first (the one before, the one after, then further out). Pure. */
+export function nearestFirst(scenes, entry) {
+  return scenes.filter((other) => other !== entry).sort((a, b) => Math.abs(a.index - entry.index) - Math.abs(b.index - entry.index) || a.index - b.index);
+}
+
+/**
+ * A scene that still has nothing gets footage from the same piece rather than the bare brand background
+ * (found live, 2026-10-14: a Reel showed only the background for 14 seconds, its line "four quick text cards:
+ * valid licence, no intoxication…" naming nothing to film). In order: a clip that matched a nearby scene and
+ * is not used, a photo that matched a nearby scene and is not used, then the nearest scene's own picture again
+ * (a still moves differently in each scene). Every one matched a scene of this piece, so it is on topic.
+ */
+async function borrowFromNeighbours(scenes, usedPhotos, photoDownload) {
+  const usedClipIds = () => new Set(scenes.flatMap((entry) => (entry.pick?.kind === 'stock' ? [entry.pick.clip.id] : [])));
+  for (const entry of scenes.filter((item) => !item.pick)) {
+    const near = nearestFirst(scenes, entry);
+    const taken = usedClipIds();
+    const clip = near.flatMap((other) => other.clips ?? []).find((candidate) => candidate.strong && !taken.has(candidate.id));
+    if (clip) {
+      entry.pick = { kind: 'stock', clip, borrowed: true };
+      continue;
+    }
+    for (const photo of near.flatMap((other) => (other.photos ?? []).filter((candidate) => candidate.strong && !usedPhotos.has(candidate.id))).slice(0, 3)) {
+      usedPhotos.add(photo.id);
+      entry.pick = await stockPhoto(photo, photoDownload).catch((err) => {
+        logger.warn(`video scenes: scene ${entry.index + 1} borrowed photo ${photo.id}: ${err.message}`);
+        return null;
+      });
+      if (entry.pick) break;
+    }
+    if (entry.pick) continue;
+    // Stills first: the same photo with another camera move reads as a new shot; a clip again is a repeat
+    const again = near.find((other) => other.pick?.image) ?? near.find((other) => other.pick?.kind === 'stock');
+    if (again) entry.pick = { ...again.pick, borrowed: true };
+  }
 }

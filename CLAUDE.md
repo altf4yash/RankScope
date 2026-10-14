@@ -485,6 +485,28 @@ client/src/
   script, slides for a carousel, a card (stock photo + headline) for a post with an image slot. Free paths only; the brand
   kit's `autoMedia` switch turns it off. **Approve & publish now** approves the exact version, then sends it to every
   account that can take it now; it is disabled until a video piece has its video and a carousel its slides.
+  Each attempt is recorded on the piece (`media_agent`, migration 025: working | done | failed, note, attempts) and shown
+  with its media ("Try again now" → `POST …/content/:id/auto-media`). Video jobs live in memory, so **every server
+  restart (each `node --watch` edit) kills them**: the free `media` scheduler task (continuous) remakes what is missing:
+  never tried, "working" from before this boot or over 45 minutes, failed fewer than 3 times and over an hour ago.
+  **A voice that cannot speak is skipped, not an error** (`voiceBlocker`: no Google service account, a Sarvam/ElevenLabs key
+  missing, or a paid voice with no budget): an automatic video is captioned instead and says why (`drawn.voiceSkipped`);
+  a voice a person ticks by hand must work or refuses. Video scenes use free AI photos only when the kit's
+  `autoPhotoSource` is 'free-ai'. **A script is one video** (`oneVideoSlot`): a writer that gave a slot per scene
+  ("video", "graphic") left the piece never ready; only the first video slot and a thumbnail are kept.
+  Pixabay throttles a photo download while a video searches it: downloads retry on 429, and a card falls back to the
+  poster without a photo.
+- **A piece previews as its network shows it** (`components/marketing/PlatformPreview.jsx`, the default on Preview): the
+  server's `caption` (the spec's `checkText`, exactly what `postFrom` posts) with the attached media, laid out like
+  Instagram, Facebook, LinkedIn, YouTube, X, Google Business, a Reel/Short phone screen or a Story. Brand name, logo and
+  handle come from `identity` in the content view. A new platform/format needs a branch in `previewKind`. The preview
+  wrapper is `w-0 min-w-full`: a `truncate` name inside a flex row still counts at full width when the dialog's grid
+  sizes its column, and pushed the dialog sideways on a phone (a clamped line, `line-clamp-1`, does not). The user
+  wants the preview compact (small cards, ~270px for Instagram) and the media section left as it is.
+- **A video scene never shows the bare brand background while the piece found footage** (`borrowFromNeighbours` in
+  `video/scenes.js`, 2026-10-14: a Reel showed only the background for 14 seconds of "four quick text cards…"):
+  an unused clip or photo that matched a nearby scene, else the nearest scene's picture again; the background only
+  when the whole piece found nothing.
 - **Facebook/Instagram download media from the internet**: a stored link to this computer (`http://localhost:5173/...`)
   failed on Meta's side as "Video download failed with: HTTP error code 403". `supports()` now refuses it in words
   (`isPrivateLink`), and `postFrom` rewrites our own media links to the current public address (`currentMediaUrl`),

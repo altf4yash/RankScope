@@ -155,6 +155,18 @@ export const TASKS = [
     requires: null,
   },
   {
+    id: 'media',
+    label: 'Finish pictures and videos',
+    description: 'Make the slides, picture or video for any piece waiting for approval that does not have them yet: one the media agent could not finish (a restart, a passing failure), tried up to 3 times.',
+    // Free (the same free paths the media agent uses after writing), and without it a piece whose video was
+    // lost to a restart reaches the approver with nothing to approve
+    recommended: 'continuous',
+    frequencies: ['off', 'continuous', 'daily'],
+    why: 'Free, and a piece should reach approval ready to publish. At most 2 pieces per check; a video takes a minute or more. Brand → Brand kit → Automatic media turns the agent off.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
     id: 'calling',
     label: 'AI calling',
     description: 'Call each new enquiry with the AI voice agent (Tata Smartflo), retry missed calls within calling hours, and send the WhatsApp and SMS follow-up.',

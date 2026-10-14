@@ -2,18 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, RefreshCw, Save, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Panel, PanelHeader } from '@/components/shell';
 import { api } from '@/lib/api';
 import { useBlockedReason } from '@/lib/auth';
 import { cn } from '@/lib/utils';
-import { PremiumKitSection } from './PremiumKitSection';
+import { PremiumKitSection, usePremiumStatus, VoiceChoice } from './PremiumKitSection';
 import { MusicLibrarySection } from './MusicLibrarySection';
 import { confirmAction } from '@/components/confirm';
 import { useAssistantFields, useDataChanged } from '@/lib/assistant';
 
 /**
- * Brand → Brand kit (M8): how the images the agent draws look. The preview is drawn by the server from
- * the unsaved kit, with the same code that draws the real slides and cards.
+ * Brand → Brand kit (M8), in four tabs: Look (logo, colours, fonts; the preview is drawn by the server from
+ * the unsaved kit, with the code that draws the real slides and cards), Automatic media, Video (voice, captions,
+ * music) and Premium (the paid budget).
  */
 
 const COLORS = [
@@ -23,6 +25,13 @@ const COLORS = [
   { key: 'light', label: 'Light', hint: 'Background of light slides' },
 ];
 const ASPECTS = ['4:5', '1:1', '16:9'];
+/** The kit in four parts, so each screenful is about one thing. */
+const SECTIONS = [
+  { id: 'look', label: 'Look' },
+  { id: 'auto', label: 'Automatic media' },
+  { id: 'video', label: 'Video' },
+  { id: 'premium', label: 'Premium' },
+];
 const field = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px]';
 const editable = (kit) => ({
   colors: kit.colors,
@@ -95,6 +104,8 @@ export function BrandKitPanel({ siteId }) {
   const [busy, setBusy] = useState(null);
   const [preview, setPreview] = useState({ url: null, template: 'poster', aspect: '4:5', loading: false, error: null });
   const previewUrl = useRef(null);
+  const [section, setSection] = useState('look');
+  const premiumStatus = usePremiumStatus(siteId);
 
   const loadKit = useCallback(
     () =>
@@ -207,12 +218,25 @@ export function BrandKitPanel({ siteId }) {
   };
 
   const logo = data.kit.logo;
+  const setVoiceField = (patch) => setDraft((current) => ({ ...current, voice: { ...current.voice, ...patch } }));
+  const voiceBlocked = voiceProblem(draft, data.voiceServices ?? {});
+  const checkbox = (key, label, hint, extra = null) => (
+    <label className="flex items-start gap-2.5 rounded-md border p-2.5">
+      <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={Boolean(draft[key])} disabled={Boolean(blocked)} onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.checked }))} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-medium">{label}</span>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
+        {extra}
+      </span>
+    </label>
+  );
+
   return (
     <Panel>
       <PanelHeader
         info="Colours, fonts, logo, voice and music the media agent uses for cards, slides and videos."
         title="Brand kit"
-        description="How the slides and cards the agent draws look. Every image uses these colours, fonts, your logo and the footer line."
+        description="What the pictures and videos the agent makes look and sound like."
         actions={
           <>
             {dirty && (
@@ -226,144 +250,264 @@ export function BrandKitPanel({ siteId }) {
           </>
         }
       />
-      <div className="grid gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
-        <div className="min-w-0 space-y-5">
-          <section className="space-y-2">
-            <h3 className="text-[13px] font-medium">Logo</h3>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex h-16 w-44 items-center justify-center rounded-md border bg-white p-2">
-                {logo ? <img src={logo.url} alt="Logo" className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-muted-foreground">No logo yet</span>}
-              </div>
-              <label
-                title={blocked ?? undefined}
-                className={cn('inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-[13px] font-medium', blocked || busy === 'logo' ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted')}
-              >
-                {busy === 'logo' ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} {logo ? 'Replace logo' : 'Upload logo'}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="sr-only"
-                  aria-label="Upload logo"
-                  disabled={Boolean(blocked) || busy === 'logo'}
-                  onChange={(event) => {
-                    uploadLogo(event.target.files?.[0]);
-                    event.target.value = '';
-                  }}
-                />
-              </label>
-              {logo && (
-                <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" needs="write" disabled={busy === 'logo'} onClick={removeLogo}>
-                  Remove
-                </Button>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground">It sits on a white rounded chip, so a logo on a white background works too. A PNG with a transparent background looks best.</p>
-          </section>
-
-          <section className="space-y-2">
-            <h3 className="text-[13px] font-medium">Colours</h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {COLORS.map((entry) => (
-                <div key={entry.key} className="flex min-w-0 items-center gap-2.5">
-                  <input
-                    type="color"
-                    aria-label={`${entry.label} colour`}
-                    value={draft.colors[entry.key]}
-                    disabled={Boolean(blocked)}
-                    onChange={(event) => setColor(entry.key, event.target.value)}
-                    className="size-9 shrink-0 cursor-pointer rounded-md border bg-background p-0.5 disabled:cursor-not-allowed"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[13px] font-medium">{entry.label}</span>
-                      <HexInput label={entry.label} value={draft.colors[entry.key]} disabled={Boolean(blocked)} onChange={(value) => setColor(entry.key, value)} />
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">{entry.hint}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            {data.warnings.map((warning) => (
-              <p key={warning} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {warning}
-              </p>
+      <Tabs value={section} onValueChange={setSection} className="gap-0">
+        <div className="overflow-x-auto border-b px-4 pt-3">
+          <TabsList variant="line" className="h-9">
+            {SECTIONS.map((entry) => (
+              <TabsTrigger key={entry.id} value={entry.id} className="text-[13px]">
+                {entry.label}
+              </TabsTrigger>
             ))}
-          </section>
+          </TabsList>
+        </div>
+      </Tabs>
 
-          <section className="grid gap-3 sm:grid-cols-2">
-            {['heading', 'body'].map((key) => (
-              <label key={key} className="min-w-0 space-y-1">
-                <span className="text-[13px] font-medium">{key === 'heading' ? 'Heading font' : 'Body font'}</span>
-                <select value={draft.fonts[key]} disabled={Boolean(blocked)} onChange={(event) => setDraft((current) => ({ ...current, fonts: { ...current.fonts, [key]: event.target.value } }))} className={field}>
-                  {data.fonts.map((font) => (
-                    <option key={font.id} value={font.id}>
-                      {font.label}
+      {section === 'look' && (
+        <div className="grid gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
+          <div className="min-w-0 space-y-6">
+            <section className="space-y-2">
+              <h3 className="text-[13px] font-medium">Logo</h3>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex h-16 w-44 items-center justify-center rounded-md border bg-white p-2">
+                  {logo ? <img src={logo.url} alt="Logo" className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-muted-foreground">No logo yet</span>}
+                </div>
+                <label
+                  title={blocked ?? undefined}
+                  className={cn('inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-[13px] font-medium', blocked || busy === 'logo' ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted')}
+                >
+                  {busy === 'logo' ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} {logo ? 'Replace' : 'Upload logo'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    aria-label="Upload logo"
+                    disabled={Boolean(blocked) || busy === 'logo'}
+                    onChange={(event) => {
+                      uploadLogo(event.target.files?.[0]);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+                {logo && (
+                  <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" needs="write" disabled={busy === 'logo'} onClick={removeLogo}>
+                    Remove
+                  </Button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">A PNG with a transparent background looks best; it sits on a white chip, so one on white works too.</p>
+            </section>
+
+            <section className="space-y-2">
+              <h3 className="text-[13px] font-medium">Colours</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {COLORS.map((entry) => (
+                  <div key={entry.key} className="flex min-w-0 items-center gap-2.5">
+                    <input
+                      type="color"
+                      aria-label={`${entry.label} colour`}
+                      value={draft.colors[entry.key]}
+                      disabled={Boolean(blocked)}
+                      onChange={(event) => setColor(entry.key, event.target.value)}
+                      className="size-9 shrink-0 cursor-pointer rounded-md border bg-background p-0.5 disabled:cursor-not-allowed"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-medium">{entry.label}</span>
+                        <HexInput label={entry.label} value={draft.colors[entry.key]} disabled={Boolean(blocked)} onChange={(value) => setColor(entry.key, value)} />
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">{entry.hint}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {data.warnings.map((warning) => (
+                <p key={warning} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {warning}
+                </p>
+              ))}
+            </section>
+
+            <section className="space-y-2">
+              <h3 className="text-[13px] font-medium">Fonts</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {['heading', 'body'].map((key) => (
+                  <label key={key} className="min-w-0 space-y-1">
+                    <span className="text-xs text-muted-foreground">{key === 'heading' ? 'Headings' : 'Body text'}</span>
+                    <select value={draft.fonts[key]} disabled={Boolean(blocked)} onChange={(event) => setDraft((current) => ({ ...current, fonts: { ...current.fonts, [key]: event.target.value } }))} className={field}>
+                      {data.fonts.map((font) => (
+                        <option key={font.id} value={font.id}>
+                          {font.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </section>
+
+            <section className="space-y-2">
+              <h3 className="text-[13px] font-medium">Printed on every image</h3>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="min-w-0 space-y-1">
+                  <span className="text-xs text-muted-foreground">Footer line</span>
+                  <input value={draft.footer} maxLength={120} disabled={Boolean(blocked)} placeholder="yourdomain.com" onChange={(event) => setDraft((current) => ({ ...current, footer: event.target.value }))} className={field} />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-xs text-muted-foreground">Handle</span>
+                  <input value={draft.handle} maxLength={60} disabled={Boolean(blocked)} placeholder="@yourbrand" onChange={(event) => setDraft((current) => ({ ...current, handle: event.target.value }))} className={field} />
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-xs text-muted-foreground">Phone (on the poster)</span>
+                  <input value={draft.phone ?? ''} maxLength={30} disabled={Boolean(blocked)} placeholder="+91 98765 43210" onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))} className={field} />
+                </label>
+              </div>
+              <p className="text-xs text-muted-foreground">Printed small. Disclaimers stay in the caption, where they are added word for word.</p>
+            </section>
+          </div>
+
+          <div className="min-w-0 space-y-2 lg:sticky lg:top-4 lg:self-start">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[13px] font-medium">Preview{dirty ? ' (not saved)' : ''}</h3>
+              <div className="flex items-center gap-1.5">
+                <select aria-label="Preview style" value={preview.template} onChange={(event) => setPreview((current) => ({ ...current, template: event.target.value }))} className="h-7 rounded-md border border-input bg-background px-1.5 text-xs">
+                  <option value="poster">Brand poster</option>
+                  <option value="bold">Bold colour</option>
+                  <option value="light">Light</option>
+                </select>
+                <select aria-label="Preview size" value={preview.aspect} onChange={(event) => setPreview((current) => ({ ...current, aspect: event.target.value }))} className="h-7 rounded-md border border-input bg-background px-1.5 text-xs">
+                  {ASPECTS.map((aspect) => (
+                    <option key={aspect} value={aspect}>
+                      {aspect}
                     </option>
                   ))}
                 </select>
+                {preview.loading && <RefreshCw className="size-3.5 animate-spin text-muted-foreground" />}
+              </div>
+            </div>
+            <div className="flex min-h-48 items-center justify-center overflow-hidden rounded-lg border bg-muted/40">
+              {blocked ? (
+                <p className="p-6 text-center text-xs text-muted-foreground">{blocked}</p>
+              ) : preview.error ? (
+                <p className="p-6 text-center text-xs text-red-600">{preview.error}</p>
+              ) : preview.url ? (
+                <img src={preview.url} alt="Preview of a card in this brand kit" className={cn('block w-full', preview.loading && 'opacity-60')} />
+              ) : (
+                <Loader2 className="size-5 animate-spin text-muted-foreground" />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {section === 'auto' && (
+        <div className="max-w-3xl space-y-4 p-4">
+          {checkbox(
+            'autoMedia',
+            'Make the pictures and videos automatically',
+            'As soon as the agent writes a piece that passes its review, it makes what the piece needs, so the piece waits for approval ready to publish. Anything can still be remade or replaced on the piece.',
+          )}
+          {draft.autoMedia && (
+            <>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {[
+                  ['Reel, Short, YouTube', 'the video'],
+                  ['Carousel', 'the slides'],
+                  ['Story', 'the frames'],
+                  ['Post with a picture', 'a brand poster'],
+                ].map(([format, made]) => (
+                  <div key={format} className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs">
+                    <span className="font-medium">{format}</span>
+                    <span className="text-muted-foreground">{made}</span>
+                  </div>
+                ))}
+              </div>
+              <section className="space-y-2">
+                <h3 className="text-[13px] font-medium">Photos</h3>
+                <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Photos for posts and videos">
+                  {[
+                    { id: 'stock', title: 'Stock photos', hint: 'The best match on Pixabay for what the piece shows. Free.', missing: data.pixabay ? null : 'Add the Pixabay key in Settings → Marketing → Media; until then the poster is drawn without a photo.' },
+                    { id: 'free-ai', title: 'Free AI photos', hint: 'Made for the piece by Cloudflare (about 40 a day, free); a stock photo when the day’s allowance is used.', missing: data.cloudflare ? null : 'Add the Cloudflare account ID and token in Settings → Marketing → Media; until then stock photos are used.' },
+                  ].map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={draft.autoPhotoSource === option.id}
+                      disabled={Boolean(blocked)}
+                      onClick={() => setDraft((current) => ({ ...current, autoPhotoSource: option.id }))}
+                      className={cn('space-y-1 rounded-md border p-2.5 text-left', draft.autoPhotoSource === option.id ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:bg-muted/50')}
+                    >
+                      <span className="block text-[13px] font-medium">{option.title}</span>
+                      <span className="block text-xs text-muted-foreground">{option.hint}</span>
+                      {option.missing && draft.autoPhotoSource === option.id && <span className="block text-xs text-amber-700 dark:text-amber-400">{option.missing}</span>}
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <label className="block max-w-sm space-y-1">
+                <span className="text-[13px] font-medium">Where photos and clips are set</span>
+                <input value={draft.setting ?? ''} maxLength={60} disabled={Boolean(blocked)} placeholder="e.g. India" onChange={(event) => setDraft((current) => ({ ...current, setting: event.target.value }))} className={field} />
+                <span className="block text-xs text-muted-foreground">So the people and places in AI photos look like your market.</span>
               </label>
-            ))}
-            <label className="min-w-0 space-y-1">
-              <span className="text-[13px] font-medium">Footer line</span>
-              <input value={draft.footer} maxLength={120} disabled={Boolean(blocked)} placeholder="yourdomain.com" onChange={(event) => setDraft((current) => ({ ...current, footer: event.target.value }))} className={field} />
-            </label>
-            <label className="min-w-0 space-y-1">
-              <span className="text-[13px] font-medium">Handle</span>
-              <input value={draft.handle} maxLength={60} disabled={Boolean(blocked)} placeholder="@yourbrand" onChange={(event) => setDraft((current) => ({ ...current, handle: event.target.value }))} className={field} />
-            </label>
-            <label className="min-w-0 space-y-1">
-              <span className="text-[13px] font-medium">Phone</span>
-              <input value={draft.phone ?? ''} maxLength={30} disabled={Boolean(blocked)} placeholder="+91 98765 43210" onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))} className={field} />
-              <span className="block text-xs text-muted-foreground">Shown in the Brand poster&apos;s footer strip, beside the footer line.</span>
-            </label>
-          </section>
-          <section className="grid gap-3 sm:grid-cols-2">
-            <label className="min-w-0 space-y-1">
-              <span className="text-[13px] font-medium">Video voice: language</span>
-              <select value={draft.voice?.language ?? 'en-IN'} disabled={Boolean(blocked)} onChange={(event) => setDraft((current) => ({ ...current, voice: { ...current.voice, language: event.target.value } }))} className={field}>
-                {data.voices.languages.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.label}
-                  </option>
+            </>
+          )}
+        </div>
+      )}
+
+      {section === 'video' && (
+        <div className="max-w-3xl space-y-6 p-4">
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[13px] font-medium">Voice</h3>
+              {draft.videoVoice &&
+                (voiceBlocked ? (
+                  <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">Not set up: videos are captioned instead</span>
+                ) : (
+                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">Ready</span>
                 ))}
-              </select>
-            </label>
-            <label className="min-w-0 space-y-1">
-              <span className="text-[13px] font-medium">Video voice</span>
-              <select value={draft.voice?.gender ?? 'FEMALE'} disabled={Boolean(blocked)} onChange={(event) => setDraft((current) => ({ ...current, voice: { ...current.voice, gender: event.target.value } }))} className={field}>
-                {data.voices.genders.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            </div>
+            {checkbox(
+              'videoVoice',
+              'Videos have a voiceover',
+              'The script read aloud. A voice that is not set up yet is skipped: the video is made with captions until it is. Each video can still choose.',
+            )}
+            {draft.videoVoice && (
+              <>
+                {voiceBlocked && <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {voiceBlocked[0].toUpperCase() + voiceBlocked.slice(1)}.</p>}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <VoiceChoice siteId={siteId} draft={draft} setDraft={setDraft} blocked={blocked} voices={data.voices} status={premiumStatus} />
+                  <label className="min-w-0 space-y-1">
+                    <span className="text-[13px] font-medium">Language</span>
+                    <select value={draft.voice?.language ?? 'en-IN'} disabled={Boolean(blocked)} onChange={(event) => setVoiceField({ language: event.target.value })} className={field}>
+                      {data.voices.languages.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="min-w-0 space-y-1">
+                    <span className="text-[13px] font-medium">Voice</span>
+                    <select value={draft.voice?.gender ?? 'FEMALE'} disabled={Boolean(blocked)} onChange={(event) => setVoiceField({ gender: event.target.value })} className={field}>
+                      {data.voices.genders.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </>
+            )}
           </section>
-          <label className="flex items-start gap-2.5 rounded-md border p-2.5">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-primary"
-              checked={draft.videoVoice}
-              disabled={Boolean(blocked)}
-              onChange={(event) => setDraft((current) => ({ ...current, videoVoice: event.target.checked }))}
-            />
-            <span className="min-w-0">
-              <span className="block text-[13px] font-medium">Videos have a voiceover</span>
-              <span className="block text-xs text-muted-foreground">On: the script is spoken in the voice above. Off: no voice; each scene stays up long enough to read. Each video can still choose.</span>
-            </span>
-          </label>
-          <label className="flex items-start gap-2.5 rounded-md border p-2.5">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-primary"
-              checked={draft.videoCaptions}
-              disabled={Boolean(blocked)}
-              onChange={(event) => setDraft((current) => ({ ...current, videoCaptions: event.target.checked }))}
-            />
-            <span className="min-w-0">
-              <span className="block text-[13px] font-medium">Videos have captions</span>
-              <span className="block text-xs text-muted-foreground">On: the script shows as captions while it is said. Off: only the footage, your logo and each scene&apos;s on-screen line. Each video can still choose.</span>
-              {draft.videoCaptions && (
+
+          <section className="space-y-3">
+            <h3 className="text-[13px] font-medium">Captions</h3>
+            {checkbox(
+              'videoCaptions',
+              'Videos have captions',
+              'The script on screen while it is said. Off: only the footage, your logo and each scene’s on-screen line.',
+              draft.videoCaptions && (
                 <select
                   aria-label="Caption style"
                   value={draft.videoCaptionStyle ?? 'kinetic'}
@@ -377,10 +521,10 @@ export function BrandKitPanel({ siteId }) {
                     </option>
                   ))}
                 </select>
-              )}
-              {draft.videoCaptions && draft.videoCaptionStyle !== 'box' && <span className="mt-1 block text-xs text-muted-foreground">Reels and Shorts; long YouTube videos keep a few words at a time in a box.</span>}
-            </span>
-          </label>
+              ),
+            )}
+          </section>
+
           <MusicLibrarySection
             siteId={siteId}
             data={data}
@@ -393,76 +537,27 @@ export function BrandKitPanel({ siteId }) {
               setDraft((current) => ({ ...current, music: [...current.music, ...(next.kit.music ?? []).filter((track) => !current.music.some((entry) => entry.url === track.url))] }));
             }}
           />
-          <PremiumKitSection siteId={siteId} draft={draft} setDraft={setDraft} blocked={blocked} voices={data.voices} />
-          <label className="flex items-start gap-2.5 rounded-md border p-2.5">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-primary"
-              checked={draft.autoMedia}
-              disabled={Boolean(blocked)}
-              onChange={(event) => setDraft((current) => ({ ...current, autoMedia: event.target.checked }))}
-            />
-            <span className="min-w-0">
-              <span className="block text-[13px] font-medium">Make the pictures and videos automatically</span>
-              <span className="block text-xs text-muted-foreground">
-                As soon as the agent writes a piece that passes its review, it makes the carousel slides, the post&apos;s picture or the Reel/Short/YouTube video, so the piece waits for approval ready to publish. Free.
-              </span>
-              {draft.autoMedia && (
-                <select
-                  aria-label="Photos for post pictures"
-                  value={draft.autoPhotoSource ?? 'stock'}
-                  disabled={Boolean(blocked)}
-                  onChange={(event) => setDraft((current) => ({ ...current, autoPhotoSource: event.target.value }))}
-                  className="mt-2 h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px] sm:w-auto"
-                >
-                  {(data.photoSources ?? []).map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {draft.autoMedia && draft.autoPhotoSource === 'free-ai' && !data.cloudflare && (
-                <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">Add the Cloudflare account ID and API token in Settings → Marketing → Media; until then stock photos are used.</span>
-              )}
-            </span>
-          </label>
-          <p className="text-xs text-muted-foreground">
-            The video voice reads Reels, Shorts and YouTube scripts as written (Google&apos;s most natural voice for the language). The footer line and handle are printed small on every image. Disclaimers stay in the caption, where they are added word for word.
-          </p>
         </div>
+      )}
 
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[13px] font-medium">Preview{dirty ? ' (not saved)' : ''}</h3>
-            <div className="flex items-center gap-1.5">
-              <select aria-label="Preview style" value={preview.template} onChange={(event) => setPreview((current) => ({ ...current, template: event.target.value }))} className="h-7 rounded-md border border-input bg-background px-1.5 text-xs">
-                <option value="bold">Bold colour</option>
-                <option value="light">Light</option>
-              </select>
-              <select aria-label="Preview size" value={preview.aspect} onChange={(event) => setPreview((current) => ({ ...current, aspect: event.target.value }))} className="h-7 rounded-md border border-input bg-background px-1.5 text-xs">
-                {ASPECTS.map((aspect) => (
-                  <option key={aspect} value={aspect}>
-                    {aspect}
-                  </option>
-                ))}
-              </select>
-              {preview.loading && <RefreshCw className="size-3.5 animate-spin text-muted-foreground" />}
-            </div>
-          </div>
-          <div className="flex min-h-48 items-center justify-center overflow-hidden rounded-lg border bg-muted/40">
-            {blocked ? (
-              <p className="p-6 text-center text-xs text-muted-foreground">{blocked}</p>
-            ) : preview.error ? (
-              <p className="p-6 text-center text-xs text-red-600">{preview.error}</p>
-            ) : preview.url ? (
-              <img src={preview.url} alt="Preview of a card in this brand kit" className={cn('block w-full', preview.loading && 'opacity-60')} />
-            ) : (
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
-            )}
-          </div>
+      {section === 'premium' && (
+        <div className="max-w-3xl p-4">
+          <PremiumKitSection draft={draft} setDraft={setDraft} blocked={blocked} status={premiumStatus} />
         </div>
-      </div>
+      )}
     </Panel>
   );
+}
+
+/**
+ * Why the chosen voice cannot speak yet, or null: the server's rule (`voiceBlocker` in media/kit.js) on the
+ * unsaved choice, so the screen answers as the provider is changed.
+ */
+function voiceProblem(draft, ready) {
+  const provider = draft.voice?.provider ?? 'google';
+  if (provider === 'google') return ready.google ? null : 'the Google voice needs the Google service account (Settings → SEO → Google)';
+  const name = provider === 'sarvam' ? 'Sarvam AI' : 'ElevenLabs';
+  if (!ready[provider]) return `the ${name} voice needs its API key (Settings → Marketing → Media)`;
+  if (!(Number(draft.premiumMonthlyUsd) > 0)) return `the ${name} voice is paid: set a monthly budget on the Premium tab`;
+  return null;
 }

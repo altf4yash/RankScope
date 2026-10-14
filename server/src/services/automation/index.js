@@ -16,6 +16,7 @@ import { agentActor, recordEvent } from '../audit/index.js';
 import { generatePlan, listPlans } from '../marketing/planning/index.js';
 import { runResearch } from '../marketing/research/index.js';
 import { runPublishing } from '../marketing/publishing/index.js';
+import { catchUpMedia } from '../marketing/media/auto.js';
 import { runLinkChecks } from '../marketing/links/index.js';
 import { runRecommendedTools } from '../marketing/tools/index.js';
 import { runInbox } from '../marketing/inbox/index.js';
@@ -211,6 +212,11 @@ const RUNNERS = {
   // Confirms scheduled posts went out, recovers interrupted ones, retries passing failures. Only ever
   // acts on pieces a person approved and scheduled
   publishing: (site) => runPublishing(site),
+  // Pictures and videos the media agent never finished (a restart lost the job, a passing failure)
+  media: async (site) => {
+    const result = await catchUpMedia(site);
+    return result.skip ? skip(result.skip) : result.text;
+  },
   // Retries that are due, and calls Smartflo never reported on. New enquiries are called as they arrive
   calling: (site) => runCalling(site),
   linkcheck: async (site) => {

@@ -5,6 +5,8 @@ import { premiumStatus } from '../services/marketing/premium/index.js';
 import { musicSourceFor } from '../services/marketing/video/music.js';
 import { elevenVoices } from '../services/marketing/premium/eleven.js';
 import { siteStore } from '../store/siteStore.js';
+import { contentStore } from '../store/contentStore.js';
+import { autoMedia } from '../services/marketing/media/auto.js';
 import { HttpError } from '../utils/errors.js';
 
 /** `/api/sites/:id/marketing` media studio (M8): the brand kit, stock photos, drawn slides and cards. */
@@ -16,6 +18,15 @@ async function findSite(id) {
 }
 
 export const marketingMediaController = {
+  /** POST /content/:contentId/auto-media: the media agent again, now ("Try again now" on a piece it could not finish) */
+  async autoMedia(req, res) {
+    const site = await findSite(req.params.id);
+    if (!(await contentStore.items.get(site.id, req.params.contentId))) throw new HttpError(404, 'Content not found');
+    await autoMedia(site, req.params.contentId);
+    const row = await contentStore.items.get(site.id, req.params.contentId);
+    res.json({ mediaAgent: row?.mediaAgent ?? null, media: row?.media ?? [] });
+  },
+
   /** GET /brand-kit */
   async kit(req, res) {
     res.json(await getKit(await findSite(req.params.id)));
@@ -86,12 +97,14 @@ export const marketingMediaController = {
   /** GET /content/:contentId/video — the latest video job for the piece (null when none), and the kit's default voice choice */
   async videoJob(req, res) {
     const site = await findSite(req.params.id);
-    const { kit } = await getKit(site);
+    const { kit, voiceBlocked } = await getKit(site);
     const premium = await premiumStatus(site);
     const eleven = premium.elevenlabs && premium.budgetUsd > 0;
     res.json({
       job: videoJob(req.params.contentId),
-      defaults: { voice: kit.videoVoice !== false, captions: kit.videoCaptions !== false, hook: Boolean(kit.videoHookClip) && premium.fal && premium.budgetUsd > 0, music: Boolean(musicSourceFor(kit, undefined, { eleven })) },
+      // Why the kit's voice cannot speak (null when it can): the voiceover is off until it is set up
+      voiceBlocked,
+      defaults: { voice: kit.videoVoice !== false && !voiceBlocked, captions: kit.videoCaptions !== false || Boolean(voiceBlocked && kit.videoVoice !== false), hook: Boolean(kit.videoHookClip) && premium.fal && premium.budgetUsd > 0, music: Boolean(musicSourceFor(kit, undefined, { eleven })) },
       // What ticking "Background music" would use: the free library, ElevenLabs (paid), or nothing yet ('missing')
       music: { source: musicSourceFor(kit, true, { eleven }), tracks: (kit.music ?? []).length },
       premium: { ...premium, voiceProvider: kit.voice?.provider ?? 'google' },

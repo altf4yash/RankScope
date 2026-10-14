@@ -8,6 +8,7 @@ import { config } from '../src/config/index.js';
 import { getBrowser } from '../src/services/crawler/renderer.js';
 import { defaultKit } from '../src/services/marketing/media/kit.js';
 import { FALLBACK_SUBJECT } from '../src/services/marketing/media/photoPrompt.js';
+import { saveKit } from '../src/services/marketing/media/index.js';
 import { renderJpeg } from '../src/services/marketing/media/render.js';
 import { motionArgs, MOTIONS } from '../src/services/marketing/video/compose.js';
 import { ffmpeg, findFfmpeg } from '../src/services/marketing/video/ffmpeg.js';
@@ -25,7 +26,8 @@ const person = { type: 'user', id: 'u1', username: 'dev2' };
 const saved = { ...config.media, base: config.publicBaseUrl, fetch: globalThis.fetch };
 const clip = (id, tags) => ({ id, tags, seconds: 8, width: 1080, height: 1920, url: `https://cdn.pixabay.com/video/${id}.mp4` });
 const site = { id: randomUUID(), domain: 'acme.in', name: 'Acme', categories: ['Pet'] };
-const kit = defaultKit(site);
+// AI photos in a video only when the brand kit chose free AI photos
+const kit = { ...defaultKit(site), autoPhotoSource: 'free-ai' };
 let dir;
 let jpeg;
 
@@ -101,7 +103,19 @@ describe('choosing the scenes (headless Chrome)', async () => {
     assert.equal((await mediaSpendStore.find({ siteId: site.id, contentId: 'piece-1' })).length, 1);
   });
 
-  test("no AI photo today: a scene that names nothing gets a photo of what the piece is about, else the background", async () => {
+  test('stock photos chosen in the brand kit: no AI photo, though Cloudflare is set up', async () => {
+    const prompts = cloudflare();
+    const plan = videoPlan(reel([
+      { seconds: 2, visual: 'A man walking his dog in the park', voiceover: 'Your dog deserves care.', onScreenText: 'Care', search: 'man dog park', photo: '' },
+      { seconds: 2, visual: 'Folder of claim papers', voiceover: 'Keep your records.', onScreenText: 'Records', search: 'folder records', photo: 'A woman organising papers with her cat nearby' },
+    ]), { categories: ['Pet'] });
+    const photoSearch = async (query) => ({ photos: query.includes('dog') ? [{ id: 'd1', tags: 'man, dog, park' }, { id: 'd2', tags: 'man, dog, park, walk' }] : [] });
+    const scenes = await pickScenes(site, 'piece-stock', plan, defaultKit(site), person, { search: async () => [], photoSearch, photoDownload: async () => ({ buffer: jpeg }) });
+    assert.equal(prompts.length, 0, 'Cloudflare is set up, but the kit says stock');
+    assert.ok(!scenes.some((scene) => scene.pick.kind === 'photo'), 'no scene is an AI photo');
+  });
+
+  test("no AI photo today: a scene that names nothing gets a photo of what the piece is about, else a nearby scene's picture", async () => {
     cloudflare(() => true);
     const plan = videoPlan(reel([
       { seconds: 2, visual: 'A man walking his dog in the park', voiceover: 'Your dog deserves care.', onScreenText: 'Care', search: 'man dog park', photo: '' },
@@ -125,7 +139,24 @@ describe('choosing the scenes (headless Chrome)', async () => {
     assert.equal(scenes[1].pick.kind, 'stockPhoto', "the piece's subject (a man and his dog), not the background");
     assert.notEqual(scenes[1].pick.photoId, scenes[0].pick.photoId, 'each photo used once');
     assert.ok(asked.includes('man dog park'));
-    assert.equal(scenes[2].pick.kind, 'backdrop', 'all three photos of the subject used or failed: the brand background');
+    assert.equal(scenes[2].pick.kind, 'stockPhoto', 'all three photos of the subject used or failed: the nearest scene\'s photo again, not the bare background');
+    assert.equal(scenes[2].pick.borrowed, true);
+    assert.equal(scenes[2].pick.photoId, scenes[1].pick.photoId);
+  });
+
+  test('a scene that names nothing borrows an unused clip that matched a nearby scene; the background only when nothing was found', async () => {
+    const prompts = cloudflare();
+    const plan = videoPlan(reel([
+      { seconds: 2, visual: 'A car on a city road', voiceover: 'Third-party cover is the law.', onScreenText: 'Law', search: 'car city road', photo: '' },
+      { seconds: 6, visual: 'Four quick text cards: valid licence, lawful use', voiceover: 'Check the exclusions.', onScreenText: 'Exclusions', search: '', photo: '' },
+    ]), { categories: ['Motor'] });
+    const search = async (query) => (query.startsWith('car city') ? [clip('71', 'car, city, road'), clip('72', 'car, road, city, traffic')] : []);
+    const scenes = await pickScenes(site, 'piece-borrow', plan, defaultKit(site), person, { search, photoSearch: async () => ({ photos: [] }), photoDownload: async () => ({ buffer: jpeg }) });
+    assert.equal(prompts.length, 0);
+    assert.deepEqual([scenes[1].pick.kind, scenes[1].pick.borrowed], ['stock', true]);
+    assert.notEqual(scenes[1].pick.clip.id, scenes[0].pick.clip.id, 'the other matching clip, not a repeat');
+    const none = await pickScenes(site, 'piece-none', plan, defaultKit(site), person, { search: async () => [], photoSearch: async () => ({ photos: [] }), photoDownload: async () => ({ buffer: jpeg }) });
+    assert.deepEqual(none.map((scene) => scene.pick.kind), ['backdrop', 'backdrop']);
   });
 
   test('a Reel is made from the chosen scenes: the photo scene moves, the piece is marked as AI-made', { skip: !ffmpegFound && 'ffmpeg is not installed' }, async () => {
@@ -140,6 +171,7 @@ describe('choosing the scenes (headless Chrome)', async () => {
       },
       searchPhotos: async () => ({ photos: [] }),
     });
+    await saveKit(site, { autoPhotoSource: 'free-ai' }, person);
     const scenes = [
       { seconds: 2, visual: 'Vet examining a dog', voiceover: 'A vet visit can be costly.', onScreenText: 'Vet', search: 'dog veterinarian checkup', photo: '' },
       { seconds: 2, visual: 'A checklist', voiceover: 'Check the exclusions.', onScreenText: 'Check', search: 'checklist exclusions', photo: 'A worried woman stroking her beagle at home' },

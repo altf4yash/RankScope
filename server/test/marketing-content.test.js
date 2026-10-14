@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { cleanCampaign, parseBuildRequest, piecesFor } from '../src/services/marketing/campaigns/index.js';
-import { ensureDisclaimers, finishPiece, normalizeHashtags, promptFor } from '../src/services/marketing/content/engine.js';
+import { ensureDisclaimers, finishPiece, normalizeHashtags, oneVideoSlot, promptFor } from '../src/services/marketing/content/engine.js';
 import { briefFrom, coerceBody, writeOne, writePlan } from '../src/services/marketing/content/index.js';
 import { listSpecs, specFor } from '../src/services/marketing/content/platforms.js';
 import { createIdea, generatePlan } from '../src/services/marketing/planning/index.js';
@@ -33,6 +33,13 @@ describe('platform registry', () => {
 });
 
 describe('content engine finishing', () => {
+  test('a script is one video: a slot per scene folds into the first; a thumbnail and filled slots stay', () => {
+    const media = [{ type: 'video', description: 'the Reel' }, { type: 'graphic', description: 'split-screen for scene 2' }, { type: 'video', description: 'scene 2' }, { type: 'image', description: 'YouTube thumbnail' }];
+    assert.deepEqual(oneVideoSlot(media, { scenes: [{}, {}] }).map((item) => item.description), ['the Reel', 'YouTube thumbnail']);
+    assert.equal(oneVideoSlot(media, { caption: 'a post' }).length, 4, 'no script: as written');
+    assert.equal(oneVideoSlot([{ type: 'video', url: 'https://x/v.mp4' }, { type: 'video', description: 'b' }], { scenes: [{}] }).length, 2, 'a filled slot is never dropped');
+  });
+
   test('hashtags lose "#", duplicates and spaces, stay within the limit, and keep a brand tag', () => {
     assert.deepEqual(normalizeHashtags(['#Pet Care', 'petcare', '#dogs', 'cats', 'vets'], { max: 3, brand: ['TommyAndFurry'] }), ['PetCare', 'dogs', 'TommyAndFurry']);
     assert.deepEqual(normalizeHashtags(['a', 'b'], { max: 0, brand: ['x'] }), []);

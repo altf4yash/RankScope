@@ -192,6 +192,27 @@ export function ensureDisclaimers(body, spec, disclaimers = []) {
   return { ...body, [field]: [current, ...missing].filter((part) => String(part ?? '').trim()).join('\n\n') };
 }
 
+const VIDEO_SLOT = /video|reel|short|clip|footage/i;
+
+/**
+ * A script (scenes or chapters) is one video. Found live (2026-10-14): a repurposed Reel came back with a
+ * slot per scene, nine in all ("video", "graphic"…); the media agent makes the one video, and the others
+ * stayed empty, so the piece never looked ready. They are scene directions the script already carries (the
+ * engine draws each scene's on-screen line). Kept: the first video slot, a thumbnail (the agent makes one for
+ * a long YouTube video), and anything already filled. Pure.
+ */
+export function oneVideoSlot(media, body = {}) {
+  const scripted = (body.scenes?.length ?? 0) > 0 || (body.chapters?.length ?? 0) > 0;
+  if (!scripted) return media;
+  let kept = false;
+  return media.filter((item) => {
+    if (item.url || /thumbnail/i.test(`${item.type ?? ''} ${item.description ?? ''}`)) return true;
+    if (kept || !VIDEO_SLOT.test(item.type ?? '')) return false;
+    kept = true;
+    return true;
+  });
+}
+
 /**
  * Makes a model answer safe to store: hashtags, verified facts, disclaimers, media defaults. Pure.
  *
@@ -216,6 +237,7 @@ export function finishPiece(data, spec, { disclaimers = [], facts = {}, hashtags
       ...(clean(item?.photo, 400) ? { photo: clean(item.photo, 400) } : {}),
     }))
     .filter((item) => item.description);
+  body.media = oneVideoSlot(body.media, body);
 
   const filled = Object.keys(facts).length ? applyFills(body, facts).content : body;
   body = ensureDisclaimers(filled, spec, disclaimers);

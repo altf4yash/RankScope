@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { Clapperboard, Loader2, RotateCcw } from 'lucide-react';
+import { ChevronDown, Clapperboard, Loader2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
@@ -10,15 +10,12 @@ import { premiumBlocker, usd } from './premium';
  * Make the video for a Reel, Short or YouTube piece (M8 video engine): the script spoken in the brand's
  * voice over free stock footage, with captions, the logo and the end card. It renders in the background;
  * this polls its progress and refreshes the piece when the video is attached.
+ *
+ * One line says what the video will be; the choices (voice, captions, music, AI opening) are folded away
+ * under Options, since the brand kit's defaults are usually what is wanted.
  */
 
-/** What the video will be, in words, for the choices made. */
-function describe(voice, captions) {
-  if (voice && captions) return 'The script spoken in your brand voice over free stock footage, with captions';
-  if (voice) return 'The script spoken in your brand voice over free stock footage, without captions';
-  if (captions) return 'Free stock footage with the script as captions, timed for reading with the sound off';
-  return 'Free stock footage with each scene\'s on-screen line only, at the lengths the script planned';
-}
+const VOICE_NAMES = { google: 'Google', sarvam: 'Sarvam', elevenlabs: 'ElevenLabs' };
 
 /** Whether a piece has a script to make a video from (the server decides the details). */
 export const hasVideoScript = (content) => (content.body?.scenes?.length ?? 0) > 0 || (content.body?.chapters?.length ?? 0) > 0;
@@ -26,24 +23,27 @@ export const hasVideoScript = (content) => (content.body?.scenes?.length ?? 0) >
 export function VideoMaker({ siteId, content, onChanged }) {
   const [job, setJob] = useState(null);
   const [starting, setStarting] = useState(false);
+  const [options, setOptions] = useState(false);
   // null until the brand kit's defaults are known
   const [voice, setVoice] = useState(null);
   const [captions, setCaptions] = useState(null);
   const [hook, setHook] = useState(null);
   const [music, setMusic] = useState(null);
   const [premium, setPremium] = useState(null);
+  // Why the kit's voice cannot speak (not set up, or paid with no budget): the voiceover stays off until it can
+  const [voiceBlocked, setVoiceBlocked] = useState(null);
   // What "Background music" uses: the free library, ElevenLabs (paid), or 'missing' (no tracks, no ElevenLabs)
   const [musicPlan, setMusicPlan] = useState(null);
   const timer = useRef(null);
   const hasVideo = (content.media ?? []).some((item) => item.kind === 'video' && item.url);
   const long = (content.body?.chapters?.length ?? 0) > 0;
 
-  // Pick up a render already going (opened again mid-way), then follow it
+  // Pick up a render already going (the media agent's, or opened again mid-way), then follow it
   useEffect(() => {
     let alive = true;
     const poll = async () => {
       try {
-        const { job: next, defaults, premium: status, music: musicNext } = await api.videoJob(siteId, content.id);
+        const { job: next, defaults, premium: status, music: musicNext, voiceBlocked: blockedNext } = await api.videoJob(siteId, content.id);
         if (!alive) return;
         setJob(next);
         setVoice((current) => current ?? defaults?.voice ?? true);
@@ -51,6 +51,7 @@ export function VideoMaker({ siteId, content, onChanged }) {
         setHook((current) => current ?? defaults?.hook ?? false);
         setMusic((current) => current ?? defaults?.music ?? false);
         setPremium(status ?? null);
+        setVoiceBlocked(blockedNext ?? null);
         setMusicPlan(musicNext ?? null);
         if (next && ['queued', 'running'].includes(next.status)) timer.current = setTimeout(poll, 2000);
       } catch {
@@ -72,16 +73,19 @@ export function VideoMaker({ siteId, content, onChanged }) {
     if (job && ['queued', 'running'].includes(job.status)) watched.current = job.id;
     if (job && watched.current === job.id && job.status === 'done') {
       watched.current = null;
-      toast.success('The video is ready');
+      toast.success(job.voiceSkipped ? 'The video is ready, without a voice' : 'The video is ready');
       onChanged();
     }
-    if (job && watched.current === job.id && job.status === 'failed') watched.current = null;
+    if (job && watched.current === job.id && job.status === 'failed') {
+      watched.current = null;
+      onChanged();
+    }
   }, [job, onChanged]);
 
   const start = async () => {
     setStarting(true);
     try {
-      setJob(await api.startVideo(siteId, content.id, { voice: voice !== false, captions: captions !== false, hook: Boolean(hook), music: Boolean(music) }));
+      setJob(await api.startVideo(siteId, content.id, { voice: voice !== false && !voiceBlocked, captions: captions !== false, hook: Boolean(hook), music: Boolean(music) }));
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -90,59 +94,82 @@ export function VideoMaker({ siteId, content, onChanged }) {
   };
 
   const running = job && ['queued', 'running'].includes(job.status);
+  const spoken = voice !== false && !voiceBlocked;
   // What the premium options would cost, from the script's planned length
   const plannedSeconds = (content.body?.scenes ?? []).reduce((sum, scene) => sum + (Number(scene.seconds) || 4), 0) + (content.body?.chapters?.length ?? 0) * 60 + 2.5;
   const hookCost = premium ? 4 * premium.prices.clipPerSecond : 0;
   const musicFrom = musicPlan?.source ?? 'elevenlabs';
   const musicCost = premium && musicFrom === 'elevenlabs' ? (Math.max(10, plannedSeconds) / 60) * premium.prices.musicPerMinute : 0;
   const hookBlocked = premiumBlocker(premium, 'fal');
-  const musicBlocked = musicFrom === 'library' ? null : musicFrom === 'missing' ? 'Add tracks to the music library (Brand → Brand kit → Music for videos)' : premiumBlocker(premium, 'elevenlabs');
+  const musicBlocked = musicFrom === 'library' ? null : musicFrom === 'missing' ? 'Add tracks to the music library (Brand → Brand kit → Video)' : premiumBlocker(premium, 'elevenlabs');
   // A paid voice (Sarvam, ElevenLabs) is priced by the characters it says; Google's is free
   const voiceProvider = premium?.voiceProvider ?? 'google';
   const voiceRate = premium ? (voiceProvider === 'sarvam' ? premium.prices.sarvamPerThousandChars ?? 0.04 : voiceProvider === 'elevenlabs' ? premium.prices.voicePerThousandChars : 0) : 0;
   const spokenCharacters = [...(content.body?.scenes ?? []).map((scene) => scene.voiceover ?? ''), ...(content.body?.chapters ?? []).map((chapter) => chapter.script ?? ''), content.body?.hook ?? ''].join(' ').length;
-  const voiceCost = voice !== false ? (spokenCharacters / 1000) * voiceRate : 0;
-  const voiceLabel = { sarvam: 'Sarvam', elevenlabs: 'ElevenLabs' }[voiceProvider];
+  const voiceCost = spoken ? (spokenCharacters / 1000) * voiceRate : 0;
   const chosenCost = (hook ? hookCost : 0) + (music ? musicCost : 0) + voiceCost;
+
+  // One line: what this video will be
+  const summary = [
+    spoken ? `${VOICE_NAMES[voiceProvider] ?? 'Google'} voice` : voiceBlocked ? 'No voice (not set up)' : 'No voice',
+    captions !== false ? 'captions' : 'no captions',
+    music ? 'music' : null,
+    hook ? 'AI opening' : null,
+    chosenCost > 0 ? `about ${usd(chosenCost)}` : 'free',
+    long ? 'a few minutes to make' : 'about a minute to make',
+  ].filter(Boolean);
+
+  const check = (label, checked, onChange, { disabled = false, note = null, hint } = {}) => (
+    <label className={cn('flex items-start gap-2 text-xs', disabled ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer')}>
+      <input type="checkbox" className="mt-px size-3.5 shrink-0 accent-primary" checked={checked} disabled={disabled || running} onChange={(event) => onChange(event.target.checked)} />
+      <span className="min-w-0">
+        <span className="font-medium text-foreground">{label}</span>
+        {note && <span className="text-muted-foreground"> {note}</span>}
+        {hint && <span className="block text-muted-foreground">{hint}</span>}
+      </span>
+    </label>
+  );
+
   return (
-    <div className="space-y-2 rounded-md border bg-card p-2.5 text-[13px]">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="font-medium">Make the video</div>
-          <p className="text-xs text-muted-foreground">
-            {describe(voice !== false, captions !== false)}, your logo and the end card. {voiceCost > 0 ? `The ${voiceLabel} voice is paid` : 'Free'}; {long ? 'a few minutes' : 'about a minute'}.
-          </p>
+    <div className="space-y-2 rounded-lg border bg-card p-2.5 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <Clapperboard className="size-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-[12rem] flex-1">
+          <div className="font-medium">{hasVideo ? 'Make the video again' : 'Make the video'}</div>
+          <p className="text-xs text-muted-foreground">{summary.join(' · ')}</p>
         </div>
-        <Button size="sm" needs="write" disabled={running || starting} onClick={start}>
-          {running || starting ? <Loader2 className="animate-spin" /> : hasVideo ? <RotateCcw /> : <Clapperboard />} {hasVideo ? 'Make it again' : 'Make the video'}
-        </Button>
+        <div className="ml-auto flex shrink-0 gap-1.5">
+          <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" aria-expanded={options} onClick={() => setOptions((current) => !current)}>
+            Options <ChevronDown className={cn('transition-transform', options && 'rotate-180')} />
+          </Button>
+          <Button size="sm" variant={hasVideo ? 'outline' : 'default'} needs="write" disabled={running || starting} onClick={start}>
+            {running || starting ? <Loader2 className="animate-spin" /> : hasVideo ? <RotateCcw /> : <Clapperboard />} {hasVideo ? 'Remake' : 'Make it'}
+          </Button>
+        </div>
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        <label className="flex cursor-pointer items-center gap-2 text-xs">
-          <input type="checkbox" className="size-3.5 accent-primary" checked={voice !== false} disabled={running} onChange={(event) => setVoice(event.target.checked)} />
-          Voiceover{voiceLabel ? <span className="text-muted-foreground"> ({voiceLabel} ~{usd((spokenCharacters / 1000) * voiceRate)})</span> : null}
-        </label>
-        <label className="flex cursor-pointer items-center gap-2 text-xs">
-          <input type="checkbox" className="size-3.5 accent-primary" checked={captions !== false} disabled={running} onChange={(event) => setCaptions(event.target.checked)} />
-          Captions
-        </label>
-        <label className={cn('flex items-center gap-2 text-xs', hookBlocked && !hook ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer')} title={hookBlocked ?? 'The first scene made by AI (fal.ai) from what the script says is filmed'}>
-          <input type="checkbox" className="size-3.5 accent-primary" checked={Boolean(hook)} disabled={running || (Boolean(hookBlocked) && !hook)} onChange={(event) => setHook(event.target.checked)} />
-          AI opening clip <span className="text-muted-foreground">~{usd(hookCost)}</span>
-        </label>
-        <label className={cn('flex items-center gap-2 text-xs', musicBlocked && !music ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer')} title={musicBlocked ?? (musicFrom === 'library' ? 'A track from your music library whose mood fits the script, quietly under the voice' : 'An original instrumental track under the video (ElevenLabs)')}>
-          <input type="checkbox" className="size-3.5 accent-primary" checked={Boolean(music)} disabled={running || (Boolean(musicBlocked) && !music)} onChange={(event) => setMusic(event.target.checked)} />
-          Background music <span className="text-muted-foreground">{musicFrom === 'library' ? '(free, your library)' : musicFrom === 'missing' ? '(add tracks first)' : `~${usd(musicCost)}`}</span>
-        </label>
-      </div>
-      {(hookBlocked || (musicBlocked && musicFrom === 'elevenlabs')) && premium && !premium.budgetUsd && (
-        <p className="text-xs text-muted-foreground">Premium options (paid) open once a monthly budget is set in Brand → Brand kit, with the fal.ai and ElevenLabs keys in Settings → Marketing.</p>
+
+      {options && (
+        <div className="grid gap-2 border-t pt-2 sm:grid-cols-2">
+          {check('Voiceover', spoken, setVoice, {
+            disabled: Boolean(voiceBlocked),
+            note: voiceRate && !voiceBlocked ? `(${VOICE_NAMES[voiceProvider]}, ~${usd((spokenCharacters / 1000) * voiceRate)})` : null,
+            hint: voiceBlocked ? `Off until it is set up: ${voiceBlocked}.` : 'The script read aloud in the brand kit’s voice.',
+          })}
+          {check('Captions', captions !== false, setCaptions, { hint: 'The script on screen while it is said.' })}
+          {check('Background music', Boolean(music), setMusic, {
+            disabled: Boolean(musicBlocked) && !music,
+            note: musicFrom === 'library' ? '(free, your library)' : musicFrom === 'missing' ? null : `~${usd(musicCost)}`,
+            hint: musicBlocked ?? (musicFrom === 'library' ? 'A track from your library whose mood fits the script.' : 'An original instrumental track (ElevenLabs).'),
+          })}
+          {check('AI opening clip', Boolean(hook), setHook, {
+            disabled: Boolean(hookBlocked) && !hook,
+            note: `~${usd(hookCost)}`,
+            hint: hookBlocked ?? 'The first scene made by AI (fal.ai).',
+          })}
+          {chosenCost > 0 && premium && <p className="text-xs text-muted-foreground sm:col-span-2">Premium for this video: about {usd(chosenCost)} of the {usd(premium.remainingUsd)} left this month.</p>}
+        </div>
       )}
-      {chosenCost > 0 && premium && (
-        <p className="text-xs text-muted-foreground">
-          Premium for this video: about {usd(chosenCost)} of the {usd(premium.remainingUsd)} left this month.
-        </p>
-      )}
+
       {running && (
         <div className="space-y-1">
           <div className="h-1.5 overflow-hidden rounded bg-muted">

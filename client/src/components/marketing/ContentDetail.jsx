@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, ExternalLink, Loader2, Plus, Repeat2, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Copy, ExternalLink, Loader2, Plus, Repeat2, RotateCcw, Save, Trash2, Wand2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -15,8 +15,9 @@ import { cn } from '@/lib/utils';
 import { humanize } from './fields';
 import { formatName } from './FormatPicker';
 import { PlatformBadge } from './PlanCalendar';
-import { LOCKED_STATUSES, MediaList, PublishingHistory, ReachSection, WorkflowPanel } from './PublishPanel';
+import { LOCKED_STATUSES, MediaList, PublishingHistory, ReachSection, scriptSlotShown, WorkflowPanel } from './PublishPanel';
 import { VisualsPanel } from './VisualsPanel';
+import { PlatformPreview, previewKind } from './PlatformPreview';
 import { hasVideoScript, VideoMaker } from './VideoMaker';
 import { confirmAction } from '@/components/confirm';
 
@@ -116,7 +117,109 @@ function FieldEditor({ field, value, onChange }) {
   );
 }
 
-function Preview({ content, draft, siteId, onChanged }) {
+const MADE_WORDS = { video: 'the video', slides: 'the slides', story: 'the Story frames', card: 'the picture' };
+const VIDEO_SLOT = /video|reel|short|clip|footage/i;
+const PLATFORM_LABELS = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', youtube: 'YouTube', x: 'X', google_business: 'Google' };
+
+/**
+ * A piece's media: whether it is ready to publish, what the media agent did, the media itself, and the
+ * tools to make it again (folded away once everything is there: the agent made it, a person approves it).
+ */
+function MediaSection({ content, draft, siteId, onChanged }) {
+  const editable = !draft && !LOCKED_STATUSES.has(content.status) && content.status !== 'generating';
+  const media = content.media ?? [];
+  const video = hasVideoScript(content);
+  // A script is one video, however many slots the writer described (older pieces have one per scene)
+  const missing = media.filter((item, index) => !item.url && scriptSlotShown(content, item, index) && !(video && VIDEO_SLOT.test(item.type ?? ''))).length + (video && !media.some((item) => item.kind === 'video' && item.url) ? 1 : 0);
+  const ready = media.length > 0 && missing === 0;
+  const agent = content.mediaAgent;
+  const working = agent?.status === 'working' && Date.now() - Date.parse(agent.at) < 45 * 60_000;
+  const [tools, setTools] = useState(null);
+  const [retrying, setRetrying] = useState(false);
+  const showTools = tools ?? !ready;
+  if (!media.length && !editable) return null;
+
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      const { mediaAgent } = await api.retryAutoMedia(siteId, content.id);
+      if (mediaAgent?.status === 'failed') toast.error(`Still could not make it: ${mediaAgent.note}`);
+      else toast.success(mediaAgent?.status === 'working' ? 'Making it now' : 'Made');
+      onChanged();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const what = MADE_WORDS[agent?.kind] ?? 'the media';
+  let note = null;
+  if (!ready && working) note = { tone: 'info', text: `The media agent is making ${what}…` };
+  else if (!ready && agent?.status === 'working') note = { tone: 'warning', retry: true, text: `The media agent was interrupted making ${what}. It tries again within 15 minutes.` };
+  else if (!ready && agent?.status === 'failed') note = { tone: 'danger', retry: true, text: `The media agent could not make ${what}: ${String(agent.note ?? '').replace(/\.$/, '')}. ${(agent.attempts ?? 1) < 3 ? 'It tries again within the hour.' : 'Make it below, or upload your own.'}` };
+  else if (agent?.status === 'done' && agent.note && agent.kind !== 'video') note = { tone: 'warning', text: agent.note };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Media</div>
+        {media.length > 0 &&
+          (ready ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              <Check className="size-3" /> Ready to publish
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+              {working ? <Loader2 className="size-3 animate-spin" /> : null} {working ? 'Being made' : `${missing} still to make`}
+            </span>
+          ))}
+      </div>
+      {note && (
+        <div
+          className={cn(
+            'flex flex-wrap items-start gap-x-3 gap-y-1.5 rounded-md px-2.5 py-1.5 text-xs',
+            note.tone === 'info' && 'bg-primary/5 text-foreground',
+            note.tone === 'warning' && 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
+            note.tone === 'danger' && 'bg-red-500/10 text-red-700 dark:text-red-300',
+          )}
+        >
+          <p className="flex min-w-0 flex-1 basis-60 items-start gap-1.5 [overflow-wrap:anywhere]">
+            {note.tone === 'info' ? <Loader2 className="mt-px size-3.5 shrink-0 animate-spin" /> : <AlertTriangle className="mt-px size-3.5 shrink-0" />}
+            <span>{note.text}</span>
+          </p>
+          {note.retry && editable && (
+            <Button size="sm" variant="outline" className="h-7 shrink-0 bg-background text-foreground" needs="write" disabled={retrying} onClick={retry}>
+              {retrying ? <Loader2 className="animate-spin" /> : <RotateCcw />} Try again now
+            </Button>
+          )}
+        </div>
+      )}
+      <MediaList siteId={siteId} content={content} onChanged={onChanged} allowAdd={!draft && showTools} />
+      {editable && (
+        <div className="space-y-2">
+          {ready && (
+            <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" aria-expanded={showTools} onClick={() => setTools(!showTools)}>
+              <Wand2 /> {showTools ? 'Hide the tools' : 'Change the media'} <ChevronDown className={cn('transition-transform', showTools && 'rotate-180')} />
+            </Button>
+          )}
+          {showTools && (
+            <>
+              {video && <VideoMaker key={`video-${content.id}`} siteId={siteId} content={content} onChanged={onChanged} />}
+              <VisualsPanel key={content.id} siteId={siteId} content={content} onChanged={onChanged} />
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** How the piece reads: as posted on its network (the default where there is one), or its full text and script. */
+function Preview({ content, draft, siteId, onChanged, caption, identity }) {
+  const network = !draft && previewKind(content);
+  const [mode, setMode] = useState('posted');
+  const posted = network && mode === 'posted';
   return (
     <div className="space-y-4">
       {draft && (
@@ -129,24 +232,42 @@ function Preview({ content, draft, siteId, onChanged }) {
           </Link>
         </div>
       )}
-      <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-md border bg-card p-3 font-sans text-[13px] leading-relaxed">{content.text || '—'}</pre>
-      {(content.media?.length > 0 || (!draft && !LOCKED_STATUSES.has(content.status) && content.status !== 'generating')) && (
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{LOCKED_STATUSES.has(content.status) ? 'Media' : 'Media · upload or link the real image or video to publish it'}</div>
-          {!draft && !LOCKED_STATUSES.has(content.status) && content.status !== 'generating' && hasVideoScript(content) && <VideoMaker key={`video-${content.id}`} siteId={siteId} content={content} onChanged={onChanged} />}
-          {!draft && !LOCKED_STATUSES.has(content.status) && content.status !== 'generating' && <VisualsPanel key={content.id} siteId={siteId} content={content} onChanged={onChanged} />}
-          <MediaList siteId={siteId} content={content} onChanged={onChanged} allowAdd={!draft} />
+      {network && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs" role="radiogroup" aria-label="Preview">
+            {[
+              ['posted', `As posted on ${PLATFORM_LABELS[content.platform] ?? 'the network'}`],
+              ['text', content.body?.scenes?.length || content.body?.chapters?.length ? 'Script and text' : 'Full text'],
+            ].map(([id, label]) => (
+              <button key={id} type="button" role="radio" aria-checked={mode === id} onClick={() => setMode(id)} className={cn('rounded px-2.5 py-1 font-medium', mode === id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {posted && <span className="text-[11px] text-muted-foreground">A likeness: the real post may differ slightly</span>}
         </div>
       )}
+      {posted ? (
+        <PlatformPreview content={content} caption={caption} identity={identity} />
+      ) : (
+        <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-md border bg-card p-3 font-sans text-[13px] leading-relaxed">{content.text || '—'}</pre>
+      )}
+      <MediaSection content={content} draft={draft} siteId={siteId} onChanged={onChanged} />
       {content.brief && (
-        <div className="space-y-1 rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">
-          <div className="text-[11px] font-medium uppercase tracking-wide">Written from</div>
-          {content.brief.angle && <p className="text-[13px] text-foreground">{content.brief.angle}</p>}
-          {content.brief.campaign && <p>Campaign: {content.brief.campaign.name}</p>}
-          {content.brief.opportunity && <p>Evidence: {content.brief.opportunity.title} ({content.brief.opportunity.source})</p>}
-          {content.brief.evidence?.length > 0 && <p>{content.brief.evidence.slice(0, 3).join(' · ')}</p>}
-          {content.brief.instruction && <p>Last instruction: {content.brief.instruction}</p>}
-        </div>
+        <details className="group rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+            <span className="shrink-0 text-[11px] font-medium uppercase tracking-wide">Written from</span>
+            <span className="line-clamp-1 min-w-0 flex-1 [overflow-wrap:anywhere] group-open:hidden">{content.brief.angle || content.brief.opportunity?.title || ''}</span>
+            <ChevronDown className="ml-auto size-3.5 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-1 pt-1.5">
+            {content.brief.angle && <p className="text-[13px] text-foreground">{content.brief.angle}</p>}
+            {content.brief.campaign && <p>Campaign: {content.brief.campaign.name}</p>}
+            {content.brief.opportunity && <p>Evidence: {content.brief.opportunity.title} ({content.brief.opportunity.source})</p>}
+            {content.brief.evidence?.length > 0 && <p>{content.brief.evidence.slice(0, 3).join(' · ')}</p>}
+            {content.brief.instruction && <p>Last instruction: {content.brief.instruction}</p>}
+          </div>
+        </details>
       )}
     </div>
   );
@@ -409,7 +530,7 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                   </Tabs>
                 </div>
 
-                {tab === 'preview' && <Preview content={content} draft={view.draft} siteId={siteId} onChanged={refresh} />}
+                {tab === 'preview' && <Preview key={content.id} content={content} draft={view.draft} siteId={siteId} onChanged={refresh} caption={view.caption} identity={view.identity} />}
                 {tab === 'edit' && editable && form && (
                   <div className="space-y-3">
                     {spec.fields.map((field) => (

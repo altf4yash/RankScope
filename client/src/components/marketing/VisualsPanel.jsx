@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ImageIcon, Layers, Loader2, Search, Wand2 } from 'lucide-react';
+import { Check, ChevronDown, ImageIcon, Layers, Loader2, Search, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
@@ -112,35 +112,30 @@ export function VisualsPanel({ siteId, content, onChanged }) {
   };
 
   return (
-    <div className="space-y-2 rounded-md border bg-card p-2.5 text-[13px]">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="font-medium">Make the pictures</div>
+    <div className="space-y-2 rounded-lg border bg-card p-2.5 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        {multi ? <Layers className="size-4 shrink-0 text-muted-foreground" /> : <ImageIcon className="size-4 shrink-0 text-muted-foreground" />}
+        <div className="min-w-[12rem] flex-1">
+          <div className="font-medium">{multi ? `Draw the ${multi.noun.toLowerCase()}` : 'Make a picture'}</div>
           <p className="text-xs text-muted-foreground">
-            Drawn in your <Link to={`/marketing/${siteId}/brand?tab=kit`} className="underline">brand kit</Link> with this piece&apos;s own words. Free.
+            In your <Link to={`/marketing/${siteId}/brand?tab=kit`} className="underline">brand kit</Link>, with this piece&apos;s own words · free
+            {isCarousel ? ' · replaces the slides already drawn' : multi?.kind === 'story' ? ' · one 9:16 image per frame' : ''}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="ml-auto flex shrink-0 flex-wrap gap-1.5">
+          <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" needs="write" disabled={busy} aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+            {multi ? 'Cover photo' : open ? 'Close' : 'Choose'} <ChevronDown className={cn('transition-transform', open && 'rotate-180')} />
+          </Button>
           {multi && (
-            <Button size="sm" needs="write" disabled={busy} onClick={() => run({ kind: multi.kind, photoId: open && photo ? photo.id : null }, `Drew ${multi.count} ${multi.noun}`)}>
-              {busy && !open ? <Loader2 className="animate-spin" /> : <Layers />} Draw {multi.count} {multi.noun}
+            <Button size="sm" variant="outline" needs="write" disabled={busy} onClick={() => run({ kind: multi.kind, photoId: open && photo ? photo.id : null }, `Drew ${multi.count} ${multi.noun}`)}>
+              {busy && !open ? <Loader2 className="animate-spin" /> : <Layers />} Draw {multi.count}
             </Button>
           )}
-          <Button size="sm" variant="outline" needs="write" disabled={busy} onClick={() => setOpen((current) => !current)}>
-            <Wand2 /> {multi ? 'Cover photo…' : open ? 'Close' : 'Make a card'}
-          </Button>
         </div>
       </div>
-      {isCarousel && (
-        <p className="text-xs text-muted-foreground">
-          Drawing the slides replaces this piece&apos;s media with one image per slide.
-          {content.platform === 'linkedin' && ' LinkedIn gets them as one PDF document (made when it is published), which shows as a swipeable carousel there.'}
-        </p>
-      )}
-      {multi?.kind === 'story' && (
-        <p className="text-xs text-muted-foreground">
-          Drawing replaces this piece&apos;s media with one 9:16 image per frame; the last carries the call to action and the small print. A sticker (poll, question) cannot be added through Instagram&apos;s or Facebook&apos;s API: add it in the app if you want one.
-        </p>
+      {open && isCarousel && content.platform === 'linkedin' && <p className="text-xs text-muted-foreground">LinkedIn gets the slides as one PDF (made when it is published), which shows as a swipeable carousel there.</p>}
+      {open && multi?.kind === 'story' && (
+        <p className="text-xs text-muted-foreground">The last frame carries the call to action and the small print. A sticker (poll, question) cannot be added through the API: add it in the app if you want one.</p>
       )}
 
       {open && (

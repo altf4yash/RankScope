@@ -164,11 +164,17 @@ export async function downloadPhoto(id) {
   const url = new URL(hit.largeImageURL);
   if (url.protocol !== 'https:' || !/(^|\.)pixabay\.com$/.test(url.hostname)) throw new HttpError(502, 'Pixabay pointed somewhere unexpected.');
   let res;
-  try {
-    res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS * 2), headers: { 'User-Agent': config.crawler.userAgent } });
-  } catch (err) {
-    throw new HttpError(502, `Could not download the photo (${err.cause?.code ?? err.name}).`);
+  // Found live: 429 while a video was searching Pixabay at the same time. Wait and try again, three times
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS * 2), headers: { 'User-Agent': config.crawler.userAgent } });
+    } catch (err) {
+      throw new HttpError(502, `Could not download the photo (${err.cause?.code ?? err.name}).`);
+    }
+    if (res.status !== 429) break;
+    await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
   }
+  if (res.status === 429) throw new HttpError(429, 'Pixabay is limiting downloads right now (too many at once).');
   if (!res.ok) throw new HttpError(502, `Pixabay answered ${res.status} for the photo.`);
   const buffer = Buffer.from(await res.arrayBuffer());
   if (buffer.length > MAX_PHOTO_BYTES) throw new HttpError(502, 'The photo is too large.');
