@@ -346,7 +346,8 @@ function GroupPanel({ group, settings, vault, ai, onSaved }) {
         </div>
       </Panel>
       {count > 0 && (
-        <div className="sticky bottom-3 z-20 mt-2 flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-2 shadow-lg">
+        // bottom-20: clears the assistant's floating button (bottom-5, 48px tall), which would cover Save
+        <div className="sticky bottom-20 z-20 mt-2 flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-2 shadow-lg">
           <span className="min-w-0 truncate text-[13px]">
             {count} unsaved {count === 1 ? 'change' : 'changes'} in {group.label}
           </span>
