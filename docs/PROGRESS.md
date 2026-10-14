@@ -429,6 +429,10 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**Help center (`/docs`) built (2026-10-14), not committed.** 27 guides with 22 screenshots and 7 walkthrough videos
+captured from the real app, narrated in Indian English by Sarvam (captions kept on screen) ([HELP_CENTER.md](HELP_CENTER.md)).
+**Next:** review the guides and videos with the team, then commit.
+
 **AI calling agent: Phases 1b and 3a done (2026-10-13), not committed.** The n8n workflow has a calling branch
 (enquiry → RankScope; missed-call WhatsApp via Meta's WhatsApp Cloud API + SMS to a provider URL; result → panel remark;
 addresses in its "Calling settings" node; one-click setup marks `features: 'calling'`). The voice agent is `voice-agent/`
@@ -1259,6 +1263,13 @@ proposed and not built.
   neutral default are replaced. TommyAndFurry: logo from its JSON-LD, primary #0a773c, accent #d82813 (the logo's red).
   Also: the reveal plays once, answered cards stay done (`data.done` on the message), the chat opens at the latest
   message, Coffee fills the Publishing accounts and reads the publishing setup.
+- **2026-10-14:** Built the in-app help center at `/docs` (sidebar "Help center", a "?" in the top bar that opens the guide
+  for the current screen): 27 guides in `client/src/lib/docs.js` (getting started, every screen, roles, the assistant, a
+  glossary generated from `help.js` TERMS, Q&A), real screenshots and 7 walkthrough videos with a visible cursor and captions,
+  captured by `client/scripts/capture-guide.cjs` against a basic-mode server on :5055. Videos are built from Chrome's
+  screencast frames with their timestamps (Puppeteer's recorder drifted up to 1s). Narrated by Sarvam
+  (Bulbul v3, speaker priya, en-IN; `server/scripts/guide-voice.js`, $0.08 for all 39 lines; Google TTS wanted a
+  prepayment), captions kept, each caption timed to its spoken line. The assistant may link to `/docs`.
 - **2026-10-14 (media agent finishes what it starts):** Found live: two pieces reached approval with no media and no
   trace (failures were only logged; a dev-server restart killed the video job). The media agent now records each
   attempt on the piece (migration 025 `media_agent`), a free `media` scheduler task (continuous) remakes what is

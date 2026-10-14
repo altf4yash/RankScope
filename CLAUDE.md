@@ -178,6 +178,9 @@ voice-agent/               the AI calling agent's voice (own workspace, `npm run
                            engines/realtime.js (OpenAI Realtime), sarvam.js, claude.js (fetch, no SDK), audio.js (µ-law decode)
 client/src/components/marketing/BrandKitPanel.jsx (Brand → Brand kit), VisualsPanel.jsx (a piece: draw slides / make a card),
                            VideoMaker.jsx (a piece: make the video, with progress)
+client/src/pages/DocsPage.jsx  /docs help center; guides are data in lib/docs.js, media in client/public/guide, captured by
+                           client/scripts/capture-guide.cjs (+ server/scripts/guide-voice.js, Sarvam voiceover), see docs/HELP_CENTER.md.
+                           A new screen gets a guide (with `paths`, so the top bar's "?" finds it)
 client/src/pages/MarketingToolsPage.jsx /marketing/:siteId/tools; components/marketing/ToolResults.jsx (renderers)
 client/src/pages/MarketingPerformancePage.jsx /marketing/:siteId/performance (the marketing dashboard)
 client/src/pages/MarketingLeadsPage.jsx, MarketingLinksPage.jsx   /marketing/:siteId/{leads,links};

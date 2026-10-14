@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import {
+  BookOpen,
   Bot,
   FileSearch,
   Globe,
@@ -10,7 +11,6 @@ import {
   LayoutDashboard,
   Megaphone,
   Radar,
-  ScanSearch,
   Send,
   ClipboardList,
   Network,
@@ -24,6 +24,7 @@ import {
   Telescope,
   TrendingUp,
 } from 'lucide-react';
+import { BrandLockup } from '@/components/layout/BrandLockup';
 import { FEATURES } from '@/lib/features';
 import { helpForPath } from '@/lib/help';
 import { cn } from '@/lib/utils';
@@ -121,13 +122,7 @@ export function AppSidebar({ onNavigate }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center gap-2.5 px-4">
-        <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-          <ScanSearch className="size-4" />
-        </div>
-        <div className="min-w-0 leading-tight">
-          <div className="truncate text-[13px] font-semibold tracking-tight">RankScope</div>
-          <div className="truncate text-[10px] uppercase tracking-wider text-muted-foreground">SEO · AEO · GEO</div>
-        </div>
+        <BrandLockup />
       </div>
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-2 pb-4">
@@ -146,6 +141,7 @@ export function AppSidebar({ onNavigate }) {
       {/* Pinned below the scrolling nav so it is always one click away; "New crawl" lives in the top bar.
           One Settings for everything: automation, the SEO/marketing/AI keys and users are its sections */}
       <div className="space-y-0.5 border-t p-2">
+        <NavItem to="/docs" label="Help center" icon={BookOpen} onNavigate={onNavigate} />
         <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} match={/^\/(settings|app-settings|users)(\/|$)/} />
       </div>
     </div>

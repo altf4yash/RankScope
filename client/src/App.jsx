@@ -13,6 +13,7 @@ import { CallingPage } from '@/pages/CallingPage';
 import { FEATURES } from '@/lib/features';
 import { CrawlDetailPage } from '@/pages/CrawlDetailPage';
 import { DashboardPage } from '@/pages/DashboardPage';
+import { DocsPage } from '@/pages/DocsPage';
 import { DraftDetailPage } from '@/pages/DraftDetailPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { MarketingBrandPage } from '@/pages/MarketingBrandPage';
@@ -67,6 +68,8 @@ export default function App() {
         <Route path="sites" element={<SitesPage />} />
         <Route path="report" element={<AgentReportPage />} />
         <Route path="report/:siteId" element={<AgentReportPage />} />
+        <Route path="docs" element={<DocsPage />} />
+        <Route path="docs/:slug" element={<DocsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/:siteId" element={<SettingsPage />} />
         <Route path="sites/:siteId" element={<SiteDetailPage />} />
