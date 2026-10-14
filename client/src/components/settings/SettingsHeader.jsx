@@ -15,6 +15,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'marketing', label: 'Marketing', admin: true },
   { id: 'ai', label: 'AI', admin: true },
   { id: 'calling', label: 'AI calling', admin: true, feature: 'calling' },
+  { id: 'n8n', label: 'n8n', admin: true },
   { id: 'users', label: 'Users', admin: true },
 ];
 

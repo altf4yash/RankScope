@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Ban, Loader2, Play, Settings2 } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, Loader2, Play, Settings2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { Metric, MetricRow, Panel, PanelHeader } from '@/components/shell';
 import { SettingsHeader, SETTINGS_SECTIONS } from '@/components/settings/SettingsHeader';
 import { AppSettingsSection } from '@/pages/AppSettingsPage';
 import { UsersSection } from '@/pages/UsersPage';
+import { confirmAction } from '@/components/confirm';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
@@ -38,6 +39,11 @@ const FREQUENCIES = [
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
 ];
+const frequencyLabel = (value) => FREQUENCIES.find((entry) => entry.value === value)?.label ?? value;
+// What we recommend for results; a paid task's default is off, which is not advice (server `advised`)
+const advisedOf = (task) => task.advised ?? task.recommended;
+// For the monthly cost of a change. Only tasks with a cost per run count, and none of those runs every 15 minutes
+const RUNS_A_MONTH = { off: 0, daily: 30, weekly: 30 / 7, monthly: 1 };
 
 const usd = (value) => (value == null ? '—' : `$${value > 0 && value < 1 ? value.toFixed(3) : value.toFixed(2)}`);
 
@@ -47,7 +53,7 @@ export function SettingsPage() {
   const section = SETTINGS_SECTIONS.find((entry) => entry.id === params.get('section'))?.id ?? 'automation';
   const admin = appMode && can('admin');
   if (section === 'users' && admin) return <UsersSection />;
-  if (['seo', 'marketing', 'ai', ...(FEATURES.calling ? ['calling'] : [])].includes(section) && admin) return <AppSettingsSection section={section} />;
+  if (['seo', 'marketing', 'ai', ...(FEATURES.calling ? ['calling'] : []), 'n8n'].includes(section) && admin) return <AppSettingsSection section={section} />;
   return <AutomationSettings />;
 }
 
@@ -184,6 +190,31 @@ function SiteSettings({ siteId, sites }) {
 
   const tasks = plan.tasks.filter(taskShown);
   const dueCount = tasks.filter((task) => task.due).length;
+  // Tasks whose schedule differs from the one we recommend for results (a paid task starts off, but is advised on)
+  const offRecommended = tasks.filter((task) => advisedOf(task) && task.frequency !== advisedOf(task));
+
+  const applyRecommended = async () => {
+    const lines = offRecommended.map((task) => `${task.label}: ${frequencyLabel(task.frequency)} → ${frequencyLabel(advisedOf(task))}`);
+    const extra = offRecommended.reduce(
+      (total, task) => total + (task.costPerRun ?? 0) * ((RUNS_A_MONTH[advisedOf(task)] ?? 0) - (RUNS_A_MONTH[task.frequency] ?? 0)),
+      0,
+    );
+    const costs = [
+      extra > 0 ? `About ${usd(extra)} a month more in AI calls, within the spend cap below.` : null,
+      offRecommended.some((task) => task.id === 'calling') ? 'AI calling rings each new enquiry and is paid per minute (Smartflo and the voice AI).' : null,
+    ].filter(Boolean);
+    const ok = await confirmAction({
+      title: `Use the recommended schedule for ${offRecommended.length} ${offRecommended.length === 1 ? 'task' : 'tasks'}?`,
+      description: `${lines.join('. ')}. ${costs.join(' ')} You can change any of them again afterwards.`,
+      confirmLabel: 'Use recommended',
+      destructive: false,
+    });
+    if (!ok) return;
+    await save(
+      { schedules: Object.fromEntries(offRecommended.map((task) => [task.id, advisedOf(task)])) },
+      'Recommended schedule set',
+    );
+  };
 
   return (
     <>
@@ -200,6 +231,27 @@ function SiteSettings({ siteId, sites }) {
         </Alert>
       )}
 
+      {/* The one-click way to the schedule we recommend for results; each task can still be changed below */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border bg-card px-4 py-2.5">
+        {offRecommended.length > 0 ? (
+          <>
+            <p className="min-w-0 text-[13px]">
+              <Sparkles className="mr-1.5 inline size-3.5 text-primary" />
+              {offRecommended.length} {offRecommended.length === 1 ? 'task differs' : 'tasks differ'} from the recommended schedule
+              <span className="text-muted-foreground"> · what we suggest for results, paid tasks included</span>
+            </p>
+            <Button size="sm" className="h-7 shrink-0 text-xs" needs="admin" disabled={busy != null} onClick={applyRecommended}>
+              Turn on recommended
+            </Button>
+          </>
+        ) : (
+          <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+            <CheckCircle2 className="size-3.5 text-emerald-600" />
+            Every task is on the recommended schedule.
+          </p>
+        )}
+      </div>
+
       <MetricRow>
         <Metric label="Spent this month" value={usd(plan.spentUsd)} hint="drafts and visibility sweeps" />
         <Metric
@@ -213,11 +265,11 @@ function SiteSettings({ siteId, sites }) {
 
       <Panel>
         <PanelHeader
-          info="Each task, how often it runs for this site and what it costs. Paid tasks are off until you turn them on; Pause all stops everything."
+          info="Each task, how often it runs for this site and what it costs. Paid tasks start off, so nothing spends until you turn them on; recommended is what we suggest for results. Pause all stops everything."
           title="What the agent does on its own"
           description="Checked every 15 minutes. A task that has never run goes first."
           actions={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 variant="outline"
@@ -327,12 +379,14 @@ function TaskRow({ task, busy, onChange }) {
       <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1">
         <Select value={task.frequency} disabled={busy || Boolean(blocked)} onValueChange={onChange}>
           <SelectTrigger size="sm" className="h-8 w-32 text-[13px]" title={blocked ?? undefined}>
-            <SelectValue />
+            {/* The label alone: the item's "recommended" note would not fit the trigger */}
+            <SelectValue>{frequencyLabel(task.frequency)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {FREQUENCIES.filter((frequency) => (task.frequencies ?? ['off', 'daily', 'weekly', 'monthly']).includes(frequency.value)).map((frequency) => (
               <SelectItem key={frequency.value} value={frequency.value}>
                 {frequency.label}
+                {frequency.value === advisedOf(task) && <span className="text-[11px] text-muted-foreground">recommended</span>}
               </SelectItem>
             ))}
           </SelectContent>
@@ -340,9 +394,9 @@ function TaskRow({ task, busy, onChange }) {
         <span className="whitespace-nowrap text-[11px] text-muted-foreground">
           {off ? 'not scheduled' : task.lastRunAt ? `last run ${timeAgo(task.lastRunAt)}` : 'never run yet'}
         </span>
-        {task.frequency !== task.recommended && (
+        {task.frequency !== advisedOf(task) && (
           <span className="whitespace-nowrap text-[11px] text-muted-foreground/70">
-            recommended: {FREQUENCIES.find((entry) => entry.value === task.recommended)?.label}
+            recommended: {frequencyLabel(advisedOf(task))}
           </span>
         )}
       </div>

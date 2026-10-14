@@ -34,7 +34,11 @@ export const frequenciesFor = (task) => task?.frequencies ?? DEFAULT_FREQUENCIES
  * content changes when we publish, so a weekly crawl catches it. Competitors change slowly and a
  * crawl of six of them is 150 page fetches, so monthly. Sweeps cost money, so they start off.
  *
- * Every task that spends defaults to **off**. Drafting is off for a second reason too. It is the one task that produces something a person
+ * Every task that spends defaults to **off**. That default is not advice: `advised` is the frequency we
+ * recommend to a site that wants the result and accepts the cost (the screen's "recommended" and its
+ * "Use recommended" button). A task without `advised` advises its default.
+ *
+ * Drafting is off for a second reason too. It is the one task that produces something a person
  * must review, and an agent quietly filling a review queue nobody asked for is how this stops being
  * trusted. Turning it on is a decision, not a default.
  */
@@ -82,6 +86,7 @@ export const TASKS = [
     // Off until someone picks a frequency: this setting is the only thing standing between adding a
     // site and a recurring charge, now that the environment no longer gates it by default
     recommended: 'off',
+    advised: 'weekly',
     // The real figure per question, so the estimate below is arithmetic rather than a guess
     costPerQuestion: 0.0055,
     why: 'Off by default: it costs about $0.0055 per question. The only measure of whether any of this is working, so weekly when on.',
@@ -120,6 +125,7 @@ export const TASKS = [
     label: 'Plan next week’s marketing',
     description: 'Research, then draft a content plan for next week, for a person to review and accept.',
     recommended: 'off',
+    advised: 'weekly',
     why: 'Off by default: it spends on trend research and planning, and every plan needs a person to accept it. Weekly when on.',
     costPerRun: 0.05,
     requires: null,
@@ -129,6 +135,7 @@ export const TASKS = [
     label: 'Answer the inbox',
     description: 'Draft replies to new comments and messages, and score new leads (segment, intent, next message). Replies wait for a person to approve them; nothing is posted on its own.',
     recommended: 'off',
+    advised: 'daily',
     why: 'Off by default: drafting is one AI call per ten comments and one per lead (about $0.01 each). Comments arrive with the daily results collection.',
     costPerRun: 0.03,
     requires: 'ai',
@@ -138,6 +145,7 @@ export const TASKS = [
     label: 'Run the marketing tools',
     description: 'Run the tools the agent recommends (reply drafts for new comments, scoring new leads, reach checks on drafts, missing personas…) with inputs filled from the app’s own data. Directory and backlink finds go straight to the link tracker; nothing is posted or sent.',
     recommended: 'off',
+    advised: 'daily',
     why: 'Off by default: each tool run is one AI call (about $0.01). At most 3 tools per run, and never the same input twice.',
     costPerRun: 0.03,
     requires: 'ai',
@@ -173,6 +181,7 @@ export const TASKS = [
     // The master switch for AI calls, not only the retries: an enquiry n8n forwards is called at once only
     // while this is on. Every call costs money and reaches a real person, so it starts off
     recommended: 'off',
+    advised: 'continuous',
     frequencies: ['off', 'continuous'],
     why: 'Off by default: every call costs Smartflo minutes plus the voice AI (about ₹2.5–10 a minute) and rings a real person. On, retries are checked every 15 minutes, at most 5 calls per check, only within the calling hours on the Calling page.',
     costPerRun: 0,
@@ -210,6 +219,7 @@ export const TASKS = [
     label: 'Write a draft',
     description: 'Take the top gap off the queue and write it, for a person to review.',
     recommended: 'off',
+    advised: 'weekly',
     why: 'Off by default on purpose: this one spends money and creates work for a reviewer. Turn it on deliberately.',
     costPerRun: 0.15,
     requires: 'ai',
@@ -218,7 +228,10 @@ export const TASKS = [
 
 export const taskById = (id) => TASKS.find((task) => task.id === id) ?? null;
 
-/** Every task at its recommended setting — what a site gets before anyone opens Settings. */
+/** What we advise for a task: its `advised` frequency, else its default. */
+export const advisedFor = (task) => task?.advised ?? task?.recommended ?? null;
+
+/** Every task at its default setting — what a site gets before anyone opens Settings. */
 export const recommendedSchedules = () =>
   Object.fromEntries(TASKS.map((task) => [task.id, task.recommended]));
 

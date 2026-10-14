@@ -50,7 +50,7 @@ export async function n8nApi(method, path, body = null) {
   }
   if (!res.ok) {
     const reason = json?.message ?? text.slice(0, 200);
-    if (res.status === 401) throw new HttpError(502, 'n8n refused the API key. Check the n8n API key in Settings → Marketing (n8n → Settings → n8n API).');
+    if (res.status === 401) throw new HttpError(502, 'n8n refused the API key. Check the n8n API key in Settings → n8n (n8n → Settings → n8n API).');
     if (res.status === 404 && path === '/workflows') throw new HttpError(502, "n8n's API is not available. It may be switched off (N8N_PUBLIC_API_DISABLED).");
     const err = new HttpError(502, `n8n answered ${res.status}: ${reason}`);
     err.n8nStatus = res.status;
@@ -168,7 +168,7 @@ async function untilListening(webhookPath) {
  *   is new or changed; it goes into n8n and nowhere else
  */
 export async function setupN8n(site, body = {}, actor) {
-  if (!isAutoSetupAvailable()) throw new HttpError(409, 'Add the n8n API key in Settings → Marketing (and N8N_URL in server/.env) to let RankScope set n8n up, or set it up by hand.');
+  if (!isAutoSetupAvailable()) throw new HttpError(409, 'Add the n8n API key in Settings → n8n (and N8N_URL in server/.env) to let RankScope set n8n up, or set it up by hand.');
   const parsed = parseAccounts(body.accounts);
   if (parsed.error) throw new HttpError(400, parsed.error);
   const accounts = parsed.accounts;
