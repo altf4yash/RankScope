@@ -102,6 +102,25 @@ export function n8nBlocker(connection) {
   return null;
 }
 
+/**
+ * What the panel's backend needs in its .env to hand new enquiries to n8n and to take the AI's remarks
+ * (`tommyfury-backend`, `utils/aiCalling.js`): the site's n8n webhook address and the site's n8n secret,
+ * which Smartflo's webhook also sends. The secret is otherwise never shown after n8n is connected, so this
+ * is admins only (`auth/policy.js`) and every reveal is in the audit trail.
+ */
+export async function backendSettings(site, actor) {
+  const connection = await n8nConnection(site);
+  if (!connection || connection.status !== 'connected') throw new HttpError(409, 'n8n is not connected for this site (Marketing → Publishing).');
+  const secret = (await connectionContext(site, connection)).credentials?.secret;
+  if (!secret) throw new HttpError(409, "This site's n8n connection has no secret saved. Connect n8n again (Marketing → Publishing).");
+  const path = String(connection.settings?.webhookPath ?? '').trim();
+  // The backend is on another server: n8n's own address on this one (localhost) cannot reach it
+  const base = /^https?:\/\/(localhost|127\.|\[::1\])/i.test(config.n8n.editorUrl) ? '' : config.n8n.editorUrl;
+  const url = base && path ? `${base}${path.startsWith('/') ? '' : '/'}${path}` : null;
+  recordEvent({ actor, siteId: site.id, action: 'calling.backend-settings.reveal', entityType: 'site', entityId: site.id, summary: "Showed the n8n address and secret for the panel's backend" });
+  return { url, path, secret };
+}
+
 /** Where n8n, Smartflo and the voice agent reach this site's calling hooks. */
 function hookUrls(site) {
   const base = config.publicBaseUrl || `http://localhost:${config.port}`;

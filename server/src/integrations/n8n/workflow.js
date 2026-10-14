@@ -965,12 +965,14 @@ function callingBranch(credentials, { appUrl, siteId }) {
   const followupResult = codeNode('Calling: what was sent', [2400, y], FOLLOWUP_RESULT_CODE);
   const followupAnswer = answer('Answer: follow-up', [2640, y], '$json');
 
-  // When a call ends: its result on the enquiry in the panel ("table:id" → the row's own id and table)
+  // When a call ends: its result on the enquiry in the panel ("table:id" → the row's own id and table).
+  // The panel's backend checks this workflow's own secret, the one it sends new enquiries with.
   const wantRemark = ifNode('Calling: panel address set?', [1440, y + 260], isSet('panelRemarkUrl'));
   const remark = httpNode('Calling: add the remark in the panel', [1680, y + 200], {
     url: `${CALLING}.panelRemarkUrl`,
-    auth: 'none',
-    jsonBody: `{ register_id: String(${POST}.call?.enquiryRef ?? '').split(':').pop() || null, source_table: String(${POST}.call?.enquiryRef ?? '').includes(':') ? String(${POST}.call.enquiryRef).split(':')[0] : null, remark: ${POST}.remark, sender_name: 'AI calling agent', receiver_id: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }`,
+    auth: 'secret',
+    jsonBody: `{ source_id: String(${POST}.call?.enquiryRef ?? '').split(':').pop() || null, source_table: String(${POST}.call?.enquiryRef ?? '').includes(':') ? String(${POST}.call.enquiryRef).split(':')[0] : null, remark: ${POST}.remark }`,
+    credentials,
   });
   const remarked = answer('Answer: remark added', [1940, y + 160], '{ "ok": true }');
   const notRemarked = answer('The panel refused the remark', [1940, y + 300], refusal('Panel'));
@@ -1080,7 +1082,7 @@ export function starterWorkflow({ siteName = 'this site', siteId, webhookPath = 
     ...(has('google_business') ? ['**Google Business Profile**: in Google Cloud, enable the "My Business Business Information" and "Google My Business" APIs (Google approves Business Profile API access per project first). Then a "Google Business Profile OAuth2 API" credential, signed in with a manager of the profile, selected on "Post to Google Business Profile". An account\'s ID in RankScope is `accounts/<account id>/locations/<location id>`.'] : []),
     '**Results** (the "Metrics:" nodes, top): Facebook and Instagram read with the Meta credential; select the YouTube credential on "Metrics: read YouTube channel", "Metrics: read YouTube videos" and "Metrics: read YouTube comments". RankScope asks for numbers (and new comments) once a day.',
     '**Replies** (the "Reply" nodes, top): Instagram and the Page token use the Meta credential (it needs `pages_manage_engagement` and `instagram_manage_comments`); select the YouTube credential on "Reply on YouTube". RankScope sends a reply only after a person approves it.',
-    '**AI calling** (the "Calling" nodes, top): fill **Calling settings**. WhatsApp uses Meta\'s WhatsApp Cloud API with the Meta credential (it needs `whatsapp_business_messaging`) and the number\'s **Phone number ID**; the template is named in RankScope (Calling → Settings) and must be approved by Meta. SMS posts `{ to, sender, message, template_id }` to your provider\'s address: edit "Calling: send the SMS" to match your provider (add its key as a header). The panel remark posts `{ register_id, source_table, remark, sender_name }` to your panel\'s remark address. A setting left as PASTE_… is skipped and RankScope shows why. Your panel posts each new enquiry here as `{ "event": "calling", "type": "enquiry", name, mobile, insurance_type, message, source_table, source_id }` with the same secret header; select the Header Auth credential on "Calling: pass the enquiry to RankScope" too.',
+    '**AI calling** (the "Calling" nodes, top): fill **Calling settings**. WhatsApp uses Meta\'s WhatsApp Cloud API with the Meta credential (it needs `whatsapp_business_messaging`) and the number\'s **Phone number ID**; the template is named in RankScope (Calling → Settings) and must be approved by Meta. SMS posts `{ to, sender, message, template_id }` to your provider\'s address: edit "Calling: send the SMS" to match your provider (add its key as a header). The panel remark posts `{ source_table, source_id, remark }` to your panel\'s remark address with the same secret header (`panelRemarkUrl`; select the Header Auth credential on "Calling: add the remark in the panel"). A setting left as PASTE_… is skipped and RankScope shows why. Your panel posts each new enquiry here as `{ "event": "calling", "type": "enquiry", name, mobile, insurance_type, message, source_table, source_id }` with the same secret header; select the Header Auth credential on "Calling: pass the enquiry to RankScope" too.',
     '**Save, then Publish** (top right). n8n runs only the *published* version. Then press **Connect** in RankScope.',
   ];
   const note = node('How to finish this workflow', 'n8n-nodes-base.stickyNote', 1, [-40, -560], {

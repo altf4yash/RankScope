@@ -228,7 +228,7 @@ function SiteCalling({ siteId, sites }) {
       {tab === 'calls' && <CallsTab siteId={siteId} calls={calls} onChange={load} />}
       {tab === 'knowledge' && <KnowledgeTab siteId={siteId} onChange={load} />}
       {tab === 'settings' && <SettingsTab siteId={siteId} profile={status.profile} onSaved={load} />}
-      {tab === 'setup' && <SetupTab status={status} />}
+      {tab === 'setup' && <SetupTab siteId={siteId} status={status} />}
 
       <TestCallDialog open={testOpen} onOpenChange={setTestOpen} siteId={siteId} categories={site?.categories ?? []} onPlaced={load} />
     </div>
@@ -868,7 +868,51 @@ function Step({ done, title, children }) {
   );
 }
 
-function SetupTab({ status }) {
+/**
+ * The n8n address and secret the panel's backend puts in its .env (and Smartflo's webhook sends as its
+ * header). The secret is shown nowhere else after n8n is connected: admins only, and each reveal is audited.
+ */
+function BackendSettings({ siteId }) {
+  const [shown, setShown] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const reveal = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setShown(await api.callingBackendSettings(siteId));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!shown) {
+    return (
+      <div className="space-y-2">
+        <Button size="sm" variant="outline" needs="admin" disabled={busy} onClick={reveal}>
+          {busy && <Loader2 className="size-3.5 animate-spin" />}
+          Show the two lines
+        </Button>
+        {error && <p className="text-amber-600 [overflow-wrap:anywhere] dark:text-amber-400">{error}</p>}
+      </div>
+    );
+  }
+
+  const lines = `N8N_CALLING_URL=${shown.url ?? `<n8n's address>${shown.path}`}\nN8N_CALLING_SECRET=${shown.secret}`;
+  return (
+    <div className="space-y-2">
+      <CopyLine label="For the panel backend's .env" value={lines} />
+      {!shown.url && <p className="text-amber-600 dark:text-amber-400">Put n8n's public address (e.g. https://n8n.example.com) in front of the path.</p>}
+      <CopyLine label="The secret alone (Smartflo webhook header X-RankScope-Secret)" value={shown.secret} />
+      <Button size="sm" variant="ghost" onClick={() => setShown(null)}>Hide</Button>
+    </div>
+  );
+}
+
+function SetupTab({ siteId, status }) {
   return (
     <Panel>
       <PanelHeader title="Setting up" description="Once per site. The leads stay in your panel; RankScope only calls and writes the result back." />
@@ -902,7 +946,14 @@ function SetupTab({ status }) {
           <CopyLine label="Enquiry address" value={status.hooks.enquiry} />
           {status.n8n && <p className="text-amber-600 dark:text-amber-400">{status.n8n}</p>}
         </Step>
-        <Step done={status.enabled} title="5. Build the knowledge base and turn calling on">
+        <Step done={false} title="5. Your panel's backend: two lines for its .env">
+          <p className="text-muted-foreground">
+            The backend posts each new enquiry to this site's n8n webhook and takes the AI's remark back, both checked with this site's n8n secret. The secret is shown only here, to
+            admins, and each time it is shown is recorded in the audit trail.
+          </p>
+          <BackendSettings siteId={siteId} />
+        </Step>
+        <Step done={status.enabled} title="6. Build the knowledge base and turn calling on">
           <p className="text-muted-foreground">
             Knowledge tab → Build from latest crawl, and switch off anything wrong. Then Settings → Automation → AI calling → Every 15 min. Start with one category (Settings tab) and a test
             call to your own phone.

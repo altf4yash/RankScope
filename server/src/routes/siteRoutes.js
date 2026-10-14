@@ -52,6 +52,7 @@ export function createSiteRouter() {
 
   // The AI calling agent
   router.get('/:id/calling', callingController.status);
+  router.get('/:id/calling/backend-settings', callingController.backendSettings);
   router.put('/:id/calling/profile', callingController.saveProfile);
   router.get('/:id/calling/calls', callingController.calls);
   router.get('/:id/calling/calls/:callId', callingController.call);

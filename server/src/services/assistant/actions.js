@@ -14,7 +14,7 @@ import { listContent, removeContent, writeOne, writePlan } from '../marketing/co
 import { draftReplies, qualifyNewLeads } from '../marketing/inbox/index.js';
 import { createIdea, generatePlan, listPlans, updatePlan } from '../marketing/planning/index.js';
 
-/** Automation tasks of features the app does not show yet: the assistant neither lists nor changes them. */
+/** Automation tasks the assistant neither lists nor changes: AI calling phones customers, so only a person switches it. */
 export const HIDDEN_TASKS = ['calling'];
 
 /**
