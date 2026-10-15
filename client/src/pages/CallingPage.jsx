@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Loader2, Phone, PhoneCall, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Download, Headphones, Loader2, Phone, PhoneCall, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -77,6 +77,18 @@ const FILTERS = ['all', 'completed', 'missed', 'scheduled', 'failed', 'skipped',
 
 const maskPhone = (phone) => (phone ? `${String(phone).slice(0, 2)}••••••${String(phone).slice(-2)}` : '—');
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+/** 113 → "1 min 53 s", the way a call's length is read (a decimal "1.9 min" looked like 1:90). */
+const duration = (seconds) => {
+  if (seconds == null) return '—';
+  const total = Math.round(seconds);
+  return total < 60 ? `${total} s` : `${Math.floor(total / 60)} min${total % 60 ? ` ${total % 60} s` : ''}`;
+};
+/** The attempt that carried the engine's report (Muktam's transcript link, callback time, what it left empty). */
+const reportOf = (call) => [...(call.attempts ?? [])].reverse().find((attempt) => attempt.transcriptUrl || attempt.callbackTime || attempt.missing) ?? null;
+const hasMedia = (call) => Boolean(call.transcript?.length || webLink(call.recordingUrl) || webLink(reportOf(call)?.transcriptUrl));
+const listWords = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0] ?? '');
+/** Muktam's payload keys as words, for the note about what it sent empty. */
+const MUKTAM_FIELD = { outcome: 'outcome', summary: 'summary', insurance_type: 'insurance type', callback_time: 'callback time' };
 
 export function CallingPage() {
   const { siteId } = useParams();
@@ -285,7 +297,24 @@ function CallsTab({ siteId, calls, onChange }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [listening, setListening] = useState(null);
   const rows = useMemo(() => calls.filter((call) => filter === 'all' || call.status === filter), [calls, filter]);
+  const listened = calls.find((call) => call.id === listening) ?? null;
+
+  const refresh = async (call) => {
+    setBusy(`${call.id}:refresh`);
+    try {
+      const { call: updated } = await api.refreshCall(siteId, call.id);
+      const error = reportOf(updated)?.transcriptError;
+      if (error) toast.error(error);
+      else toast.success(updated.summary ? 'Transcript and summary read from Muktam.' : 'Transcript read from Muktam.');
+      await onChange();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const act = async (call, kind) => {
     if (kind === 'call-now' && !(await confirmAction({ title: `Call ${call.name ?? maskPhone(call.phone)} now?`, description: 'The AI agent rings this number now, whatever the calling hours. The call costs Smartflo minutes and voice AI time.', confirmLabel: 'Call now', destructive: false }))) return;
@@ -346,7 +375,9 @@ function CallsTab({ siteId, calls, onChange }) {
             <Th>Status</Th>
             <Th className="hidden sm:table-cell">Outcome</Th>
             <Th numeric className="hidden md:table-cell">Tries</Th>
-            <Th className="text-right">Actions</Th>
+            <Th className="text-right">
+              <span className="hidden sm:inline">Actions</span>
+            </Th>
           </tr>
         </thead>
         <tbody>
@@ -354,7 +385,7 @@ function CallsTab({ siteId, calls, onChange }) {
             <Fragment key={call.id}>
               <tr className="cursor-pointer hover:bg-muted/40" onClick={() => setOpen(open === call.id ? null : call.id)}>
                 <Td>{open === call.id ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}</Td>
-                <Td className="whitespace-nowrap">{when(call.createdAt)}</Td>
+                <Td className="sm:whitespace-nowrap">{when(call.createdAt)}</Td>
                 <Td>
                   <div className="font-medium">{call.name ?? 'No name'}</div>
                   <div className="text-xs text-muted-foreground">
@@ -376,9 +407,14 @@ function CallsTab({ siteId, calls, onChange }) {
                 </Td>
                 <Td className="text-right" onClick={(event) => event.stopPropagation()}>
                   <div className="flex justify-end gap-1">
+                    {hasMedia(call) && (
+                      <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setListening(call.id)} aria-label="Listen">
+                        <Headphones className="size-3" /> <span className="hidden sm:inline">Listen</span>
+                      </Button>
+                    )}
                     {['scheduled', 'failed', 'unknown', 'missed'].includes(call.status) && (
-                      <Button size="sm" variant="outline" needs="approve" className="h-7 px-2 text-xs" onClick={() => act(call, 'call-now')} disabled={Boolean(busy)}>
-                        {busy === `${call.id}:call-now` ? <Loader2 className="size-3 animate-spin" /> : <Phone className="size-3" />} Call now
+                      <Button size="sm" variant="outline" needs="approve" className="h-7 px-2 text-xs" onClick={() => act(call, 'call-now')} disabled={Boolean(busy)} aria-label="Call now">
+                        {busy === `${call.id}:call-now` ? <Loader2 className="size-3 animate-spin" /> : <Phone className="size-3" />} <span className="hidden sm:inline">Call now</span>
                       </Button>
                     )}
                     {call.status === 'scheduled' && (
@@ -393,7 +429,7 @@ function CallsTab({ siteId, calls, onChange }) {
                 <tr>
                   <td colSpan={8} className="bg-muted/20 px-4 py-3">
                     <div className="w-0 min-w-full">
-                      <CallDetail call={call} />
+                      <CallDetail call={call} onListen={() => setListening(call.id)} onRefresh={() => refresh(call)} refreshing={busy === `${call.id}:refresh`} />
                     </div>
                   </td>
                 </tr>
@@ -402,24 +438,137 @@ function CallsTab({ siteId, calls, onChange }) {
           ))}
         </tbody>
       </DataTable>
+      <CallMediaDialog
+        key={listened?.id ?? 'none'}
+        call={listened}
+        onOpenChange={(value) => !value && setListening(null)}
+        onRefresh={() => listened && refresh(listened)}
+        refreshing={Boolean(listened) && busy === `${listened.id}:refresh`}
+      />
     </Panel>
   );
 }
 
-function CallDetail({ call }) {
-  const flaggedTurns = new Set((call.flags ?? []).map((flag) => flag.turn));
-  // Muktam keeps the transcript; its link and the callback time are on the attempt it reported
-  const reported = [...(call.attempts ?? [])].reverse().find((attempt) => attempt.transcriptUrl || attempt.callbackTime) ?? null;
-  const transcriptUrl = webLink(reported?.transcriptUrl);
+/** A call's transcript as a text file, made in the browser from what is stored here. */
+function downloadTranscript(call) {
+  const lines = (call.transcript ?? []).map((turn) => `${turn.role === 'agent' ? 'Agent' : 'Customer'}: ${turn.text}`);
+  const head = [`Call with ${call.name ?? 'no name'} · ${when(call.createdAt)}`, call.summary ? `Summary: ${call.summary}` : null, ''].filter((line) => line !== null);
+  const url = URL.createObjectURL(new Blob([[...head, ...lines].join('\n')], { type: 'text/plain;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `call-${String(call.createdAt ?? '').slice(0, 10)}-${String(call.name ?? 'call').replace(/[^\w-]+/g, '-').toLowerCase()}.txt`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** The recording to play and the transcript to read, each with its own download. */
+function CallMediaDialog({ call, onOpenChange, onRefresh, refreshing }) {
+  const recordingUrl = webLink(call?.recordingUrl);
+  const transcriptUrl = webLink(reportOf(call ?? {})?.transcriptUrl);
+  const turns = call?.transcript ?? [];
+  const flaggedTurns = new Set((call?.flags ?? []).map((flag) => flag.turn));
+  const canReadAgain = call?.engine === 'muktam' && call?.status === 'completed' && transcriptUrl;
+  return (
+    <Dialog open={Boolean(call)} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Call with {call?.name ?? 'no name'}</DialogTitle>
+          <DialogDescription>
+            {[when(call?.createdAt), call?.durationSeconds != null ? duration(call.durationSeconds) : null, call?.language].filter(Boolean).join(' · ')}
+          </DialogDescription>
+        </DialogHeader>
+        {recordingUrl && (
+          <div className="flex min-h-10 shrink-0 items-center gap-2">
+            <audio controls preload="metadata" src={recordingUrl} className="h-10 min-w-0 flex-1" />
+            <Button asChild size="icon" variant="outline" aria-label="Download the recording" title="Download the recording">
+              <a href={recordingUrl} download target="_blank" rel="noreferrer">
+                <Download className="size-4" />
+              </a>
+            </Button>
+          </div>
+        )}
+        <div className="min-w-0">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="text-xs font-medium text-muted-foreground">Transcript{turns.length ? ` · ${turns.length} lines` : ''}</div>
+            {turns.length > 0 && (
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => downloadTranscript(call)}>
+                <Download className="size-3" /> Download
+              </Button>
+            )}
+          </div>
+          {turns.length > 0 ? (
+            <ol className="max-h-[50vh] min-h-32 space-y-1 overflow-y-auto rounded-md border p-2 text-[13px]">
+              {turns.map((turn, index) => (
+                <li
+                  key={index}
+                  className={cn('rounded px-2 py-1', turn.role === 'agent' ? 'bg-primary/5' : 'bg-background', flaggedTurns.has(index) && 'ring-1 ring-red-400')}
+                >
+                  <span className="mr-1.5 text-xs font-medium text-muted-foreground">{turn.role === 'agent' ? 'Agent' : 'Customer'}</span>
+                  <span className="[overflow-wrap:anywhere]">{turn.text}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className="space-y-2 rounded-md border p-3 text-[13px] text-muted-foreground">
+              <p>{canReadAgain ? 'The transcript is in Muktam and has not been read into RankScope yet.' : 'No transcript for this call.'}</p>
+              <div className="flex flex-wrap gap-2">
+                {canReadAgain && (
+                  <Button size="sm" needs="write" onClick={onRefresh} disabled={refreshing}>
+                    {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Read it from Muktam
+                  </Button>
+                )}
+                {transcriptUrl && (
+                  <Button asChild size="sm" variant="outline">
+                    <a href={transcriptUrl} target="_blank" rel="noreferrer">
+                      <Download className="size-3.5" /> Muktam's file
+                    </a>
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CallDetail({ call, onListen, onRefresh, refreshing }) {
+  // Muktam's transcript link, callback time and what it left empty are on the attempt it reported
+  const reported = reportOf(call);
   const recordingUrl = webLink(call.recordingUrl);
+  const muktamDone = call.engine === 'muktam' && call.status === 'completed';
+  const lines = call.transcript?.length ?? 0;
+  const emptyFromMuktam = (reported?.missing ?? []).filter((key) => MUKTAM_FIELD[key]).map((key) => MUKTAM_FIELD[key]);
+  const written = reported?.writtenByRankScope ?? [];
+  const canReadAgain = muktamDone && webLink(reported?.transcriptUrl) && (!lines || !call.summary || !call.language);
   return (
     <div className="grid gap-4 text-[13px] lg:grid-cols-3">
       <div className="min-w-0 space-y-3 lg:col-span-2">
-        {call.summary && (
+        {call.summary ? (
           <div>
             <div className="text-xs font-medium text-muted-foreground">Summary</div>
-            <p>{call.summary}</p>
+            <p className="[overflow-wrap:anywhere]">{call.summary}</p>
+            {written.length > 0 && <p className="text-xs text-muted-foreground">Written by RankScope from the transcript ({listWords(written)}): Muktam sent none.</p>}
           </div>
+        ) : (
+          call.status === 'completed' && (
+            <div>
+              <div className="text-xs font-medium text-muted-foreground">Summary</div>
+              <p className="text-muted-foreground">No summary for this call yet.</p>
+            </div>
+          )
+        )}
+        {muktamDone && emptyFromMuktam.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Muktam sent no {listWords(emptyFromMuktam)}. Add these as Variable Extraction on its Start box (Calling → Setup)
+            {written.length ? '; until then RankScope writes them from the transcript.' : '.'}
+          </p>
         )}
         {reported?.callbackTime && (
           <div>
@@ -439,25 +588,22 @@ function CallDetail({ call }) {
             <p className="[overflow-wrap:anywhere]">{call.reason}</p>
           </div>
         )}
-        {call.transcript?.length > 0 ? (
-          <div>
-            <div className="mb-1 text-xs font-medium text-muted-foreground">Transcript</div>
-            <ol className="space-y-1">
-              {call.transcript.map((turn, index) => (
-                <li
-                  key={index}
-                  className={cn('rounded px-2 py-1', turn.role === 'agent' ? 'bg-primary/5' : 'bg-background', flaggedTurns.has(index) && 'ring-1 ring-red-400')}
-                >
-                  <span className="mr-1.5 text-xs font-medium text-muted-foreground">{turn.role === 'agent' ? 'Agent' : 'Customer'}</span>
-                  <span className="[overflow-wrap:anywhere]">{turn.text}</span>
-                </li>
-              ))}
-            </ol>
+        {reported?.transcriptError && <p className="text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-400">{reported.transcriptError}</p>}
+        {hasMedia(call) || canReadAgain ? (
+          <div className="flex flex-wrap gap-2">
+            {hasMedia(call) && (
+              <Button size="sm" variant="outline" onClick={onListen}>
+                <Headphones className="size-3.5" /> {recordingUrl ? 'Recording' : ''}
+                {recordingUrl && lines ? ' & ' : ''}
+                {lines ? `transcript (${lines} lines)` : recordingUrl ? '' : 'Transcript'}
+              </Button>
+            )}
+            {canReadAgain && (
+              <Button size="sm" variant="ghost" needs="write" onClick={onRefresh} disabled={refreshing}>
+                {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Read again from Muktam
+              </Button>
+            )}
           </div>
-        ) : transcriptUrl ? (
-          <a href={transcriptUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-            Transcript (in Muktam)
-          </a>
         ) : (
           <p className="text-xs text-muted-foreground">No transcript: the voice agent reports one when an answered call ends.</p>
         )}
@@ -481,11 +627,11 @@ function CallDetail({ call }) {
           <dt className="text-muted-foreground">Language</dt>
           <dd>{call.language ?? '—'}</dd>
           <dt className="text-muted-foreground">Length</dt>
-          <dd>{call.durationSeconds != null ? `${Math.round(call.durationSeconds / 6) / 10} min` : '—'}</dd>
+          <dd>{duration(call.durationSeconds)}</dd>
           <dt className="text-muted-foreground">Cost</dt>
-          <dd>{call.costUsd != null ? `$${call.costUsd.toFixed(3)}` : '—'}</dd>
+          <dd>{call.costUsd != null ? `$${call.costUsd.toFixed(3)}` : call.engine === 'muktam' ? 'Billed in Muktam' : '—'}</dd>
           <dt className="text-muted-foreground">Enquiry</dt>
-          <dd className="[overflow-wrap:anywhere]">{call.enquiryRef ?? '—'}</dd>
+          <dd className="[overflow-wrap:anywhere]">{call.enquiryRef ?? (call.source === 'test' ? 'Test call (no enquiry)' : '—')}</dd>
         </dl>
         {call.attempts?.length > 0 && (
           <div>
@@ -513,11 +659,6 @@ function CallDetail({ call }) {
               ))}
             </ul>
           </div>
-        )}
-        {recordingUrl && (
-          <a href={recordingUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-            Recording
-          </a>
         )}
       </div>
     </div>

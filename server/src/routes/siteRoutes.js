@@ -58,6 +58,7 @@ export function createSiteRouter() {
   router.get('/:id/calling/calls/:callId', callingController.call);
   router.post('/:id/calling/calls/:callId/call-now', callingController.callNow);
   router.post('/:id/calling/calls/:callId/cancel', callingController.cancel);
+  router.post('/:id/calling/calls/:callId/refresh', callingController.refresh);
   router.post('/:id/calling/test', callingController.test);
   router.get('/:id/calling/knowledge', callingController.knowledge);
   router.post('/:id/calling/knowledge', callingController.addKnowledge);

@@ -28,7 +28,8 @@ import {
   resolveProfile,
   staleDialing,
 } from './rules.js';
-import { flagsFromTags, isMuktamConfigured, MUKTAM_PAYLOAD, parseMuktamResult, placeMuktamCall } from './muktam.js';
+import { fetchMuktamTranscript, flagsFromTags, isMuktamConfigured, languageOf, missingFields, MUKTAM_PAYLOAD, parseMuktamResult, placeMuktamCall } from './muktam.js';
+import { summarizeCall } from './summary.js';
 import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
 
 /**
@@ -615,7 +616,9 @@ export async function receiveMuktam(site, body = {}) {
 
   const attempts = (call.attempts ?? []).map((attempt) => ({ ...attempt }));
   const current = attempts.find((attempt) => result.runId && attempt.refId === result.runId) ?? attempts.at(-1);
-  if (current) Object.assign(current, { transcriptUrl: result.transcriptUrl, callbackTime: result.callbackTime, qaScore: result.qaScore, sentiment: result.sentiment, qaTags: result.tags });
+  if (current) {
+    Object.assign(current, { transcriptUrl: result.transcriptUrl, callbackTime: result.callbackTime, qaScore: result.qaScore, sentiment: result.sentiment, qaTags: result.tags, missing: missingFields(body) });
+  }
 
   if (!result.answered) {
     const profile = await getProfile(site);
@@ -626,14 +629,62 @@ export async function receiveMuktam(site, body = {}) {
     return { matched: true, callId: call.id, status: updated.status };
   }
 
+  const read = await readMuktamCall(site, call, result);
+  if (current) Object.assign(current, read.attempt);
   const answered = await finishCall(site, call, {
     attempts: current ? attempts.map((attempt) => (attempt === current ? { ...attempt, status: 'answered', durationSeconds: result.durationSeconds, endedAt: now().toISOString() } : attempt)) : attempts,
-    outcome: result.outcome,
-    summary: result.summary,
+    ...read.call,
     durationSeconds: result.durationSeconds ?? call.durationSeconds ?? null,
     recordingUrl: result.recordingUrl ?? call.recordingUrl ?? null,
     flags: flagsFromTags(result.tags),
     engine: 'muktam',
-  }, { callbackTime: result.callbackTime });
+  }, { callbackTime: read.attempt.callbackTime });
   return { matched: true, ...answered };
+}
+
+/**
+ * What RankScope adds to Muktam's report of an answered call: the transcript (downloaded from its link, so
+ * it stays readable here when Muktam's link expires), the language it was in, and, only when Muktam sent
+ * none, an outcome and summary written from that transcript. Never throws.
+ */
+async function readMuktamCall(site, call, { transcriptUrl = null, outcome = null, summary = null, callbackTime = null } = {}) {
+  const fetched = transcriptUrl ? await fetchMuktamTranscript(transcriptUrl) : { ok: false, error: 'Muktam sent no transcript link.' };
+  const transcript = fetched.ok ? fetched.transcript : call.transcript ?? [];
+  const filled = [];
+  if ((!summary || !outcome) && transcript.length) {
+    const written = await summarizeCall(site, call, transcript);
+    if (written?.summary && !summary) {
+      summary = written.summary;
+      filled.push('summary');
+    }
+    if (written?.outcome && !outcome) {
+      outcome = written.outcome;
+      filled.push('outcome');
+    }
+    if (written?.callbackTime && !callbackTime) {
+      callbackTime = written.callbackTime;
+      filled.push('callback time');
+    }
+  }
+  return {
+    call: { transcript, language: languageOf(transcript) ?? call.language ?? null, outcome, summary },
+    attempt: { callbackTime, transcriptError: fetched.ok ? null : fetched.error, writtenByRankScope: filled },
+  };
+}
+
+/**
+ * "Get it from Muktam again" on a finished Muktam call: downloads the transcript and fills what is still
+ * empty (language, outcome, summary). Changes nothing Muktam or a person already set, and sends no remark.
+ */
+export async function refreshMuktamCall(site, id, actor) {
+  const call = await getCall(site, id);
+  if (call.engine !== 'muktam' || call.status !== 'completed') throw new HttpError(409, 'Only a finished Muktam call can be read again from Muktam.');
+  const attempts = (call.attempts ?? []).map((attempt) => ({ ...attempt }));
+  const current = [...attempts].reverse().find((attempt) => attempt.transcriptUrl) ?? null;
+  if (!current) throw new HttpError(409, "Muktam sent no transcript link for this call. Add transcript_url to its Webhook node's payload (Calling → Setup).");
+  const read = await readMuktamCall(site, call, { transcriptUrl: current.transcriptUrl, outcome: call.outcome, summary: call.summary, callbackTime: current.callbackTime });
+  Object.assign(current, read.attempt, { writtenByRankScope: [...new Set([...(current.writtenByRankScope ?? []), ...read.attempt.writtenByRankScope])] });
+  const updated = await callingStore.calls.update(site.id, call.id, { ...read.call, attempts });
+  recordEvent({ actor, siteId: site.id, action: 'calling.call.refresh', entityType: 'calling_call', entityId: call.id, summary: `Read the call with ${maskPhone(call.phone)} again from Muktam`, error: read.attempt.transcriptError ?? null });
+  return updated;
 }

@@ -669,6 +669,9 @@ client/src/
   callback time and summary come from the Start box's Variable Extraction (`gathered_context.*`): the Webhook node cannot read
   a QA node's own JSON fields, only its summary, score and tags. Extras live on the attempt (JSON), so no migration.
   Muktam's M4 model: one Start box only (each box jump adds seconds), and **no text Transition Speech** (it crashes the call).
+  The transcript is downloaded into the call when the result arrives (Muktam's links may expire; its file is lines of
+  `[ISO time] assistant|user: text`), the language comes from the customer's script, and an outcome/summary Muktam left empty
+  is written from the transcript (`calling/summary.js`, marked `writtenByRankScope`); Muktam's own values always win.
   The greeting says it is an AI assistant, and the rules require it to say so when asked.
 - **The voice agent is a separate process** (`voice-agent/`): a deploy or crash of the app must never drop a live call.
   Pipeline (primary, the senior's choice 2026-10-13) looks the question up in code before Claude sees it; realtime carries

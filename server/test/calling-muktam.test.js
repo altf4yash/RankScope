@@ -2,8 +2,18 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { createApp } from '../src/app.js';
-import { _setClock, callingStatus, getCall, receiveEnquiry, receiveMuktam } from '../src/services/calling/index.js';
-import { flagsFromTags, MUKTAM_PAYLOAD, muktamRequest, parseMuktamResult, placeMuktamCall } from '../src/services/calling/muktam.js';
+import { _setClock, callingStatus, getCall, receiveEnquiry, receiveMuktam, refreshMuktamCall } from '../src/services/calling/index.js';
+import {
+  fetchMuktamTranscript,
+  flagsFromTags,
+  languageOf,
+  missingFields,
+  MUKTAM_PAYLOAD,
+  muktamRequest,
+  parseMuktamResult,
+  parseMuktamTranscript,
+  placeMuktamCall,
+} from '../src/services/calling/muktam.js';
 import { automationStore } from '../src/store/automationStore.js';
 import { _resetCalling } from '../src/store/callingStore.js';
 import { siteStore } from '../src/store/siteStore.js';
@@ -15,10 +25,73 @@ const SAT_NOON = new Date('2026-10-10T06:30:00Z'); // 12:00 IST on a Saturday, i
 const realFetch = globalThis.fetch;
 const reply = (status, body) => async () => new Response(JSON.stringify(body), { status });
 const saved = { ...config.calling };
+const savedAi = config.ai.provider;
+const savedPrivate = config.crawler.allowPrivateUrls;
+
+/** Muktam's transcript download, as it looked on a real call (a long turn wraps onto a second line). */
+const TRANSCRIPT = [
+  '[2026-10-15T12:06:16.060+00:00] assistant: नमस्ते Yash जी, मैं TommyAndFurry से बोल रही हूँ।',
+  '[2026-10-15T12:06:29.521+00:00] user: हाँ, हाँ। बताइए, मुझे।',
+  '[2026-10-15T12:06:40.622+00:00] user: उह, हेल्थ का तो नहीं, आप मुझे मोटर का बता सकते हैं?',
+  '[2026-10-15T12:06:45.029+00:00] assistant: जी बिलकुल motor insurance के बारे में',
+  'आप जान सकते हैं।',
+].join('\n');
+
+// No test spends on AI, and none resolves Muktam's hosts in DNS
+before(() => {
+  config.ai.provider = 'none-in-tests';
+  config.crawler.allowPrivateUrls = true;
+});
+after(() => {
+  config.ai.provider = savedAi;
+  config.crawler.allowPrivateUrls = savedPrivate;
+});
 
 describe('calling: Muktam, pure parts', () => {
   before(() => Object.assign(config.calling, { muktamApiKey: 'key-123456', muktamAgentId: AGENT }));
   after(() => Object.assign(config.calling, saved));
+
+  test("Muktam's transcript becomes our turns; a wrapped line continues its turn; JSON is read too", () => {
+    const turns = parseMuktamTranscript(TRANSCRIPT);
+    assert.deepEqual(turns.map((turn) => turn.role), ['agent', 'customer', 'customer', 'agent']);
+    assert.equal(turns[3].text, 'जी बिलकुल motor insurance के बारे में आप जान सकते हैं।');
+    assert.deepEqual(parseMuktamTranscript(JSON.stringify({ messages: [{ role: 'assistant', content: 'Hello' }, { role: 'user', content: 'Hi' }] })), [
+      { role: 'agent', text: 'Hello' },
+      { role: 'customer', text: 'Hi' },
+    ]);
+    assert.deepEqual(parseMuktamTranscript(''), []);
+  });
+
+  test("the language is the script the customer spoke in, not the agent's English words", () => {
+    assert.equal(languageOf(parseMuktamTranscript(TRANSCRIPT)), 'Hindi');
+    assert.equal(languageOf([{ role: 'agent', text: 'नमस्ते' }, { role: 'customer', text: 'Yes, tell me about motor cover' }]), 'English');
+    assert.equal(languageOf([{ role: 'customer', text: 'வணக்கம்' }]), 'Tamil');
+    assert.equal(languageOf([]), null);
+  });
+
+  test('the fields Muktam sent empty, or as their own placeholder, are named', () => {
+    const missing = missingFields({ call_id: 'c1', outcome: '{{gathered_context.outcome}}', summary: ' ', duration: '113' });
+    assert.ok(missing.includes('outcome') && missing.includes('summary'));
+    assert.ok(!missing.includes('call_id') && !missing.includes('duration'));
+  });
+
+  test('the transcript is downloaded over https only, and the key goes to Muktam alone, never past a redirect', async () => {
+    const seen = [];
+    const fetchImpl = async (url, init) => {
+      seen.push({ url, key: init.headers['x-api-key'] ?? null });
+      if (url.startsWith('https://agents.muktam.online/')) return new Response('', { status: 302, headers: { location: 'https://files.example-cdn.com/t.txt' } });
+      return new Response(TRANSCRIPT, { status: 200 });
+    };
+    const result = await fetchMuktamTranscript('https://agents.muktam.online/t/1', { fetchImpl });
+    assert.equal(result.ok, true);
+    assert.equal(result.transcript.length, 4);
+    assert.deepEqual(seen, [
+      { url: 'https://agents.muktam.online/t/1', key: 'key-123456' },
+      { url: 'https://files.example-cdn.com/t.txt', key: null },
+    ]);
+    assert.match((await fetchMuktamTranscript('http://agents.muktam.online/t/1', { fetchImpl })).error, /not https/);
+    assert.match((await fetchMuktamTranscript('https://x.example.com/t', { fetchImpl: reply(403, {}) })).error, /403.*expired/);
+  });
 
   test('the request carries the Indian number and the context the agent and its webhook read', () => {
     assert.deepEqual(muktamRequest({ phone: '9876543210', callId: 'c1', name: 'Asha', category: 'Health insurance' }), {
@@ -96,6 +169,7 @@ describe('calling: Muktam end to end on the in-memory store', () => {
         placed.push(JSON.parse(init.body));
         return new Response(JSON.stringify({ status: 'initiated', workflow_run_id: 1000 + placed.length }), { status: 200 });
       }
+      if (String(url).startsWith('https://agents.muktam.online/t/')) return new Response(TRANSCRIPT, { status: 200 });
       return realFetch(url, init);
     };
     _setClock(() => SAT_NOON);
@@ -131,6 +205,10 @@ describe('calling: Muktam end to end on the in-memory store', () => {
     assert.equal(row.flags[0].code, 'assistant-gave-price');
     assert.equal(row.attempts[0].callbackTime, 'kal shaam 6 baje');
     assert.equal(row.attempts[0].transcriptUrl, 'https://agents.muktam.online/t/1001');
+    // The transcript is kept here (Muktam's link can expire), and its language read from it
+    assert.equal(row.transcript.length, 4);
+    assert.equal(row.language, 'Hindi');
+    assert.deepEqual(row.attempts[0].writtenByRankScope, []);
     // n8n is not connected in this test, so the remark is recorded as skipped, with the reason
     assert.equal(row.followups.at(-1).channel, 'remark');
     assert.equal(row.followups.at(-1).status, 'skipped');
@@ -144,6 +222,24 @@ describe('calling: Muktam end to end on the in-memory store', () => {
     assert.equal(report.callId, result.callId);
     assert.equal(report.status, 'scheduled');
     assert.ok((await getCall(site, result.callId)).nextAttemptAt);
+  });
+
+  test('with no summary from Muktam (and no AI here) the gap is named, and reading it again keeps what was set', async () => {
+    const result = await receiveEnquiry(site, { name: 'Meera', mobile: '9000000001', insurance_type: 'health' });
+    await receiveMuktam(site, { call_id: result.callId, run_id: '1003', outcome: '{{gathered_context.outcome}}', summary: '', duration: '113', transcript_url: 'https://agents.muktam.online/t/1003' });
+    const row = await getCall(site, result.callId);
+    assert.equal(row.status, 'completed');
+    assert.equal(row.summary, null);
+    assert.ok(row.attempts[0].missing.includes('summary') && row.attempts[0].missing.includes('outcome'));
+    assert.equal(row.transcript.length, 4);
+
+    const again = await refreshMuktamCall(site, result.callId, { username: 'tester' });
+    assert.equal(again.transcript.length, 4);
+    assert.equal(again.language, 'Hindi');
+    assert.equal(again.status, 'completed');
+    // A call still dialling cannot be read again
+    const other = await receiveEnquiry(site, { name: 'Dev', mobile: '9000000002', insurance_type: 'health' });
+    await assert.rejects(() => refreshMuktamCall(site, other.callId, null), /finished Muktam call/);
   });
 
   test('the status asks only for what Muktam needs, and the result hook checks the site secret', async () => {
