@@ -1,4 +1,5 @@
 import { config } from '../../config/index.js';
+import { assertPublicUrl } from '../../utils/ssrf.js';
 import { OUTCOMES } from './rules.js';
 
 /**
@@ -120,6 +121,114 @@ const RULE_TAGS = {
 };
 export const flagsFromTags = (tags = []) =>
   tags.filter((tag) => RULE_TAGS[tag]).map((tag) => ({ code: tag.toLowerCase().replace(/_/g, '-'), detail: `Muktam's QA: ${RULE_TAGS[tag]}`, turn: null }));
+
+/** The payload fields that arrived empty (or as their own placeholder), so a person can see what to fix in Muktam. Pure. */
+export const missingFields = (body = {}) => Object.keys(MUKTAM_PAYLOAD).filter((key) => !text(body?.[key]));
+
+const AGENT_ROLES = /^(assistant|agent|bot|ai|system)$/i;
+const TURN_LINE = /^(?:\[([^\]]{4,40})\]\s*)?(assistant|agent|bot|ai|user|customer|human|caller)\s*:\s?(.*)$/i;
+
+/**
+ * Muktam's transcript as our turns. Its download is lines like
+ * `[2026-10-15T12:06:16.060+00:00] assistant: नमस्ते…`; a line that is not a new turn continues the last one.
+ * A JSON answer (an array of messages, or `{ transcript }` / `{ messages }`) is read too. Pure.
+ */
+export function parseMuktamTranscript(input) {
+  const asTurn = (role, value) => ({ role: AGENT_ROLES.test(String(role ?? '')) ? 'agent' : 'customer', text: String(value ?? '').trim().slice(0, 2000) });
+  let data = input;
+  if (typeof data === 'string') {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      // plain text, the usual case
+    }
+  }
+  if (data && !Array.isArray(data) && typeof data === 'object') data = data.transcript ?? data.messages ?? data.conversation ?? '';
+  if (Array.isArray(data)) {
+    return data
+      .filter((entry) => entry && typeof entry === 'object')
+      .map((entry) => asTurn(entry.role ?? entry.speaker, entry.text ?? entry.content ?? entry.message))
+      .filter((turn) => turn.text)
+      .slice(0, 400);
+  }
+  const turns = [];
+  for (const line of String(data ?? '').split(/\r?\n/)) {
+    const match = line.match(TURN_LINE);
+    if (match) turns.push({ role: match[2], text: match[3] });
+    else if (turns.length && line.trim()) turns.at(-1).text += ` ${line.trim()}`;
+  }
+  return turns
+    .map((turn) => asTurn(turn.role, turn.text))
+    .filter((turn) => turn.text)
+    .slice(0, 400);
+}
+
+/** Indian scripts by Unicode block; anything in Latin letters counts as English. */
+const SCRIPTS = [
+  ['Hindi', /[ऀ-ॿ]/g],
+  ['Bengali', /[ঀ-৿]/g],
+  ['Punjabi', /[਀-੿]/g],
+  ['Gujarati', /[઀-૿]/g],
+  ['Odia', /[଀-୿]/g],
+  ['Tamil', /[஀-௿]/g],
+  ['Telugu', /[ఀ-౿]/g],
+  ['Kannada', /[ಀ-೿]/g],
+  ['Malayalam', /[ഀ-ൿ]/g],
+  ['English', /[A-Za-z]/g],
+];
+
+/**
+ * The language the customer spoke, by the script their lines are written in (the agent's lines mix in
+ * English words, so the customer's come first). Romanised Hindi reads as English: nothing in the letters
+ * tells them apart. Pure.
+ */
+export function languageOf(transcript = []) {
+  const theirs = transcript.filter((turn) => turn.role === 'customer').map((turn) => turn.text).join(' ');
+  const textToRead = theirs.trim() ? theirs : transcript.map((turn) => turn.text).join(' ');
+  let best = null;
+  for (const [name, pattern] of SCRIPTS) {
+    const count = (textToRead.match(pattern) ?? []).length;
+    if (count && (!best || count > best.count)) best = { name, count };
+  }
+  return best?.name ?? null;
+}
+
+const LINK_TIMEOUT_MS = 15_000;
+const MAX_TRANSCRIPT_BYTES = 1_000_000;
+const isMuktamHost = (host) => /(^|\.)muktam\.online$/i.test(host);
+
+/**
+ * Downloads a call's transcript from the link Muktam's Webhook node sent. https only, every redirect hop
+ * checked against private addresses, and the API key goes to Muktam's own hosts only. Never throws.
+ */
+export async function fetchMuktamTranscript(url, { fetchImpl = fetch } = {}) {
+  let current;
+  try {
+    current = new URL(String(url ?? ''));
+  } catch {
+    return { ok: false, error: 'Muktam sent no usable transcript link.' };
+  }
+  try {
+    for (let hop = 0; hop < 4; hop += 1) {
+      if (current.protocol !== 'https:') return { ok: false, error: 'The transcript link is not https.' };
+      await assertPublicUrl(current.href);
+      const headers = { accept: 'text/plain, application/json;q=0.9, */*;q=0.5' };
+      if (isMuktamHost(current.hostname) && config.calling.muktamApiKey) headers['x-api-key'] = config.calling.muktamApiKey;
+      const res = await fetchImpl(current.href, { headers, redirect: 'manual', signal: AbortSignal.timeout(LINK_TIMEOUT_MS) });
+      if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+        current = new URL(res.headers.get('location'), current);
+        continue;
+      }
+      if (!res.ok) return { ok: false, error: `Muktam's transcript link answered ${res.status}${res.status === 403 || res.status === 410 ? ' (the link may have expired)' : ''}.` };
+      const body = (await res.text()).slice(0, MAX_TRANSCRIPT_BYTES);
+      const transcript = parseMuktamTranscript(body);
+      return transcript.length ? { ok: true, transcript } : { ok: false, error: 'The transcript Muktam sent has no lines we could read.' };
+    }
+    return { ok: false, error: 'The transcript link redirected too many times.' };
+  } catch (err) {
+    return { ok: false, error: `Could not download the transcript from Muktam (${err.cause?.code ?? (err.name === 'TimeoutError' ? 'timed out' : err.message)}).` };
+  }
+}
 
 /** What the Webhook node's Payload tab should hold. Shown on Calling → Setup. */
 export const MUKTAM_PAYLOAD = {

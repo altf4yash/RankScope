@@ -155,6 +155,7 @@ export const api = {
   callingCall: (id, callId) => request(`/sites/${id}/calling/calls/${callId}`),
   callNow: (id, callId) => request(`/sites/${id}/calling/calls/${callId}/call-now`, { method: 'POST' }),
   cancelCall: (id, callId) => request(`/sites/${id}/calling/calls/${callId}/cancel`, { method: 'POST' }),
+  refreshCall: (id, callId) => request(`/sites/${id}/calling/calls/${callId}/refresh`, { method: 'POST' }),
   testCall: (id, body) => request(`/sites/${id}/calling/test`, { method: 'POST', body: JSON.stringify(body) }),
   callingKnowledge: (id) => request(`/sites/${id}/calling/knowledge`),
   buildCallingKnowledge: (id) => request(`/sites/${id}/calling/knowledge/build`, { method: 'POST' }),

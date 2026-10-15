@@ -1321,3 +1321,12 @@ proposed and not built.
   checks, callback time and transcript link on the attempt) and writes the panel remark through n8n, or treats a silent call as
   missed (retry). Calling → Setup shows Muktam's steps (variables to extract, Webhook URL and payload). Also: the knowledge
   file for Muktam's dashboard (80 pages of tommyandfurry.com, no prices). Checked at 1440/390; 753 + 16 tests pass.
+- **2026-10-15 (Muktam calls, after the first live one):** the first answered call on prod came back with duration, recording and
+  transcript links but no outcome or summary (Muktam's Variable Extraction not set). `receiveMuktam` now downloads the
+  transcript into the call (`fetchMuktamTranscript`: https only, SSRF-checked per redirect hop, the API key to `*.muktam.online`
+  only), reads the language from the customer's script (`languageOf`), names the payload fields that came empty (`missing` on
+  the attempt) and, only for what Muktam left empty, writes outcome/summary/callback time from the transcript
+  (`calling/summary.js`, spend feature `calling`, recorded as `writtenByRankScope`). "Read again from Muktam"
+  (`POST …/calling/calls/:callId/refresh`) does the same for a finished call. Calls: a Listen action and a dialog that plays
+  the recording and shows the transcript, each downloadable; length as "1 min 53 s" (was "1.9 min"); "Billed in Muktam",
+  "Test call (no enquiry)". The calls table now fits 390px (icon-only row buttons, the date wraps). 758 + 16 tests pass.

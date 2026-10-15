@@ -10,6 +10,7 @@ import {
   listKnowledge,
   lookup,
   receiveEnquiry,
+  refreshMuktamCall,
   removeKnowledge,
   saveProfile,
   updateKnowledge,
@@ -64,6 +65,11 @@ export const callingController = {
   async cancel(req, res) {
     const site = await findSite(req.params.id);
     res.json(await cancelCall(site, req.params.callId, req.actor));
+  },
+
+  /** POST /calls/:callId/refresh — download a finished Muktam call's transcript again and fill what is empty. */
+  async refresh(req, res) {
+    res.json({ call: await refreshMuktamCall(await findSite(req.params.id), req.params.callId, req.actor) });
   },
 
   /** POST /test `{ phone, name?, category? }` — a real call to a person's own phone, any time. */
