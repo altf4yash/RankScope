@@ -28,6 +28,7 @@ import {
   resolveProfile,
   staleDialing,
 } from './rules.js';
+import { flagsFromTags, isMuktamConfigured, MUKTAM_PAYLOAD, parseMuktamResult, placeMuktamCall } from './muktam.js';
 import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
 
 /**
@@ -38,6 +39,7 @@ import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
  *   Smartflo webhook (direct, or via n8n) → receiveSmartflo → afterHangup → retry / follow-up
  *   voice agent    → startSession (instructions + knowledge) → lookup → receiveResult (checks, remark)
  *   scheduler      → runCalling: due retries, calls Smartflo never reported on
+ *   engine muktam  → placeAttempt → Muktam's API (it dials and talks); its Webhook node → receiveMuktam
  *
  * The leads stay in the panel: n8n writes each call's result back to the enquiry there as a remark.
  * The Automation switch ("AI calling", off by default) is the master switch, and "Pause all" stops it.
@@ -88,8 +90,15 @@ export async function isCallingEnabled(site) {
 export const ENGINE_NEEDS = {
   pipeline: 'The voice agent needs SARVAM_API_KEY and ANTHROPIC_API_KEY in its .env.',
   realtime: 'The voice agent needs OPENAI_API_KEY in its .env.',
+  muktam: 'Muktam dials and talks on its own number: set the Muktam API key and agent ID (Settings → AI calling), and point its Webhook node here (below). Our voice agent and Smartflo are not used.',
 };
 export const engineNeeds = (engine = config.calling.engine) => ENGINE_NEEDS[engine] ?? ENGINE_NEEDS.pipeline;
+
+const usesMuktam = () => config.calling.engine === 'muktam';
+/** Who dials for the current engine, in words, for messages. */
+const dialler = () => (usesMuktam() ? 'Muktam' : 'Smartflo');
+/** Whether the current engine can place a call at all. */
+const canDial = () => (usesMuktam() ? isMuktamConfigured() : isSmartfloConfigured());
 
 async function n8nConnection(site) {
   return (await publishingStore.connections.find({ siteId: site.id, connector: 'n8n' }))[0] ?? null;
@@ -127,6 +136,7 @@ function hookUrls(site) {
   return {
     enquiry: `${base}/api/hooks/calling/${site.id}/enquiry`,
     smartflo: `${base}/api/hooks/calling/${site.id}/smartflo`,
+    muktam: `${base}/api/hooks/calling/${site.id}/muktam`,
     voice: `${base}/api/hooks/voice/${site.id}`,
   };
 }
@@ -143,9 +153,14 @@ export async function callingStatus(site) {
   ]);
   const enabledPassages = passages.filter((passage) => passage.enabled !== false);
   const missing = [
-    !isSmartfloConfigured() && 'Smartflo API token and Click-to-Call Support key (Settings → AI calling).',
-    !config.calling.agentToken && 'The voice agent token (Settings → AI calling).',
-    !enabledPassages.length && 'The knowledge base is empty: build it from the latest crawl (Knowledge tab).',
+    ...(usesMuktam()
+      ? [!isMuktamConfigured() && 'The Muktam API key and agent ID (Settings → AI calling).']
+      : [
+          !isSmartfloConfigured() && 'Smartflo API token and Click-to-Call Support key (Settings → AI calling).',
+          !config.calling.agentToken && 'The voice agent token (Settings → AI calling).',
+          // Muktam answers from the knowledge file uploaded in its own dashboard, not from this one
+          !enabledPassages.length && 'The knowledge base is empty: build it from the latest crawl (Knowledge tab).',
+        ]),
     !enabled && (automation.paused ? 'Automation is paused for this site.' : 'AI calling is off for this site (Settings → Automation → AI calling).'),
   ].filter(Boolean);
   const since = Date.now() - 7 * 86_400_000;
@@ -158,6 +173,9 @@ export async function callingStatus(site) {
     engine: config.calling.engine,
     engineNeeds: engineNeeds(),
     smartflo: isSmartfloConfigured(),
+    muktam: isMuktamConfigured(),
+    canDial: canDial(),
+    muktamPayload: MUKTAM_PAYLOAD,
     callerId: config.calling.callerId || null,
     agentToken: Boolean(config.calling.agentToken),
     n8n: n8nBlocker(connection),
@@ -207,15 +225,18 @@ export async function placeAttempt(site, call, profile = null) {
   });
   if (!claimed) return { placed: false, reason: 'The call was already being dialled or had ended.' };
 
-  const result = await placeCall({ phone: call.phone, callId: call.id, siteId: site.id, ringSeconds: settings.ringSeconds, maxCallSeconds: settings.maxCallSeconds });
+  const engine = config.calling.engine;
+  const result = usesMuktam()
+    ? await placeMuktamCall({ phone: call.phone, callId: call.id, name: call.name, category: categoryLabel(call.category, site.categories ?? []) || call.category })
+    : await placeCall({ phone: call.phone, callId: call.id, siteId: site.id, ringSeconds: settings.ringSeconds, maxCallSeconds: settings.maxCallSeconds });
   if (result.ok) {
     const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, refId: result.refId } : attempt));
-    await callingStore.calls.update(site.id, call.id, { attempts });
-    recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.place', entityType: 'calling_call', entityId: call.id, summary: `Called ${maskPhone(call.phone)} (attempt ${n})`, details: { refId: result.refId, category: call.category } });
+    await callingStore.calls.update(site.id, call.id, { attempts, engine });
+    recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.place', entityType: 'calling_call', entityId: call.id, summary: `Called ${maskPhone(call.phone)} (attempt ${n})`, details: { refId: result.refId, category: call.category, engine } });
     return { placed: true, refId: result.refId };
   }
   if (result.ambiguous) {
-    // The phone may be ringing: wait for Smartflo's webhook; a call it never reports on ends as unknown
+    // The phone may be ringing: wait for the dialler's report; a call it never reports on ends as unknown
     const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, error: result.error } : attempt));
     await callingStore.calls.update(site.id, call.id, { attempts, reason: result.error });
     logger.warn(`Calling: ${site.domain} ${call.id}: ${result.error}`);
@@ -223,7 +244,7 @@ export async function placeAttempt(site, call, profile = null) {
   }
   const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, status: 'refused', error: result.error } : attempt));
   await callingStore.calls.update(site.id, call.id, { status: 'failed', reason: result.error, attempts });
-  recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.fail', entityType: 'calling_call', entityId: call.id, summary: `Smartflo refused the call to ${maskPhone(call.phone)}`, error: result.error });
+  recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.fail', entityType: 'calling_call', entityId: call.id, summary: `${dialler()} refused the call to ${maskPhone(call.phone)}`, error: result.error });
   return { placed: false, reason: result.error };
 }
 
@@ -353,7 +374,11 @@ export async function runCalling(site) {
   for (const call of staleDialing(calls, now())) {
     await callingStore.calls.update(site.id, call.id, {
       status: 'unknown',
-      reason: call.reason ?? 'Smartflo never reported how this call ended. Check the Smartflo webhook (Calling → Setup).',
+      reason:
+        call.reason ??
+        (call.engine === 'muktam'
+          ? "Muktam never reported how this call ended. Check its Webhook node (Calling → Setup)."
+          : 'Smartflo never reported how this call ended. Check the Smartflo webhook (Calling → Setup).'),
     });
     closed += 1;
   }
@@ -546,9 +571,7 @@ export async function receiveResult(site, body = {}) {
   });
   const cost = Number(body.costUsd);
   const duration = Number(body.durationSeconds);
-  const updated = await callingStore.calls.update(site.id, call.id, {
-    status: 'completed',
-    nextAttemptAt: null,
+  return finishCall(site, call, {
     transcript,
     outcome,
     summary: String(body.summary ?? '').trim().slice(0, 2000) || null,
@@ -558,10 +581,59 @@ export async function receiveResult(site, body = {}) {
     flags,
     engine: body.engine === 'pipeline' || body.engine === 'realtime' ? body.engine : call.engine,
   });
+}
+
+/** Closes an answered call with its result, then writes the remark to the enquiry in the panel through n8n. */
+async function finishCall(site, call, patch, { callbackTime = null } = {}) {
+  const updated = await callingStore.calls.update(site.id, call.id, { status: 'completed', nextAttemptAt: null, ...patch });
+  const { outcome, flags } = updated;
   recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.result', entityType: 'calling_call', entityId: call.id, summary: `Call with ${maskPhone(call.phone)} ended: ${outcome ?? 'no outcome'}${flags.length ? `, ${flags.length} check(s) flagged` : ''}`, details: { engine: updated.engine, flags: flags.map((flag) => flag.code) } });
 
-  const remark = [`AI call (${updated.engine ?? 'voice agent'}): ${outcome ?? 'no outcome'}.`, updated.summary, flags.length ? `${flags.length} line(s) need a check in RankScope.` : null].filter(Boolean).join(' ');
+  const remark = [
+    `AI call (${updated.engine ?? 'voice agent'}): ${outcome ?? 'no outcome'}.`,
+    updated.summary,
+    callbackTime ? `Callback: ${callbackTime}.` : null,
+    flags.length ? `${flags.length} line(s) need a check in RankScope.` : null,
+  ].filter(Boolean).join(' ');
   const sent = await toN8n(site, { type: 'result', call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category }, phone: call.phone, name: call.name, outcome, summary: updated.summary, language: updated.language, remark });
   const final = await callingStore.calls.update(site.id, call.id, { followups: [...(updated.followups ?? []), { channel: 'remark', at: now().toISOString(), status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error }] });
   return { ok: true, callId: call.id, outcome, flags: final.flags.length };
+}
+
+/**
+ * Muktam's Webhook node when one of its calls ends (`muktam.js` MUKTAM_PAYLOAD). The call is found by the
+ * id we put in its initial context, else by Muktam's run id. Nothing said means it was not answered: the
+ * same retry rules as a missed Smartflo call. Muktam has the transcript; we keep its link, the QA score and
+ * the callback time on the attempt (a JSON column), and turn its rule-breaking QA tags into checks.
+ */
+export async function receiveMuktam(site, body = {}) {
+  const result = parseMuktamResult(body ?? {});
+  const byId = result.callId ? await callingStore.calls.get(site.id, result.callId) : null;
+  const call = byId ?? (result.runId ? (await callingStore.calls.find({ siteId: site.id })).find((row) => (row.attempts ?? []).some((attempt) => attempt.refId === result.runId)) : null);
+  if (!call) return { matched: false, reason: 'No call matches this result.' };
+  if (!['dialing', 'in_progress'].includes(call.status)) return { matched: true, callId: call.id, ignored: `The call is already ${call.status}.` };
+
+  const attempts = (call.attempts ?? []).map((attempt) => ({ ...attempt }));
+  const current = attempts.find((attempt) => result.runId && attempt.refId === result.runId) ?? attempts.at(-1);
+  if (current) Object.assign(current, { transcriptUrl: result.transcriptUrl, callbackTime: result.callbackTime, qaScore: result.qaScore, sentiment: result.sentiment, qaTags: result.tags });
+
+  if (!result.answered) {
+    const profile = await getProfile(site);
+    const withDetails = { ...call, attempts };
+    const { patch, followup } = afterHangup(withDetails, { status: 'missed', refId: current?.refId ?? null, durationSeconds: result.durationSeconds, recordingUrl: result.recordingUrl }, profile, now());
+    const updated = await callingStore.calls.update(site.id, call.id, patch);
+    if (followup) await sendFollowups(site, updated, profile);
+    return { matched: true, callId: call.id, status: updated.status };
+  }
+
+  const answered = await finishCall(site, call, {
+    attempts: current ? attempts.map((attempt) => (attempt === current ? { ...attempt, status: 'answered', durationSeconds: result.durationSeconds, endedAt: now().toISOString() } : attempt)) : attempts,
+    outcome: result.outcome,
+    summary: result.summary,
+    durationSeconds: result.durationSeconds ?? call.durationSeconds ?? null,
+    recordingUrl: result.recordingUrl ?? call.recordingUrl ?? null,
+    flags: flagsFromTags(result.tags),
+    engine: 'muktam',
+  }, { callbackTime: result.callbackTime });
+  return { matched: true, ...answered };
 }

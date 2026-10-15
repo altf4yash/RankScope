@@ -185,6 +185,9 @@ export const config = {
     // Which voice engine the agent runs: 'pipeline' (Sarvam speech + a knowledge-base lookup before every
     // answer + Claude; the primary, chosen 2026-10-13) or 'realtime' (OpenAI Realtime, kept as the alternative)
     engine: 'pipeline',
+    // engine 'muktam': Muktam AI dials and talks on its own number; its API key and the agent's ID
+    muktamApiKey: '',
+    muktamAgentId: '',
     // The shared secret the voice agent sends to RankScope (the same value goes in its own .env)
     agentToken: '',
     realtimeModel: 'gpt-realtime-2.1',

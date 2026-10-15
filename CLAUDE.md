@@ -661,6 +661,14 @@ client/src/
   That secret is shown nowhere else, so AI calling → Setup step 5 reveals the two .env lines to admins (`backendSettings`,
   `GET /api/sites/:id/calling/backend-settings`, audited `calling.backend-settings.reveal`, never a localhost address).
   WhatsApp/SMS after a missed call are off by default (later work, 2026-10-14); missed calls are still retried.
+  **Engine `muktam`** (2026-10-15, `calling/muktam.js`): Muktam AI dials and talks on its own number with the agent built in
+  its dashboard; RankScope still decides when. `placeAttempt` posts `{ phone_number, initial_context: { call_id, customer_name,
+  insurance_type } }` with `X-API-Key`; its Webhook node posts `MUKTAM_PAYLOAD` (all quoted strings) to
+  `/api/hooks/calling/:siteId/muktam` with the n8n secret header. An unfilled variable arrives as its own `{{…}}` and is
+  dropped; nothing said (no outcome, summary or duration) is a missed call (same retry rules). The outcome, insurance type,
+  callback time and summary come from the Start box's Variable Extraction (`gathered_context.*`): the Webhook node cannot read
+  a QA node's own JSON fields, only its summary, score and tags. Extras live on the attempt (JSON), so no migration.
+  Muktam's M4 model: one Start box only (each box jump adds seconds), and **no text Transition Speech** (it crashes the call).
   The greeting says it is an AI assistant, and the rules require it to say so when asked.
 - **The voice agent is a separate process** (`voice-agent/`): a deploy or crash of the app must never drop a live call.
   Pipeline (primary, the senior's choice 2026-10-13) looks the question up in code before Claude sees it; realtime carries
