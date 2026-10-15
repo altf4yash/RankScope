@@ -296,7 +296,8 @@ client/src/
   visibility); do not add a fourth. The runner and the Settings screen both read `planFor()`, so anything that
   decides whether a task runs belongs there and nowhere else. **Settings is the control**: every task that spends
   defaults to `off` there, so a new site costs nothing until someone opts in, and "Pause all" is the emergency
-  stop. `VISIBILITY_SCHEDULE` is **ignored** (two controls for one decision confused people); the only env switch
+  stop. That default is not advice: a paid task also declares `advised` (what we recommend for results), which the
+  screen marks "recommended" and "Turn on recommended" applies after a confirm that states the monthly cost. `VISIBILITY_SCHEDULE` is **ignored** (two controls for one decision confused people); the only env switch
   left is `GSC_SYNC=off`, which stops the whole scheduler on a test machine. A task with nothing to do returns
   `skip(reason)` — not a throw — so it stays due and does not log a failure every 15 minutes.
 - **A scheduled task that fans out needs a per-run cap.** The competitor re-crawl queued 26 crawls (650 fetches
@@ -549,7 +550,8 @@ client/src/
   also checked for the same name, address and phone as Brand → Facts (`listingCheck`: "&" = "and", phones by their last 10 digits,
   an address by its PIN code and distinctive words); Brand → Facts had no address or phone for TommyAndFurry on 2026-10-08.
 - **One Settings screen** (`/settings`, sections by `?section=`): Automation (per site, `/settings/:siteId`), SEO, Marketing,
-  AI (the registry's `GROUPS[].section`) and Users. `/app-settings` and `/users` redirect there. A new key group needs a
+  AI, AI calling, n8n (shared by marketing and calling) (the registry's `GROUPS[].section`) and Users. A model list
+  states a cost per AI call (or per photo/second/question), never a bare per-million-token rate. `/app-settings` and `/users` redirect there. A new key group needs a
   `section`; messages that send people to a key name the section ("Settings → Marketing → Media"), not "App settings".
   A model setting lists its known models (`choices` in the registry, with "Other" for a typed id, still checked by the
   setting's type). A group with unsaved changes shows a Save bar that sticks to the bottom of the screen; it sits
@@ -659,6 +661,14 @@ client/src/
   That secret is shown nowhere else, so AI calling → Setup step 5 reveals the two .env lines to admins (`backendSettings`,
   `GET /api/sites/:id/calling/backend-settings`, audited `calling.backend-settings.reveal`, never a localhost address).
   WhatsApp/SMS after a missed call are off by default (later work, 2026-10-14); missed calls are still retried.
+  **Engine `muktam`** (2026-10-15, `calling/muktam.js`): Muktam AI dials and talks on its own number with the agent built in
+  its dashboard; RankScope still decides when. `placeAttempt` posts `{ phone_number, initial_context: { call_id, customer_name,
+  insurance_type } }` with `X-API-Key`; its Webhook node posts `MUKTAM_PAYLOAD` (all quoted strings) to
+  `/api/hooks/calling/:siteId/muktam` with the n8n secret header. An unfilled variable arrives as its own `{{…}}` and is
+  dropped; nothing said (no outcome, summary or duration) is a missed call (same retry rules). The outcome, insurance type,
+  callback time and summary come from the Start box's Variable Extraction (`gathered_context.*`): the Webhook node cannot read
+  a QA node's own JSON fields, only its summary, score and tags. Extras live on the attempt (JSON), so no migration.
+  Muktam's M4 model: one Start box only (each box jump adds seconds), and **no text Transition Speech** (it crashes the call).
   The greeting says it is an AI assistant, and the rules require it to say so when asked.
 - **The voice agent is a separate process** (`voice-agent/`): a deploy or crash of the app must never drop a live call.
   Pipeline (primary, the senior's choice 2026-10-13) looks the question up in code before Claude sees it; realtime carries

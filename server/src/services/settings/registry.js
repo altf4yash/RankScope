@@ -31,7 +31,7 @@ export const GROUPS = [
   { id: 'offpage', section: 'seo', label: 'Off-page SEO', description: 'Both free. Bing Webmaster Tools lists the pages that link to your site; Open PageRank scores how strong each linking site is.' },
   { id: 'crawler', section: 'seo', label: 'Crawler', description: 'Limits for every crawl, including scheduled and competitor crawls.' },
   { id: 'visibility', section: 'seo', label: 'AI visibility', description: 'Perplexity questions asked in each sweep.' },
-  { id: 'n8n', section: 'marketing', label: 'n8n (publishing)', description: 'The n8n address itself is a server setting (N8N_URL); these are optional.' },
+  { id: 'n8n', section: 'n8n', label: 'n8n', description: 'One n8n carries both agents: Marketing posts and reads results through it, and AI calling takes new enquiries and writes call results back through it. Each site connects on Marketing → Publishing. The n8n address itself is a server setting (N8N_URL); these are optional.' },
   { id: 'media', section: 'marketing', label: 'Media', description: 'Stock photos and videos (free), and the premium AI services for photos, video clips, voice and music (paid, within each site\'s monthly budget in its brand kit).' },
   { id: 'website', section: 'marketing', label: 'Website', description: 'The blog renderer is pinged when an article is published or withdrawn, so it shows at once.' },
   { id: 'calling', section: 'calling', label: 'AI calling', description: 'The voice agent that calls each new enquiry through Tata Smartflo and answers only from the site\'s knowledge base. Each site\'s calling hours and follow-ups are on its Calling page; turning calls on is Settings → Automation.' },
@@ -51,6 +51,41 @@ const FAL_PHOTO_MODELS = [
   { value: 'fal-ai/nano-banana', label: 'Nano Banana: about $0.04 a photo' },
   { value: 'fal-ai/imagen4/preview/ultra', label: 'Imagen 4 Ultra: about $0.06 a photo' },
 ];
+// Each model's cost for one AI call here (about 3,000 tokens in, a 1,500-token answer), from its price per
+// million tokens in / out, so a person sees what a choice costs rather than a token rate. Measured against
+// the spend ledger: content cost about $0.034 a piece on Sonar Pro. Prices checked 2026-10-14.
+// Sonnet 5.5 and Opus 5.5 are left out on purpose: they refuse the forced tool call the Anthropic adapter uses
+// for JSON (providers.js), so they need that changed first
+const ANTHROPIC_MODELS = [
+  { value: 'claude-sonnet-5', label: 'Claude Sonnet 5: strong writing · about $0.02 a call (recommended)' }, // $2 / $10
+  { value: 'claude-opus-5', label: 'Claude Opus 5: best quality · about $0.05 a call' }, // $5 / $25
+  { value: 'claude-haiku-4-5', label: 'Claude Haiku 4.5: fastest · about $0.01 a call' }, // $1 / $5
+];
+const GEMINI_MODELS = [
+  // $0.75 / $3.75 until 31 Dec 2026, then $1.50 / $7.50
+  { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash: fast, good all round · about $0.01 a call (recommended)' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite: simpler tasks · under $0.01 a call' },
+  { value: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro (preview): best reasoning · about $0.02 a call' },
+];
+const OPENAI_MODELS = [
+  { value: 'gpt-5.4', label: 'GPT-5.4: good quality · about $0.03 a call (recommended)' }, // $2.50 / $15
+  { value: 'gpt-5.5', label: 'GPT-5.5: best quality · about $0.06 a call' }, // $5 / $30
+  { value: 'gpt-5.4-nano', label: 'GPT-5.4 nano: simpler tasks · under $0.01 a call' }, // $0.20 / $1.25
+  { value: 'gpt-4o', label: 'GPT-4o: older · about $0.02 a call' }, // $2.50 / $10
+];
+// Sonar answers are backed by live web search (a fee per search on top of the tokens): sources for content,
+// and what people see in Perplexity
+const PERPLEXITY_MODELS = [
+  { value: 'sonar-pro', label: 'Sonar Pro: deeper search, more sources · about $0.04 a call (recommended)' }, // $3 / $15
+  { value: 'sonar', label: 'Sonar: lighter search · about $0.01 a call' }, // $1 / $1
+  { value: 'sonar-reasoning-pro', label: 'Sonar Reasoning Pro: thinks before it answers · about $0.03 a call' }, // $2 / $8
+];
+// What one AI call is, shown under every model setting
+const PER_CALL = 'A call is one request to the AI. A social post or a tool run is usually one call; an article is a few (writing, and a rewrite when the review asks for one); planning a week is a few more. What was actually spent is on Settings → Automation.';
+const VISIBILITY_MODELS = [
+  { value: 'sonar', label: 'Sonar: what most Perplexity users get · about $0.0055 a question (recommended)' },
+  { value: 'sonar-pro', label: 'Sonar Pro: the paid Perplexity answer · about $0.02 a question' },
+];
 const FAL_VIDEO_MODELS = [
   { value: 'fal-ai/veo3.1/fast', label: 'Veo 3.1 Fast: about $0.15 a second (recommended)' },
   { value: 'fal-ai/veo3.1', label: 'Veo 3.1: about $0.40 a second' },
@@ -59,13 +94,13 @@ const FAL_VIDEO_MODELS = [
 export const SETTINGS = [
   { key: 'ai.provider', group: 'ai', label: 'AI provider', type: 'select', options: ['perplexity', 'anthropic', 'gemini', 'openai'], env: 'AI_PROVIDER' },
   { key: 'ai.perplexity.apiKey', group: 'ai', label: 'Perplexity API key', type: 'secret', env: 'PERPLEXITY_API_KEY' },
-  { key: 'ai.perplexity.model', group: 'ai', label: 'Perplexity model', type: 'model', env: 'PERPLEXITY_MODEL' },
+  { key: 'ai.perplexity.model', group: 'ai', label: 'Perplexity model', type: 'model', env: 'PERPLEXITY_MODEL', choices: PERPLEXITY_MODELS, hint: PER_CALL },
   { key: 'ai.anthropic.apiKey', group: 'ai', label: 'Anthropic API key', type: 'secret', env: 'ANTHROPIC_API_KEY' },
-  { key: 'ai.anthropic.model', group: 'ai', label: 'Anthropic model', type: 'model', env: 'ANTHROPIC_MODEL' },
+  { key: 'ai.anthropic.model', group: 'ai', label: 'Anthropic model', type: 'model', env: 'ANTHROPIC_MODEL', choices: ANTHROPIC_MODELS, hint: PER_CALL },
   { key: 'ai.gemini.apiKey', group: 'ai', label: 'Gemini API key', type: 'secret', env: 'GEMINI_API_KEY' },
-  { key: 'ai.gemini.model', group: 'ai', label: 'Gemini model', type: 'model', env: 'GEMINI_MODEL' },
+  { key: 'ai.gemini.model', group: 'ai', label: 'Gemini model', type: 'model', env: 'GEMINI_MODEL', choices: GEMINI_MODELS, hint: PER_CALL },
   { key: 'ai.openai.apiKey', group: 'ai', label: 'OpenAI API key', type: 'secret', env: 'OPENAI_API_KEY' },
-  { key: 'ai.openai.model', group: 'ai', label: 'OpenAI model', type: 'model', env: 'OPENAI_MODEL' },
+  { key: 'ai.openai.model', group: 'ai', label: 'OpenAI model', type: 'model', env: 'OPENAI_MODEL', choices: OPENAI_MODELS, hint: PER_CALL },
   {
     key: 'assistant.name',
     group: 'ai',
@@ -127,7 +162,7 @@ export const SETTINGS = [
   { key: 'crawler.concurrency', group: 'crawler', label: 'Pages fetched at once', type: 'number', min: 1, max: 10, env: 'CRAWLER_CONCURRENCY' },
   { key: 'crawler.delayMs', group: 'crawler', label: 'Pause between fetches (ms)', type: 'number', min: 0, max: 10000, env: 'CRAWLER_DELAY_MS' },
 
-  { key: 'visibility.model', group: 'visibility', label: 'Perplexity model for sweeps', type: 'model', env: 'VISIBILITY_MODEL' },
+  { key: 'visibility.model', group: 'visibility', label: 'Perplexity model for sweeps', type: 'model', env: 'VISIBILITY_MODEL', choices: VISIBILITY_MODELS, hint: 'A sweep asks every tracked question once, so its cost is the price a question times the number of questions.' },
   { key: 'visibility.country', group: 'visibility', label: 'Country', type: 'country', env: 'VISIBILITY_COUNTRY', hint: 'Two letters, e.g. IN. Answers differ by market; also the default market for marketing plans.' },
   { key: 'visibility.maxQueries', group: 'visibility', label: 'Most questions per sweep', type: 'number', min: 1, max: 500, env: 'VISIBILITY_MAX_QUERIES', hint: 'Each question costs about $0.0055.' },
 
@@ -136,10 +171,12 @@ export const SETTINGS = [
     group: 'calling',
     label: 'Voice engine',
     type: 'select',
-    options: ['pipeline', 'realtime'],
+    options: ['pipeline', 'realtime', 'muktam'],
     env: 'CALLING_ENGINE',
-    hint: 'pipeline (recommended): Sarvam hears and speaks, the knowledge base is searched before every answer, Claude answers from what was found. realtime: OpenAI Realtime, one model hears, thinks and speaks, with the knowledge in its instructions. The keys go in the voice agent\'s own .env. Takes effect on the next call.',
+    hint: 'pipeline (recommended): Sarvam hears and speaks, the knowledge base is searched before every answer, Claude answers from what was found. realtime: OpenAI Realtime, one model hears, thinks and speaks, with the knowledge in its instructions. The keys for both go in the voice agent\'s own .env. muktam: Muktam AI dials and talks on its own number with the agent built in its dashboard (needs the Muktam API key and agent ID below); RankScope still decides when to call. Takes effect on the next call.',
   },
+  { key: 'calling.muktamApiKey', group: 'calling', label: 'Muktam API key', type: 'secret', env: 'MUKTAM_API_KEY', hint: 'Muktam → Webhook Trigger node → Get your API key. Only used when the engine is muktam.' },
+  { key: 'calling.muktamAgentId', group: 'calling', label: 'Muktam agent ID', type: 'text', env: 'MUKTAM_AGENT_ID', pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, patternHint: 'The ID at the end of the Webhook Trigger\'s API endpoint, e.g. 5e454ef4-7c94-4124-8b84-b1d750ba4dfc.', hint: 'The last part of the agent\'s API endpoint (…/api/v1/public/agent/<this>). Only used when the engine is muktam.' },
   { key: 'calling.smartfloToken', group: 'calling', label: 'Smartflo API token', type: 'secret', env: 'SMARTFLO_API_TOKEN', hint: 'Smartflo → API Connect → API token. Sent as the Bearer token on every call request.' },
   { key: 'calling.smartfloApiKey', group: 'calling', label: 'Click-to-Call Support API key (AI)', type: 'secret', env: 'SMARTFLO_C2C_API_KEY', hint: 'Smartflo → API Connect → Click to Call Support API → Generate New API Key, with your VOICE Bot as the destination. A separate key from the one staff calls use.' },
   { key: 'calling.callerId', group: 'calling', label: 'Caller ID', type: 'text', env: 'SMARTFLO_CALLER_ID', pattern: /^\d{10,13}$/, patternHint: '10 to 13 digits, e.g. 1600XXXXXX.', hint: 'Optional: the number customers see. Insurers and intermediaries must make service calls from a 1600-series number.' },

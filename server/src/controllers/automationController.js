@@ -24,11 +24,12 @@ export const automationController = {
     res.json({
       ...(await buildPlan(site)),
       // Sent so the UI never hard-codes a task list or a recommendation
-      catalogue: TASKS.map(({ id, label, description, recommended, why, costPerRun, requires }) => ({
+      catalogue: TASKS.map(({ id, label, description, recommended, advised, why, costPerRun, requires }) => ({
         id,
         label,
         description,
         recommended,
+        advised: advised ?? recommended,
         why,
         costPerRun,
         requires,

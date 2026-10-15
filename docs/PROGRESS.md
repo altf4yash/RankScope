@@ -433,6 +433,13 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 captured from the real app, narrated in Indian English by Sarvam (captions kept on screen) ([HELP_CENTER.md](HELP_CENTER.md)).
 **Next:** review the guides and videos with the team, then commit.
 
+**AI calling: Muktam engine (2026-10-15), on `feature/muktam-calling`.** While Tata enables the Smartflo VOICE Bot,
+Muktam AI is the dialler and the voice (Settings → AI calling → engine `muktam`); RankScope still decides when to call and
+records the result. Tested locally: calls go out with the name and insurance type, but results cannot come back to
+localhost. **Next:** deploy; on production set the engine, key and agent ID, then point Muktam's Webhook node at Calling →
+Setup's address with the site secret; restore "AI assistant" in Muktam's greeting; ask Muktam for the disposition variable
+(answered / hung up / no answer) and the per-minute price on our account.
+
 **AI calling agent: connected to the panel's backend (2026-10-14).** Scope for the pilot: enquiry → AI
 call (from 7965801284 or another existing Smartflo number, the senior's choice, not a 1600-series number) → result as a
 panel remark, with missed calls retried; WhatsApp/SMS follow-ups are later work and off by default. `tommyfury-backend`
@@ -1308,3 +1315,9 @@ proposed and not built.
   admins press Show and copy `N8N_CALLING_URL` (n8n's public address + the site's webhook path; null when that address is
   localhost) and `N8N_CALLING_SECRET` (the site's sealed n8n secret, also Smartflo's webhook header). Each reveal is audited
   and the answer is `no-store`. Checked at 1440/390. 743 + 16 tests pass.
+- **2026-10-15 (Muktam as a calling engine):** Settings → AI calling → Voice engine = `muktam` (+ Muktam API key, agent ID).
+  `calling/muktam.js` places the call through Muktam's API with our call id, name and insurance type in `initial_context`;
+  `receiveMuktam` (hook `/api/hooks/calling/:siteId/muktam`) closes an answered call (outcome, summary, QA rule tags as
+  checks, callback time and transcript link on the attempt) and writes the panel remark through n8n, or treats a silent call as
+  missed (retry). Calling → Setup shows Muktam's steps (variables to extract, Webhook URL and payload). Also: the knowledge
+  file for Muktam's dashboard (80 pages of tommyandfurry.com, no prices). Checked at 1440/390; 753 + 16 tests pass.

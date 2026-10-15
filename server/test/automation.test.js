@@ -3,6 +3,9 @@ import { describe, it } from 'node:test';
 import {
   FREQUENCIES,
   TASKS,
+  advisedFor,
+  frequenciesFor,
+  taskById,
   isDue,
   monthStart,
   nextRunAt,
@@ -33,6 +36,20 @@ describe('automation — the catalogue', () => {
     // Drafting creates work for a reviewer as well as spending, so it must never start on its own
     assert.equal(recommended.drafts, 'off');
     assert.equal(recommended.visibility, 'off');
+  });
+
+  it('starts every paid task off, but advises a real schedule for it', () => {
+    for (const task of TASKS) {
+      const advised = advisedFor(task);
+      assert.ok(frequenciesFor(task).includes(advised), `${task.id} advises a frequency it can be set to`);
+      // A default of off is not advice: a task that spends says what it should run at for results
+      if (task.costPerRun > 0) {
+        assert.equal(task.recommended, 'off', `${task.id} starts off`);
+        assert.notEqual(advised, 'off', `${task.id} is advised on`);
+      }
+    }
+    assert.equal(advisedFor(taskById('visibility')), 'weekly');
+    assert.equal(advisedFor(taskById('gsc')), 'daily', 'a free task advises its default');
   });
 
   it('fills the gaps in a partial or stale stored schedule', () => {

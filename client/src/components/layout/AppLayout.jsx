@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { ChevronRight, CircleHelp, LogOut, Menu, Plus, UserRound, X } from 'lucide-react';
+import { ChevronRight, CircleHelp, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, UserRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/lib/auth';
@@ -169,18 +169,44 @@ function ApiStatus() {
   );
 }
 
+// The desktop sidebar's collapsed state, per browser. Storage can be blocked (private window): then it just resets
+const COLLAPSED_KEY = 'rankscope.sidebarCollapsed';
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   const [pageLabel, setPageLabel] = useState(null);
   const location = useLocation();
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0');
+    } catch {
+      // kept for this visit only
+    }
+  };
+
   return (
     <AssistantProvider>
       <div className="min-h-svh bg-background">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-56 border-r bg-sidebar lg:block">
-          <AppSidebar />
+        <aside
+          className={cn(
+            'fixed inset-y-0 left-0 z-30 hidden border-r bg-sidebar transition-[width] duration-200 lg:block',
+            collapsed ? 'w-14' : 'w-56',
+          )}
+        >
+          <AppSidebar collapsed={collapsed} />
         </aside>
 
         {mobileOpen && (
@@ -201,7 +227,7 @@ export function AppLayout() {
           </div>
         )}
 
-        <div className="lg:pl-56">
+        <div className={cn('transition-[padding] duration-200', collapsed ? 'lg:pl-14' : 'lg:pl-56')}>
           <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur sm:px-6">
             <Button
               variant="ghost"
@@ -211,6 +237,16 @@ export function AppLayout() {
               aria-label="Open menu"
             >
               <Menu className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hidden size-7 text-muted-foreground lg:inline-flex"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!collapsed}
+            >
+              {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
             </Button>
             <Breadcrumbs pathname={location.pathname} pageLabel={pageLabel} />
             <div className="ml-auto flex items-center gap-2">

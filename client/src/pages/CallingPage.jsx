@@ -43,6 +43,15 @@ const recall = () => {
   }
 };
 
+const ENGINES = {
+  pipeline: { label: 'Pipeline', hint: 'Sarvam + knowledge lookup + Claude' },
+  realtime: { label: 'Realtime', hint: 'OpenAI Realtime' },
+  muktam: { label: 'Muktam', hint: "Muktam AI's agent, on its own number" },
+};
+
+/** A link from a call record (Smartflo or Muktam wrote it): opened only when it is plain http(s). */
+const webLink = (url) => (/^https?:\/\//i.test(String(url ?? '')) ? String(url) : null);
+
 const STATUS = {
   scheduled: { tone: 'neutral', label: 'Scheduled' },
   dialing: { tone: 'warning', label: 'Dialling' },
@@ -149,7 +158,7 @@ function SiteCalling({ siteId, sites }) {
           <Button size="sm" variant="outline" onClick={load}>
             <RefreshCw className="size-3.5" /> Refresh
           </Button>
-          <Button size="sm" needs="approve" onClick={() => setTestOpen(true)} disabled={!status?.smartflo}>
+          <Button size="sm" needs="approve" onClick={() => setTestOpen(true)} disabled={!status?.canDial}>
             <Phone className="size-3.5" /> Test call
           </Button>
         </>
@@ -189,8 +198,8 @@ function SiteCalling({ siteId, sites }) {
       <MetricRow className="lg:grid-cols-5">
         <Metric
           label="Voice engine"
-          value={status.engine === 'pipeline' ? 'Pipeline' : 'Realtime'}
-          hint={status.engine === 'pipeline' ? 'Sarvam + knowledge lookup + Claude' : 'OpenAI Realtime'}
+          value={(ENGINES[status.engine] ?? ENGINES.pipeline).label}
+          hint={(ENGINES[status.engine] ?? ENGINES.pipeline).hint}
           info="Which engine takes the call. Switch it in Settings → AI calling; the next call uses the new one."
         />
         <Metric label="Completed · 7 days" value={status.week.completed} hint={`${status.week.scheduled} waiting to be called`} />
@@ -399,6 +408,10 @@ function CallsTab({ siteId, calls, onChange }) {
 
 function CallDetail({ call }) {
   const flaggedTurns = new Set((call.flags ?? []).map((flag) => flag.turn));
+  // Muktam keeps the transcript; its link and the callback time are on the attempt it reported
+  const reported = [...(call.attempts ?? [])].reverse().find((attempt) => attempt.transcriptUrl || attempt.callbackTime) ?? null;
+  const transcriptUrl = webLink(reported?.transcriptUrl);
+  const recordingUrl = webLink(call.recordingUrl);
   return (
     <div className="grid gap-4 text-[13px] lg:grid-cols-3">
       <div className="min-w-0 space-y-3 lg:col-span-2">
@@ -406,6 +419,12 @@ function CallDetail({ call }) {
           <div>
             <div className="text-xs font-medium text-muted-foreground">Summary</div>
             <p>{call.summary}</p>
+          </div>
+        )}
+        {reported?.callbackTime && (
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">Callback</div>
+            <p className="[overflow-wrap:anywhere]">{reported.callbackTime}</p>
           </div>
         )}
         {call.message && (
@@ -435,6 +454,10 @@ function CallDetail({ call }) {
               ))}
             </ol>
           </div>
+        ) : transcriptUrl ? (
+          <a href={transcriptUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+            Transcript (in Muktam)
+          </a>
         ) : (
           <p className="text-xs text-muted-foreground">No transcript: the voice agent reports one when an answered call ends.</p>
         )}
@@ -446,7 +469,7 @@ function CallDetail({ call }) {
             <ul className="space-y-1">
               {call.flags.map((flag, index) => (
                 <li key={index} className="[overflow-wrap:anywhere]">
-                  {flag.detail} <span className="text-xs text-muted-foreground">(line {flag.turn + 1})</span>
+                  {flag.detail} {Number.isInteger(flag.turn) && <span className="text-xs text-muted-foreground">(line {flag.turn + 1})</span>}
                 </li>
               ))}
             </ul>
@@ -470,7 +493,7 @@ function CallDetail({ call }) {
             <ul className="space-y-0.5">
               {call.attempts.map((attempt) => (
                 <li key={attempt.n} className="[overflow-wrap:anywhere]">
-                  {attempt.n}. {when(attempt.at)} · {attempt.status ?? 'waiting for Smartflo'}
+                  {attempt.n}. {when(attempt.at)} · {attempt.status ?? `waiting for ${call.engine === 'muktam' ? 'Muktam' : 'Smartflo'}`}
                   {attempt.durationSeconds ? ` · ${attempt.durationSeconds}s` : ''}
                   {attempt.error ? ` · ${attempt.error}` : ''}
                 </li>
@@ -491,8 +514,8 @@ function CallDetail({ call }) {
             </ul>
           </div>
         )}
-        {call.recordingUrl && (
-          <a href={call.recordingUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+        {recordingUrl && (
+          <a href={recordingUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
             Recording
           </a>
         )}
@@ -917,27 +940,7 @@ function SetupTab({ siteId, status }) {
     <Panel>
       <PanelHeader title="Setting up" description="Once per site. The leads stay in your panel; RankScope only calls and writes the result back." />
       <ol className="space-y-5 px-4 pb-5 text-[13px]">
-        <Step done={status.smartflo} title="1. Smartflo: a VOICE Bot and an API key that sends calls to it">
-          <p className="text-muted-foreground">
-            Channels Hub → VOICE Bot → Add VOICE Bot, with the voice agent's wss address. Then API Connect → Click to Call Support API → Generate New API Key, with that VOICE Bot as the
-            destination. Paste the key and Smartflo's API token in Settings → AI calling.
-          </p>
-        </Step>
-        <Step done={status.agentToken} title="2. The voice agent">
-          <p className="text-muted-foreground">
-            Set the voice agent token in Settings → AI calling, and the same value in the voice agent's own settings. It reaches RankScope here:
-          </p>
-          <CopyLine label="Voice agent address (RANKSCOPE_VOICE_URL)" value={status.hooks.voice} />
-          <p className="text-muted-foreground">{status.engineNeeds} Start it with <code>npm run voice</code> (or pm2 on the server); Smartflo's VOICE Bot points at its wss://…/smartflo address.</p>
-        </Step>
-        <Step done={false} title="3. Smartflo webhook: how each call ended">
-          <p className="text-muted-foreground">
-            Smartflo → Webhooks → add one for "Call answered by Customer (Click to Call)" and "Call missed by Customer (Click to Call)" (or "Call hangup"). Method POST, JSON body as below,
-            and a header <code>X-RankScope-Secret</code> with this site's n8n secret.
-          </p>
-          <CopyLine label="Webhook address" value={status.hooks.smartflo} />
-          <CopyLine label="JSON body" value={SMARTFLO_BODY} />
-        </Step>
+        {status.engine === 'muktam' ? <MuktamSteps status={status} /> : <SmartfloSteps status={status} />}
         <Step done={!status.n8n} title="4. n8n: forward new enquiries, send follow-ups, write results to the panel">
           <p className="text-muted-foreground">
             When the panel saves an enquiry it posts it to n8n, and n8n forwards it here with the same secret header. Fields read: name, mobile (or phone), insurance_type (or category),
@@ -953,16 +956,82 @@ function SetupTab({ siteId, status }) {
           </p>
           <BackendSettings siteId={siteId} />
         </Step>
-        <Step done={status.enabled} title="6. Build the knowledge base and turn calling on">
+        <Step done={status.enabled} title={status.engine === 'muktam' ? '6. Turn calling on' : '6. Build the knowledge base and turn calling on'}>
           <p className="text-muted-foreground">
-            Knowledge tab → Build from latest crawl, and switch off anything wrong. Then Settings → Automation → AI calling → Every 15 min. Start with one category (Settings tab) and a test
-            call to your own phone.
+            {status.engine === 'muktam'
+              ? "Muktam answers from the knowledge file uploaded in its own dashboard (Files), not from this screen's Knowledge tab. "
+              : 'Knowledge tab → Build from latest crawl, and switch off anything wrong. '}
+            Then Settings → Automation → AI calling → Every 15 min. Start with one category (Settings tab) and a test call to your own phone.
           </p>
         </Step>
       </ol>
     </Panel>
   );
 }
+
+/** Steps 1–3 when Muktam dials and talks: its keys, what it extracts, and its Webhook node. */
+function MuktamSteps({ status }) {
+  return (
+    <>
+      <Step done={status.muktam} title="1. Muktam: the agent, its API key and its ID">
+        <p className="text-muted-foreground">
+          Build the agent in Muktam with its knowledge file (Files) attached, and a greeting that uses {'{{customer_name}}'} and {'{{insurance_type}}'}: RankScope sends both with every call,
+          with {'{{call_id}}'}. Then Webhook Trigger → Get your API key, and copy the ID at the end of its API endpoint. Put both in Settings → AI calling, with Voice engine = muktam.
+        </p>
+      </Step>
+      <Step done={false} title="2. Muktam: what it notes from each call">
+        <p className="text-muted-foreground">
+          Start box → Enable Variable Extraction, with these four variables. Their names must match: the webhook below reads them.
+        </p>
+        <CopyLine label="Variables to extract" value={MUKTAM_VARIABLES} />
+      </Step>
+      <Step done={false} title="3. Muktam: a Webhook node that reports each call here">
+        <p className="text-muted-foreground">
+          + → Webhook. Basic: POST to the address below. Headers: <code>X-RankScope-Secret</code> with this site's n8n secret (step 5 shows it). Payload: the JSON below, as it is.
+        </p>
+        <CopyLine label="Endpoint URL" value={status.hooks.muktam} />
+        <CopyLine label="Payload" value={JSON.stringify(status.muktamPayload ?? {}, null, 2)} />
+      </Step>
+    </>
+  );
+}
+
+/** Steps 1–3 when our own voice agent talks over Smartflo. */
+function SmartfloSteps({ status }) {
+  return (
+    <>
+      <Step done={status.smartflo} title="1. Smartflo: a VOICE Bot and an API key that sends calls to it">
+        <p className="text-muted-foreground">
+          Channels Hub → VOICE Bot → Add VOICE Bot, with the voice agent's wss address. Then API Connect → Click to Call Support API → Generate New API Key, with that VOICE Bot as the
+          destination. Paste the key and Smartflo's API token in Settings → AI calling.
+        </p>
+      </Step>
+      <Step done={status.agentToken} title="2. The voice agent">
+        <p className="text-muted-foreground">
+          Set the voice agent token in Settings → AI calling, and the same value in the voice agent's own settings. It reaches RankScope here:
+        </p>
+        <CopyLine label="Voice agent address (RANKSCOPE_VOICE_URL)" value={status.hooks.voice} />
+        <p className="text-muted-foreground">{status.engineNeeds} Start it with <code>npm run voice</code> (or pm2 on the server); Smartflo's VOICE Bot points at its wss://…/smartflo address.</p>
+      </Step>
+      <Step done={false} title="3. Smartflo webhook: how each call ended">
+        <p className="text-muted-foreground">
+          Smartflo → Webhooks → add one for "Call answered by Customer (Click to Call)" and "Call missed by Customer (Click to Call)" (or "Call hangup"). Method POST, JSON body as below,
+          and a header <code>X-RankScope-Secret</code> with this site's n8n secret.
+        </p>
+        <CopyLine label="Webhook address" value={status.hooks.smartflo} />
+        <CopyLine label="JSON body" value={SMARTFLO_BODY} />
+      </Step>
+    </>
+  );
+}
+
+/** The variables Muktam's Start box extracts, read by its Webhook node as {{gathered_context.*}}. */
+const MUKTAM_VARIABLES = [
+  'outcome: one of interested, callback, not_interested, wrong_number, needs_human, no_conversation',
+  'insurance_type: the insurance the customer is interested in, e.g. health, motor, pet',
+  'callback_time: when the customer wants an advisor to call back, in their words (empty if none)',
+  "summary: one or two sentences: what the customer needs, for whom, and the agreed next step",
+].join('\n');
 
 // ---------------------------------------------------------------------------------------------------
 // Test call
