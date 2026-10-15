@@ -82,19 +82,23 @@ const NAV = [
   },
 ];
 
-function NavItem({ to, label, icon: Icon, end, match, onNavigate }) {
+function NavItem({ to, label, icon: Icon, end, match, onNavigate, collapsed = false }) {
   const { pathname } = useLocation();
   const active = (isActive) => (match ? match.test(pathname) : isActive);
+  const help = helpForPath(to);
   return (
     <NavLink
-      // The browser's own delayed hint, from the same help text as the page titles
-      title={helpForPath(to) ?? undefined}
+      // The browser's own delayed hint, from the same help text as the page titles. Collapsed, the icon is all
+      // that shows, so the hint leads with the screen's name
+      title={collapsed ? [label, help].filter(Boolean).join(': ') : help ?? undefined}
+      aria-label={collapsed ? label : undefined}
       to={to}
       end={end}
       onClick={onNavigate}
       className={({ isActive: routeActive }) =>
         cn(
           'group relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors',
+          collapsed && 'justify-center px-0',
           active(routeActive)
             ? 'bg-sidebar-accent text-sidebar-accent-foreground'
             : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
@@ -111,28 +115,34 @@ function NavItem({ to, label, icon: Icon, end, match, onNavigate }) {
             )}
           />
           <Icon className="size-4 shrink-0" />
-          <span className="truncate">{label}</span>
+          {!collapsed && <span className="truncate">{label}</span>}
         </>
       )}
     </NavLink>
   );
 }
 
-export function AppSidebar({ onNavigate }) {
+/** `collapsed` (desktop only, toggled from the top bar): icons alone, each named in its hint. */
+export function AppSidebar({ onNavigate, collapsed = false }) {
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center gap-2.5 px-4">
-        <BrandLockup />
+      <div className={cn('flex h-14 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
+        <BrandLockup compact={collapsed} />
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-2 pb-4">
+      <nav className={cn('flex-1 overflow-y-auto overflow-x-hidden px-2 pb-4', collapsed ? 'space-y-3' : 'space-y-5')}>
         {NAV.map((group) => (
           <div key={group.label} className="space-y-0.5">
-            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-              {group.label}
-            </p>
+            {collapsed ? (
+              // A line between groups keeps the map readable without the words
+              <div role="separator" aria-label={group.label} className="mx-2 mb-2 border-t" />
+            ) : (
+              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+                {group.label}
+              </p>
+            )}
             {group.items.filter((item) => !item.feature || FEATURES[item.feature]).map((item) => (
-              <NavItem key={item.to} {...item} onNavigate={onNavigate} />
+              <NavItem key={item.to} {...item} onNavigate={onNavigate} collapsed={collapsed} />
             ))}
           </div>
         ))}
@@ -141,8 +151,8 @@ export function AppSidebar({ onNavigate }) {
       {/* Pinned below the scrolling nav so it is always one click away; "New crawl" lives in the top bar.
           One Settings for everything: automation, the SEO/marketing/AI keys and users are its sections */}
       <div className="space-y-0.5 border-t p-2">
-        <NavItem to="/docs" label="Help center" icon={BookOpen} onNavigate={onNavigate} />
-        <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} match={/^\/(settings|app-settings|users)(\/|$)/} />
+        <NavItem to="/docs" label="Help center" icon={BookOpen} onNavigate={onNavigate} collapsed={collapsed} />
+        <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} collapsed={collapsed} match={/^\/(settings|app-settings|users)(\/|$)/} />
       </div>
     </div>
   );
