@@ -11,11 +11,17 @@
 const list = (items) => items.map((item) => `- ${item}`).join('\n');
 
 /** The first thing the agent says. Short: the person did not expect a call at this exact moment. */
-export function greeting({ brandName, agentName, customerName, categoryLabel }) {
-  const who = agentName ? `${agentName}, the AI assistant from ${brandName}` : `the AI assistant from ${brandName}`;
+/**
+ * The first thing the agent says, in English (it follows the customer's language from their first reply).
+ * It introduces itself by name, not as "the AI assistant" (the business's choice, 2026-10-16); the rules
+ * below still make it say it is an AI whenever asked, and never claim to be a person. `introLine` says why
+ * we are calling (calling/intro.js), else the plain enquiry line.
+ */
+export function greeting({ brandName, agentName, customerName, categoryLabel, introLine = '' }) {
   const hello = customerName ? `Hello ${customerName}` : 'Hello';
-  const about = categoryLabel ? ` about ${categoryLabel}` : '';
-  return `${hello}, this is ${who}. You sent us an enquiry${about}. Is now a good time to talk for two minutes?`;
+  const who = agentName ? `this is ${agentName} from ${brandName}` : `I'm calling from ${brandName}`;
+  const why = introLine || `You sent us an enquiry${categoryLabel ? ` about ${categoryLabel}` : ''}.`;
+  return `${hello}, ${who}. ${why} Is now a good time to talk for two minutes?`;
 }
 
 /** The rules every engine follows. */

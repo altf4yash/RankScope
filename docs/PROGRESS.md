@@ -1330,3 +1330,11 @@ proposed and not built.
   (`POST …/calling/calls/:callId/refresh`) does the same for a finished call. Calls: a Listen action and a dialog that plays
   the recording and shows the transcript, each downloadable; length as "1 min 53 s" (was "1.9 min"); "Billed in Muktam",
   "Test call (no enquiry)". The calls table now fits 390px (icon-only row buttons, the date wraps). 758 + 16 tests pass.
+- **2026-10-16 (website leads, intro line, voice):** RankScope: calls keep `context` (migration 026: source, journey step,
+  reference, intro line, gender guess, voice). The greeting introduces the agent by name, then an English intro line from the
+  source (`calling/intro.js`); Muktam gets `intro_line`, and a second (male-voice) agent calls names read as a woman's
+  (`calling/gender.js`: salutation, else a cached AI guess, unsure → main agent). Calls → From / How the call opened / Voice;
+  Setup shows the greeting to paste. Panel backend (`feature/website-leads-calling`): `/api/applications` (saved website
+  journeys, encrypted), the OTP proof token, abandoned journeys and sales support tickets → `quotes` + n8n with `source`,
+  tested end to end on a scratch database (13 checks). Website (`feature/saved-journeys-live`): `applications` switched on.
+  763 + 16 tests pass.

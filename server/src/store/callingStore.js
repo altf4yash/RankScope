@@ -42,6 +42,8 @@ const calls = defineTable({
     durationSeconds: { column: 'duration_seconds', type: 'number' },
     costUsd: { column: 'cost_usd', type: 'number' },
     recordingUrl: { column: 'recording_url' },
+    // Where the enquiry came from and how it was greeted (migration 026)
+    context: { column: 'context', type: 'json', fallback: {} },
     createdBy: { column: 'created_by' },
     createdAt: { column: 'created_at', type: 'datetime' },
     updatedAt: { column: 'updated_at', type: 'datetime' },

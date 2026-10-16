@@ -18,18 +18,31 @@ const TIMEOUT_MS = 15_000;
 
 export const isMuktamConfigured = () => Boolean(config.calling.muktamApiKey && config.calling.muktamAgentId);
 
-/** The request body for one call. Pure. */
-export function muktamRequest({ phone, callId, name, category }) {
+/**
+ * The request body for one call. Pure. The agent's greeting reads {{customer_name}} and {{intro_line}}
+ * (calling/intro.js: why we are calling, from where the enquiry came from); {{insurance_type}} stays for
+ * prompts that use it, and {{call_id}} comes back in the Webhook node.
+ */
+export function muktamRequest({ phone, callId, name, category, introLine = '' }) {
   const digits = String(phone ?? '').replace(/\D/g, '');
   return {
     phone_number: `+91${digits.slice(-10)}`,
+    // The language Muktam listens for first (Settings → AI calling); it follows the customer from there
+    language: config.calling.muktamLanguage || 'en',
     initial_context: {
       call_id: String(callId),
       customer_name: name || '',
       insurance_type: category || '',
+      intro_line: introLine || '',
     },
   };
 }
+
+/**
+ * Which Muktam agent calls: the male-voice agent (when one is set) for a customer whose name reads as a
+ * woman's, the main agent otherwise. Pure apart from config.
+ */
+export const muktamAgentFor = (voice) => (voice === 'male' && config.calling.muktamAgentIdMale ? config.calling.muktamAgentIdMale : config.calling.muktamAgentId);
 
 /**
  * Places the call. Returns `{ ok: true, refId }` (Muktam's workflow run id), or `{ ok: false, error, ambiguous }`;
@@ -39,7 +52,7 @@ export async function placeMuktamCall(input, { fetchImpl = fetch } = {}) {
   if (!isMuktamConfigured()) return { ok: false, ambiguous: false, error: 'Muktam is not set up (Settings → AI calling: Muktam API key and agent ID).' };
   let res;
   try {
-    res = await fetchImpl(`${BASE}/api/v1/public/agent/${encodeURIComponent(config.calling.muktamAgentId)}`, {
+    res = await fetchImpl(`${BASE}/api/v1/public/agent/${encodeURIComponent(muktamAgentFor(input.voice))}`, {
       method: 'POST',
       headers: { 'x-api-key': config.calling.muktamApiKey, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(muktamRequest(input)),
