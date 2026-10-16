@@ -20,6 +20,8 @@ import {
   decideEnquiry,
   dueCalls,
   followupMessages,
+  freeLines,
+  withinHours,
   normalizePhone,
   OUTCOMES,
   parseEnquiry,
@@ -308,9 +310,42 @@ export async function receiveEnquiry(site, body, { source = 'n8n', actor = ACTOR
   });
 
   if (decision.action !== 'call') return { action: decision.action, callId: call.id, at: decision.at ?? null, reason: decision.reason ?? null };
+  // An uploaded list or an agent's leads wait their turn for a free line; a website enquiry is called at once
+  if (!test && QUEUED_SOURCES.includes(call.context?.source)) {
+    const placed = await dialQueued(site, profile);
+    return { action: 'queued', callId: call.id, placedNow: placed.placed };
+  }
   const placed = await placeAttempt(site, call, profile);
   return { action: 'call', callId: call.id, ...placed };
 }
+
+/** Sources whose leads come many at a time, so they wait for a free line (calls at a time). */
+const QUEUED_SOURCES = ['upload', 'agent'];
+
+/**
+ * Starts the calls whose time has come, as many as there are free lines (Settings → AI calling → Calls at
+ * a time), only within calling hours, at most MAX_PER_RUN at once. Returns `{ placed, due }`.
+ */
+export async function dialQueued(site, profile = null) {
+  const settings = profile ?? (await getProfile(site));
+  const calls = await callingStore.calls.find({ siteId: site.id, status: ['scheduled', 'dialing', 'in_progress'] });
+  const due = dueCalls(calls, now());
+  if (!due.length || !withinHours(settings, now())) return { placed: 0, due: due.length };
+  const free = Math.min(MAX_PER_RUN, freeLines(calls, config.calling.callsAtOnce));
+  let placed = 0;
+  for (const call of due.slice(0, free)) if ((await placeAttempt(site, call, settings)).placed) placed += 1;
+  return { placed, due: due.length };
+}
+
+/**
+ * A line just came free (a call ended or was cancelled): start the next waiting call, after the current
+ * request has answered, one kick at a time. `_settled()` is for tests.
+ */
+let kicks = Promise.resolve();
+function nextInLine(site) {
+  kicks = kicks.then(() => dialQueued(site)).catch((err) => logger.warn(`Calling: could not start the next call for ${site.domain}: ${err.message}`));
+}
+export const _settled = () => kicks;
 
 /** Finds the call a Smartflo event is about: our own id, then Smartflo's reference, then the number. */
 async function findCallForEvent(site, event) {
@@ -340,6 +375,7 @@ export async function receiveSmartflo(site, body) {
   const { patch, followup } = afterHangup(call, event, profile, now());
   const updated = await callingStore.calls.update(site.id, call.id, patch);
   if (followup) await sendFollowups(site, updated, profile);
+  nextInLine(site);
   return { matched: true, callId: call.id, status: updated.status, followup };
 }
 
@@ -400,12 +436,10 @@ export async function runCalling(site) {
     });
     closed += 1;
   }
-  const due = dueCalls(calls, now()).slice(0, MAX_PER_RUN);
-  if (!due.length && !closed) return { skip: 'no calls due' };
-  const profile = await getProfile(site);
-  let placed = 0;
-  for (const call of due) if ((await placeAttempt(site, call, profile)).placed) placed += 1;
-  return `placed ${placed} of ${due.length} due call(s)${closed ? `, ${closed} closed as unknown` : ''}`;
+  if (!dueCalls(calls, now()).length && !closed) return { skip: 'no calls due' };
+  // As many as there are free lines, within calling hours; the rest wait for the next line or tick
+  const { placed, due } = await dialQueued(site);
+  return `placed ${placed} of ${due} due call(s)${closed ? `, ${closed} closed as unknown` : ''}`;
 }
 
 /** "Call now" on a scheduled call, or a retry of one that failed or ended unknown. */
@@ -615,6 +649,7 @@ async function finishCall(site, call, patch, { callbackTime = null } = {}) {
   ].filter(Boolean).join(' ');
   const sent = await toN8n(site, { type: 'result', call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category }, phone: call.phone, name: call.name, outcome, summary: updated.summary, language: updated.language, remark });
   const final = await callingStore.calls.update(site.id, call.id, { followups: [...(updated.followups ?? []), { channel: 'remark', at: now().toISOString(), status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error }] });
+  nextInLine(site);
   return { ok: true, callId: call.id, outcome, flags: final.flags.length };
 }
 
@@ -643,6 +678,7 @@ export async function receiveMuktam(site, body = {}) {
     const { patch, followup } = afterHangup(withDetails, { status: 'missed', refId: current?.refId ?? null, durationSeconds: result.durationSeconds, recordingUrl: result.recordingUrl }, profile, now());
     const updated = await callingStore.calls.update(site.id, call.id, patch);
     if (followup) await sendFollowups(site, updated, profile);
+    nextInLine(site);
     return { matched: true, callId: call.id, status: updated.status };
   }
 

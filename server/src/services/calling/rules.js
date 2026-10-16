@@ -286,6 +286,12 @@ export const DIALING_TIMEOUT_MINUTES = 20;
 export const staleDialing = (calls, now = new Date()) =>
   calls.filter((call) => call.status === 'dialing' && new Date(call.updatedAt).getTime() < new Date(now).getTime() - DIALING_TIMEOUT_MINUTES * 60_000);
 
+/** Calls ringing or on the line: each holds one of the account's phone lines. Pure. */
+export const activeCalls = (calls) => calls.filter((call) => call.status === 'dialing' || call.status === 'in_progress');
+
+/** How many more calls may start now, with `limit` lines (Settings → AI calling → Calls at a time). Pure. */
+export const freeLines = (calls, limit) => Math.max(0, Math.max(1, Number(limit) || 1) - activeCalls(calls).length);
+
 /** Scheduled calls whose time has come, earliest first. Pure. */
 export const dueCalls = (calls, now = new Date()) =>
   calls

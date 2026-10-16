@@ -192,6 +192,9 @@ export const config = {
     muktamAgentIdMale: '',
     // The language Muktam listens for first (it follows the customer after that): an ISO code, e.g. en, hi
     muktamLanguage: 'en',
+    // How many calls may ring or talk at once (the phone lines the dialler has); uploaded and agents'
+    // leads wait their turn, and the next starts when one ends
+    callsAtOnce: 2,
     // The shared secret the voice agent sends to RankScope (the same value goes in its own .env)
     agentToken: '',
     realtimeModel: 'gpt-realtime-2.1',

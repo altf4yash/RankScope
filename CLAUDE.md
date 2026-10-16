@@ -681,6 +681,12 @@ client/src/
   asked for and declined: profiling). What was chosen is kept in `calling_calls.context` (migration 026).
   The panel's backend sends `source` with each enquiry: its website-leads work (`services/websiteLeads.js`) adds sales
   support tickets and website journeys left 30 minutes unfinished (`/api/applications`, built there) to `quotes`.
+  **Uploads and agents' leads wait for a free line** (2026-10-16): the panel's Upload Excel (only with "Call these leads with
+  the AI agent" ticked and a signed-in uploader; reference = the uploader) and insuranceapi's `leads/add-enquiry` /
+  `leads/bulk-upload` (with `ai_call`; reference = the agent) arrive as `source: upload | agent` and are queued; `dialQueued`
+  starts as many as `calling.callsAtOnce` (default 2, the plan's lines) allows, within calling hours, and `nextInLine` starts
+  the next when a call ends. Website enquiries are still called at once. The partner portal (insuranceapp, old Laravel) is
+  out of scope: the senior's direction is panel + insuranceapi only.
 - **The voice agent is a separate process** (`voice-agent/`): a deploy or crash of the app must never drop a live call.
   Pipeline (primary, the senior's choice 2026-10-13) looks the question up in code before Claude sees it; realtime carries
   the category's knowledge in its instructions. Smartflo audio is µ-law 8 kHz and media sent back must be whole 160-byte

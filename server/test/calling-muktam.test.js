@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { createApp } from '../src/app.js';
-import { _setClock, callingStatus, getCall, receiveEnquiry, receiveMuktam, refreshMuktamCall } from '../src/services/calling/index.js';
+import { _setClock, _settled, callingStatus, dialQueued, getCall, receiveEnquiry, receiveMuktam, refreshMuktamCall } from '../src/services/calling/index.js';
 import {
   fetchMuktamTranscript,
   flagsFromTags,
@@ -16,7 +16,7 @@ import {
 } from '../src/services/calling/muktam.js';
 import { _clearGenderCache, firstName, genderFromSalutation, guessGender } from '../src/services/calling/gender.js';
 import { introLine } from '../src/services/calling/intro.js';
-import { parseEnquiry } from '../src/services/calling/rules.js';
+import { freeLines, parseEnquiry } from '../src/services/calling/rules.js';
 import { automationStore } from '../src/store/automationStore.js';
 import { _resetCalling } from '../src/store/callingStore.js';
 import { siteStore } from '../src/store/siteStore.js';
@@ -342,5 +342,70 @@ describe('calling: Muktam picks the voice per call', () => {
     assert.ok(urls[before].url.endsWith(`/agent/${AGENT}`));
     assert.equal((await getCall(site, result.callId)).context.gender, 'unknown');
     config.calling.muktamAgentIdMale = MALE_AGENT;
+  });
+});
+
+describe('calling: uploaded and agent leads wait for a free line', () => {
+  const placedCalls = [];
+  let site;
+
+  before(async () => {
+    _resetCalling();
+    Object.assign(config.calling, { engine: 'muktam', muktamApiKey: 'key-123456', muktamAgentId: AGENT, muktamAgentIdMale: '', callsAtOnce: 2, smartfloToken: '', smartfloApiKey: '' });
+    site = await siteStore.create({ domain: `lines-${Date.now()}.example.com`, name: 'Acme', categories: ['Term insurance', 'Health insurance'], competitors: [] });
+    await automationStore.set(site.id, { schedules: { calling: 'continuous' } });
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith('https://base-api.muktam.online/')) {
+        placedCalls.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ status: 'initiated', workflow_run_id: 3000 + placedCalls.length }), { status: 200 });
+      }
+      return realFetch(url, init);
+    };
+    _setClock(() => SAT_NOON);
+  });
+
+  after(() => {
+    globalThis.fetch = realFetch;
+    _setClock();
+    Object.assign(config.calling, saved);
+  });
+
+  test('free lines count what is ringing or talking', () => {
+    assert.equal(freeLines([{ status: 'dialing' }, { status: 'in_progress' }, { status: 'scheduled' }], 2), 0);
+    assert.equal(freeLines([{ status: 'completed' }], 2), 2);
+    assert.equal(freeLines([], 0), 1, 'never fewer than one line');
+  });
+
+  test('an uploaded list rings two at a time, each introduced with the uploader\'s name', async () => {
+    const results = [];
+    for (const [i, name] of ['Ravi', 'Asha', 'Dev', 'Meera'].entries()) {
+      results.push(await receiveEnquiry(site, { name, mobile: `900000002${i}`, insurance_type: 'term', source: 'upload', reference: 'Pritesh' }));
+    }
+    assert.deepEqual(results.map((r) => r.action), ['queued', 'queued', 'queued', 'queued']);
+    assert.equal(placedCalls.length, 2, 'only two lines');
+    assert.equal(placedCalls[0].initial_context.intro_line, 'Pritesh from our team mentioned you would like to know more about term insurance.');
+    const waiting = await getCall(site, results[2].callId);
+    assert.equal(waiting.status, 'scheduled');
+  });
+
+  test('when a call ends, the next one in line starts', async () => {
+    const first = placedCalls[0].initial_context.call_id;
+    await receiveMuktam(site, { call_id: first, run_id: '3001', outcome: 'interested', summary: 'Wants a term plan.', duration: '90' });
+    await _settled();
+    assert.equal(placedCalls.length, 3);
+  });
+
+  test('a website enquiry is called at once, even with every line busy', async () => {
+    const before = placedCalls.length;
+    const result = await receiveEnquiry(site, { name: 'Web', mobile: '9000000099', insurance_type: 'health', source: 'website-request' });
+    assert.equal(result.action, 'call');
+    assert.equal(placedCalls.length, before + 1);
+  });
+
+  test('nothing waiting is dialled outside calling hours', async () => {
+    _setClock(() => new Date('2026-10-10T15:00:00Z')); // 20:30 IST, after the default 19:00
+    const { placed } = await dialQueued(site);
+    assert.equal(placed, 0);
+    _setClock(() => SAT_NOON);
   });
 });
