@@ -111,7 +111,7 @@ describe('calling: what a new enquiry leads to', () => {
 
   test('enquiries arrive with the panel\'s own field names', () => {
     const { enquiry: parsed } = parseEnquiry({ source_table: 'health_insurance_quotes', source_id: 42, customer_name: 'Asha', mobile: '98765 43210', insurance_type: 'Health', message: 'For my parents' });
-    assert.deepEqual(parsed, { enquiryRef: 'health_insurance_quotes:42', name: 'Asha', phone: '98765 43210', category: 'health', message: 'For my parents' });
+    assert.deepEqual(parsed, { enquiryRef: 'health_insurance_quotes:42', name: 'Asha', phone: '98765 43210', category: 'health', message: 'For my parents', context: { source: 'form' } });
     assert.match(parseEnquiry({ name: 'No phone' }).error, /phone/);
   });
 
@@ -278,7 +278,8 @@ describe('calling: checking what the agent said', () => {
 
 describe('calling: what the agent is told', () => {
   test('the greeting says it is an AI assistant, and names only what we know', () => {
-    assert.equal(greeting({ brandName: 'Acme', agentName: '', customerName: 'Asha', categoryLabel: 'Health insurance' }), 'Hello Asha, this is the AI assistant from Acme. You sent us an enquiry about Health insurance. Is now a good time to talk for two minutes?');
+    assert.equal(greeting({ brandName: 'Acme', agentName: '', customerName: 'Asha', categoryLabel: 'Health insurance' }), "Hello Asha, I'm calling from Acme. You sent us an enquiry about Health insurance. Is now a good time to talk for two minutes?");
+    assert.equal(greeting({ brandName: 'Acme', agentName: 'Sakina', customerName: 'Asha', introLine: 'I saw you started a health insurance quote on our website.' }), 'Hello Asha, this is Sakina from Acme. I saw you started a health insurance quote on our website. Is now a good time to talk for two minutes?');
     assert.doesNotMatch(greeting({ brandName: 'Acme' }), /about/);
   });
 

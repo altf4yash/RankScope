@@ -86,6 +86,24 @@ const duration = (seconds) => {
 /** The attempt that carried the engine's report (Muktam's transcript link, callback time, what it left empty). */
 const reportOf = (call) => [...(call.attempts ?? [])].reverse().find((attempt) => attempt.transcriptUrl || attempt.callbackTime || attempt.missing) ?? null;
 const hasMedia = (call) => Boolean(call.transcript?.length || webLink(call.recordingUrl) || webLink(reportOf(call)?.transcriptUrl));
+
+/** Where a call's enquiry came from, in words (the backend says it with each enquiry; calling/intro.js). */
+const SOURCE_LABELS = {
+  'website-journey': 'Website: a quote left unfinished',
+  'website-request': 'Website: asked for a call',
+  form: 'Enquiry form',
+  upload: 'Uploaded by an advisor',
+  agent: 'Added by an advisor',
+};
+function sourceLabel(call) {
+  if (call.source === 'test') return 'Test call';
+  if (call.source === 'inbound') return 'They called us';
+  const context = call.context ?? {};
+  const label = SOURCE_LABELS[context.source] ?? '—';
+  const where = context.source === 'website-journey' && context.step ? ` (stopped at "${context.step}")` : '';
+  const who = context.reference ? ` · ${context.reference}` : '';
+  return `${label}${where}${who}`;
+}
 const listWords = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0] ?? '');
 /** Muktam's payload keys as words, for the note about what it sent empty. */
 const MUKTAM_FIELD = { outcome: 'outcome', summary: 'summary', insurance_type: 'insurance type', callback_time: 'callback time' };
@@ -582,6 +600,12 @@ function CallDetail({ call, onListen, onRefresh, refreshing }) {
             <p className="[overflow-wrap:anywhere]">{call.message}</p>
           </div>
         )}
+        {call.context?.introLine && (
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">How the call opened</div>
+            <p className="[overflow-wrap:anywhere]">{call.context.introLine}</p>
+          </div>
+        )}
         {call.reason && (
           <div>
             <div className="text-xs font-medium text-muted-foreground">Why</div>
@@ -622,8 +646,16 @@ function CallDetail({ call, onListen, onRefresh, refreshing }) {
           </div>
         )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          <dt className="text-muted-foreground">From</dt>
+          <dd className="[overflow-wrap:anywhere]">{sourceLabel(call)}</dd>
           <dt className="text-muted-foreground">Engine</dt>
           <dd>{call.engine ?? '—'}</dd>
+          {call.context?.voice && (
+            <>
+              <dt className="text-muted-foreground">Voice</dt>
+              <dd>{call.context.voice === 'male' ? 'Male' : 'Female'}{call.context.gender && call.context.gender !== 'unknown' ? ` (name read as ${call.context.gender})` : ''}</dd>
+            </>
+          )}
           <dt className="text-muted-foreground">Language</dt>
           <dd>{call.language ?? '—'}</dd>
           <dt className="text-muted-foreground">Length</dt>
@@ -1116,8 +1148,14 @@ function MuktamSteps({ status }) {
     <>
       <Step done={status.muktam} title="1. Muktam: the agent, its API key and its ID">
         <p className="text-muted-foreground">
-          Build the agent in Muktam with its knowledge file (Files) attached, and a greeting that uses {'{{customer_name}}'} and {'{{insurance_type}}'}: RankScope sends both with every call,
-          with {'{{call_id}}'}. Then Webhook Trigger → Get your API key, and copy the ID at the end of its API endpoint. Put both in Settings → AI calling, with Voice engine = muktam.
+          Build the agent in Muktam with its knowledge file (Files) attached. RankScope sends {'{{customer_name}}'}, {'{{intro_line}}'} (why we are calling: a website journey, a callback
+          request, an enquiry), {'{{insurance_type}}'} and {'{{call_id}}'} with every call. Then Webhook Trigger → Get your API key, and copy the ID at the end of its API endpoint. Put both
+          in Settings → AI calling, with Voice engine = muktam.
+        </p>
+        <CopyLine label="Greeting (English; the agent follows the customer's language after it)" value={MUKTAM_GREETING} />
+        <p className="text-muted-foreground">
+          Optional, a second voice: copy the agent with a male voice and name, and put its ID in Settings → AI calling → Muktam agent ID (male voice). Customers whose names read as a
+          woman&apos;s then get that agent; everyone else, and names that could be either, the main one. Both agents must say they are an AI assistant whenever asked.
         </p>
       </Step>
       <Step done={false} title="2. Muktam: what it notes from each call">
@@ -1165,6 +1203,9 @@ function SmartfloSteps({ status }) {
     </>
   );
 }
+
+/** The greeting for Muktam's Start box: its name, the business, then why we are calling ({{intro_line}}, built by RankScope). */
+const MUKTAM_GREETING = 'Hi {{customer_name}}, this is <agent name> from <your company>. {{intro_line}} Is this a good time to talk for two minutes?';
 
 /** The variables Muktam's Start box extracts, read by its Webhook node as {{gathered_context.*}}. */
 const MUKTAM_VARIABLES = [

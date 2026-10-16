@@ -672,7 +672,15 @@ client/src/
   The transcript is downloaded into the call when the result arrives (Muktam's links may expire; its file is lines of
   `[ISO time] assistant|user: text`), the language comes from the customer's script, and an outcome/summary Muktam left empty
   is written from the transcript (`calling/summary.js`, marked `writtenByRankScope`); Muktam's own values always win.
-  The greeting says it is an AI assistant, and the rules require it to say so when asked.
+  **How a call opens (2026-10-16, `calling/intro.js`, `calling/gender.js`):** the greeting introduces the agent by name
+  (the business's choice: no "AI assistant" in the greeting), in English, then `intro_line`, built in code from where the
+  enquiry came from (`context.source`: form | website-request | website-journey | upload/agent with `reference`). The rules
+  still make it say it is an AI whenever asked and never claim to be a person; keep that. With a second Muktam agent set
+  (`calling.muktamAgentIdMale`), a name that reads as a woman's gets the male voice: a salutation wins, else a cached AI guess
+  from the first name, "unknown" → the main agent. Nothing else may be inferred from a name (a religion-based persona was
+  asked for and declined: profiling). What was chosen is kept in `calling_calls.context` (migration 026).
+  The panel's backend sends `source` with each enquiry: its website-leads work (`services/websiteLeads.js`) adds sales
+  support tickets and website journeys left 30 minutes unfinished (`/api/applications`, built there) to `quotes`.
 - **The voice agent is a separate process** (`voice-agent/`): a deploy or crash of the app must never drop a live call.
   Pipeline (primary, the senior's choice 2026-10-13) looks the question up in code before Claude sees it; realtime carries
   the category's knowledge in its instructions. Smartflo audio is µ-law 8 kHz and media sent back must be whole 160-byte

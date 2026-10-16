@@ -31,6 +31,8 @@ import {
 import { fetchMuktamTranscript, flagsFromTags, isMuktamConfigured, languageOf, missingFields, MUKTAM_PAYLOAD, parseMuktamResult, placeMuktamCall } from './muktam.js';
 import { summarizeCall } from './summary.js';
 import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
+import { guessGender } from './gender.js';
+import { introLine } from './intro.js';
 
 /**
  * The AI calling agent: a new enquiry is called by the voice agent, which answers only from the site's
@@ -227,13 +229,14 @@ export async function placeAttempt(site, call, profile = null) {
   if (!claimed) return { placed: false, reason: 'The call was already being dialled or had ended.' };
 
   const engine = config.calling.engine;
+  const greeted = await greetingFor(site, call);
   const result = usesMuktam()
-    ? await placeMuktamCall({ phone: call.phone, callId: call.id, name: call.name, category: categoryLabel(call.category, site.categories ?? []) || call.category })
+    ? await placeMuktamCall({ phone: call.phone, callId: call.id, name: call.name, category: categoryLabel(call.category, site.categories ?? []) || call.category, introLine: greeted.introLine, voice: greeted.voice })
     : await placeCall({ phone: call.phone, callId: call.id, siteId: site.id, ringSeconds: settings.ringSeconds, maxCallSeconds: settings.maxCallSeconds });
   if (result.ok) {
     const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, refId: result.refId } : attempt));
-    await callingStore.calls.update(site.id, call.id, { attempts, engine });
-    recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.place', entityType: 'calling_call', entityId: call.id, summary: `Called ${maskPhone(call.phone)} (attempt ${n})`, details: { refId: result.refId, category: call.category, engine } });
+    await callingStore.calls.update(site.id, call.id, { attempts, engine, context: { ...(call.context ?? {}), ...greeted } });
+    recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.place', entityType: 'calling_call', entityId: call.id, summary: `Called ${maskPhone(call.phone)} (attempt ${n})`, details: { refId: result.refId, category: call.category, engine, voice: greeted.voice } });
     return { placed: true, refId: result.refId };
   }
   if (result.ambiguous) {
@@ -250,6 +253,19 @@ export async function placeAttempt(site, call, profile = null) {
 }
 
 const maskPhone = (phone) => (phone ? `${String(phone).slice(0, 2)}xxxxxx${String(phone).slice(-2)}` : 'an unknown number');
+
+/**
+ * How a call opens: the intro line for where the enquiry came from (calling/intro.js), and which voice
+ * calls (calling/gender.js): the male-voice agent for a name that reads as a woman's, when one is set,
+ * else the main agent. A retry keeps what the first attempt chose.
+ */
+async function greetingFor(site, call) {
+  const context = call.context ?? {};
+  const line = context.introLine ?? introLine({ source: context.source, category: call.category, siteCategories: site.categories ?? [], reference: context.reference });
+  const maleVoiceSet = usesMuktam() && Boolean(config.calling.muktamAgentIdMale);
+  const gender = context.gender ?? (maleVoiceSet ? await guessGender(site, call.name, { salutation: context.salutation }) : 'unknown');
+  return { introLine: line, gender, voice: gender === 'female' && maleVoiceSet ? 'male' : 'female' };
+}
 
 /**
  * An enquiry from n8n. Records it whatever happens (so the Calling page shows skipped ones and why), and
@@ -287,6 +303,7 @@ export async function receiveEnquiry(site, body, { source = 'n8n', actor = ACTOR
     maxAttempts: test ? 1 : profile.maxAttempts,
     nextAttemptAt: decision.action === 'schedule' ? decision.at : decision.action === 'call' ? now().toISOString() : null,
     attempts: [],
+    context: enquiry.context ?? {},
     createdBy: actor?.username ?? actor?.name ?? null,
   });
 
@@ -534,7 +551,7 @@ export async function startSession(site, body = {}) {
     callId: call.id,
     engine,
     model: engine === 'pipeline' ? config.calling.pipelineModel : config.calling.realtimeModel,
-    greeting: greeting(who),
+    greeting: greeting({ ...who, introLine: call.context?.introLine ?? introLine({ source: call.context?.source, category: call.category, siteCategories: site.categories ?? [], reference: call.context?.reference }) }),
     fallbackLine: profile.fallbackLine,
     maxCallSeconds: profile.maxCallSeconds,
     category: call.category,

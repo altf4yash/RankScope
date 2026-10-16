@@ -14,6 +14,9 @@ import {
   parseMuktamTranscript,
   placeMuktamCall,
 } from '../src/services/calling/muktam.js';
+import { _clearGenderCache, firstName, genderFromSalutation, guessGender } from '../src/services/calling/gender.js';
+import { introLine } from '../src/services/calling/intro.js';
+import { parseEnquiry } from '../src/services/calling/rules.js';
 import { automationStore } from '../src/store/automationStore.js';
 import { _resetCalling } from '../src/store/callingStore.js';
 import { siteStore } from '../src/store/siteStore.js';
@@ -94,9 +97,9 @@ describe('calling: Muktam, pure parts', () => {
   });
 
   test('the request carries the Indian number and the context the agent and its webhook read', () => {
-    assert.deepEqual(muktamRequest({ phone: '9876543210', callId: 'c1', name: 'Asha', category: 'Health insurance' }), {
+    assert.deepEqual(muktamRequest({ phone: '9876543210', callId: 'c1', name: 'Asha', category: 'Health insurance', introLine: 'You recently asked us to call you.' }), {
       phone_number: '+919876543210',
-      initial_context: { call_id: 'c1', customer_name: 'Asha', insurance_type: 'Health insurance' },
+      initial_context: { call_id: 'c1', customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently asked us to call you.' },
     });
     assert.equal(muktamRequest({ phone: '+91 98765 43210', callId: 'c2' }).phone_number, '+919876543210');
   });
@@ -185,7 +188,7 @@ describe('calling: Muktam end to end on the in-memory store', () => {
     const result = await receiveEnquiry(site, { source_table: 'health_insurance_quotes', source_id: 7, name: 'Asha', mobile: '9876543210', insurance_type: 'health' });
     assert.equal(result.placed, true);
     assert.equal(placed[0].phone_number, '+919876543210');
-    assert.deepEqual(placed[0].initial_context, { call_id: result.callId, customer_name: 'Asha', insurance_type: 'Health insurance' });
+    assert.deepEqual(placed[0].initial_context, { call_id: result.callId, customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently sent us an enquiry about health insurance.' });
     const call = await getCall(site, result.callId);
     assert.equal(call.engine, 'muktam');
     assert.equal(call.attempts[0].refId, '1001');
@@ -257,5 +260,83 @@ describe('calling: Muktam end to end on the in-memory store', () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe('calling: how a call opens (intro line and voice)', () => {
+  test('the intro line follows where the enquiry came from, in English, with the product from the site', () => {
+    const cats = ['Health insurance', 'Pet insurance'];
+    assert.equal(introLine({ source: 'website-journey', category: 'health', siteCategories: cats }), 'I saw you started a health insurance quote on our website.');
+    assert.equal(introLine({ source: 'website-request', category: 'pet', siteCategories: cats }), 'You recently asked us to call you about pet insurance.');
+    assert.equal(introLine({ source: 'website-request' }), 'You recently asked us to call you.');
+    assert.equal(introLine({ source: 'form', category: 'health', siteCategories: cats }), 'You recently sent us an enquiry about health insurance.');
+    assert.equal(introLine({ source: 'upload', category: 'health', siteCategories: cats, reference: 'Pritesh' }), 'Pritesh from our team mentioned you would like to know more about health insurance.');
+    assert.equal(introLine({ source: 'upload' }), 'You recently sent us an enquiry.', 'no advisor name, no reference line');
+    // Any business: a category the site names itself
+    assert.equal(introLine({ source: 'website-request', category: 'loans', siteCategories: ['Loans'] }), 'You recently asked us to call you about loans.');
+  });
+
+  test('a salutation decides the voice; a name alone is guessed, and without AI it is unknown', async () => {
+    assert.equal(genderFromSalutation('Mrs.'), 'female');
+    assert.equal(genderFromSalutation('Shri'), 'male');
+    assert.equal(genderFromSalutation('Dr'), null);
+    assert.equal(firstName('Mr. Ravi Kumar'), 'ravi');
+    _clearGenderCache();
+    assert.equal(await guessGender({ id: 's' }, 'Ms Priya Shah'), 'female');
+    assert.equal(await guessGender({ id: 's' }, 'Priya Shah'), 'unknown', 'AI is off in tests');
+  });
+
+  test('the enquiry carries its source and journey step into the call', () => {
+    const { enquiry } = parseEnquiry({ mobile: '9000000003', name: 'Ravi', insurance_type: 'health', source: 'website-journey', journey: 'health', step: 'members', salutation: 'Mr' });
+    assert.deepEqual(enquiry.context, { source: 'website-journey', journey: 'health', step: 'members', salutation: 'Mr' });
+    assert.equal(parseEnquiry({ mobile: '9000000003', source: 'something-else' }).enquiry.context.source, 'form');
+  });
+});
+
+describe('calling: Muktam picks the voice per call', () => {
+  const MALE_AGENT = '1a2b3c4d-1111-2222-3333-444455556666';
+  const urls = [];
+  let site;
+
+  before(async () => {
+    _resetCalling();
+    Object.assign(config.calling, { engine: 'muktam', muktamApiKey: 'key-123456', muktamAgentId: AGENT, muktamAgentIdMale: MALE_AGENT, smartfloToken: '', smartfloApiKey: '' });
+    site = await siteStore.create({ domain: `voice-${Date.now()}.example.com`, name: 'Acme', categories: ['Health insurance'], competitors: [] });
+    await automationStore.set(site.id, { schedules: { calling: 'continuous' } });
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith('https://base-api.muktam.online/')) {
+        urls.push({ url: String(url), body: JSON.parse(init.body) });
+        return new Response(JSON.stringify({ status: 'initiated', workflow_run_id: 2000 + urls.length }), { status: 200 });
+      }
+      return realFetch(url, init);
+    };
+    _setClock(() => SAT_NOON);
+  });
+
+  after(() => {
+    globalThis.fetch = realFetch;
+    _setClock();
+    Object.assign(config.calling, saved);
+  });
+
+  test('a woman gets the male-voice agent, a man or an unsure name the main one; the choice is kept on the call', async () => {
+    const woman = await receiveEnquiry(site, { name: 'Ms Priya Shah', mobile: '9000000011', insurance_type: 'health', source: 'website-journey' });
+    const unsure = await receiveEnquiry(site, { name: 'Kiran', mobile: '9000000012', insurance_type: 'health', source: 'website-request' });
+    assert.ok(urls[0].url.endsWith(`/agent/${MALE_AGENT}`));
+    assert.equal(urls[0].body.initial_context.intro_line, 'I saw you started a health insurance quote on our website.');
+    assert.ok(urls[1].url.endsWith(`/agent/${AGENT}`));
+    const row = await getCall(site, woman.callId);
+    assert.equal(row.context.voice, 'male');
+    assert.equal(row.context.gender, 'female');
+    assert.equal((await getCall(site, unsure.callId)).context.voice, 'female');
+  });
+
+  test('without a male-voice agent everyone gets the main agent, and no name is guessed', async () => {
+    config.calling.muktamAgentIdMale = '';
+    const before = urls.length;
+    const result = await receiveEnquiry(site, { name: 'Mrs Sunita Rao', mobile: '9000000013', insurance_type: 'health' });
+    assert.ok(urls[before].url.endsWith(`/agent/${AGENT}`));
+    assert.equal((await getCall(site, result.callId)).context.gender, 'unknown');
+    config.calling.muktamAgentIdMale = MALE_AGENT;
   });
 });

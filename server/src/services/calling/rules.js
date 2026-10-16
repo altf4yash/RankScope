@@ -342,6 +342,18 @@ export function parseEnquiry(body = {}) {
   if (!rawPhone) return { error: 'The enquiry has no phone number (send "phone" or "mobile").' };
   const table = pick('source_table', 'sourceTable');
   const id = pick('enquiry_ref', 'enquiryRef', 'source_id', 'sourceId', 'id');
+  // Where it came from, for the greeting (calling/intro.js); an unknown source is an ordinary form
+  const source = ENQUIRY_SOURCES.includes(pick('source')) ? pick('source') : 'form';
+  const context = Object.fromEntries(
+    [
+      ['source', source],
+      ['journey', clip(pick('journey'), 40)],
+      ['step', clip(pick('step'), 60)],
+      ['title', clip(pick('title'), 190)],
+      ['reference', clip(pick('reference', 'reference_name', 'lead_by'), 100)],
+      ['salutation', clip(pick('salutation', 'title_prefix'), 10)],
+    ].filter(([, value]) => value),
+  );
   return {
     enquiry: {
       enquiryRef: id ? clip(table && !String(id).includes(':') ? `${table}:${id}` : id, 190) : null,
@@ -349,9 +361,13 @@ export function parseEnquiry(body = {}) {
       phone: rawPhone,
       category: clip(pick('category', 'insurance_type', 'insuranceType', 'type', 'product'), 80).toLowerCase() || null,
       message: clip(pick('message', 'enquiry', 'comments', 'query', 'notes'), 1000) || null,
+      context,
     },
   };
 }
+
+/** Where an enquiry can come from (calling/intro.js says what each one hears first). */
+export const ENQUIRY_SOURCES = ['form', 'website-request', 'website-journey', 'upload', 'agent'];
 
 /** Minutes the zone is ahead of UTC right now, for the screen's "calls go out in IST". Pure. */
 export const zoneOffsetMinutes = (timezone, now = new Date()) => offsetMinutes(new Date(now).getTime(), timezone);
