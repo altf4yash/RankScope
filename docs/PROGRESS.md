@@ -1338,3 +1338,8 @@ proposed and not built.
   journeys, encrypted), the OTP proof token, abandoned journeys and sales support tickets → `quotes` + n8n with `source`,
   tested end to end on a scratch database (13 checks). Website (`feature/saved-journeys-live`): `applications` switched on.
   763 + 16 tests pass.
+- **2026-10-16 (uploads and agents' leads):** panel Upload Excel gets "Call these leads with the AI agent" (off by default);
+  the backend sends ticked uploads (signed-in uploader as reference) and insuranceapi agents' leads (agent as reference) to n8n
+  one at a time; RankScope queues `upload`/`agent` leads and dials up to Calls at a time (2), starting the next when a call
+  ends, within calling hours. Backend checked end to end on a scratch database (5 checks); panel builds and was checked at
+  1440/390; 768 + 16 tests pass. The partner portal (insuranceapp) is out of scope by the senior's direction.

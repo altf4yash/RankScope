@@ -6,6 +6,7 @@ import { levelFor } from '../src/services/auth/policy.js';
 import { checkTranscript } from '../src/services/calling/checks.js';
 import {
   _setClock,
+  _settled,
   addKnowledge,
   callingStatus,
   cancelCall,
@@ -367,6 +368,7 @@ describe('calling: end to end on the in-memory store', () => {
     assert.equal(event.followup, true);
     const after1 = await getCall(site, call.id);
     assert.ok(after1.followups.every((entry) => entry.status === 'skipped'));
+    await _settled(); // the line it freed was offered to the next call (none due yet)
     // Two hours later the scheduler dials the retry
     _setClock(() => new Date(SAT_NOON.getTime() + 121 * 60_000));
     assert.match(await runCalling(site), /placed 1 of 1/);
