@@ -27,6 +27,8 @@ export function muktamRequest({ phone, callId, name, category, introLine = '' })
   const digits = String(phone ?? '').replace(/\D/g, '');
   return {
     phone_number: `+91${digits.slice(-10)}`,
+    // The language Muktam listens for first (Settings → AI calling); it follows the customer from there
+    language: config.calling.muktamLanguage || 'en',
     initial_context: {
       call_id: String(callId),
       customer_name: name || '',

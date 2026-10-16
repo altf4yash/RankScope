@@ -190,6 +190,8 @@ export const config = {
     muktamAgentId: '',
     // Optional: a second Muktam agent with a male voice, which calls customers whose names read as a woman's
     muktamAgentIdMale: '',
+    // The language Muktam listens for first (it follows the customer after that): an ISO code, e.g. en, hi
+    muktamLanguage: 'en',
     // The shared secret the voice agent sends to RankScope (the same value goes in its own .env)
     agentToken: '',
     realtimeModel: 'gpt-realtime-2.1',

@@ -99,9 +99,13 @@ describe('calling: Muktam, pure parts', () => {
   test('the request carries the Indian number and the context the agent and its webhook read', () => {
     assert.deepEqual(muktamRequest({ phone: '9876543210', callId: 'c1', name: 'Asha', category: 'Health insurance', introLine: 'You recently asked us to call you.' }), {
       phone_number: '+919876543210',
+      language: 'en',
       initial_context: { call_id: 'c1', customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently asked us to call you.' },
     });
     assert.equal(muktamRequest({ phone: '+91 98765 43210', callId: 'c2' }).phone_number, '+919876543210');
+    config.calling.muktamLanguage = 'hi';
+    assert.equal(muktamRequest({ phone: '9876543210', callId: 'c3' }).language, 'hi', 'the setting decides');
+    config.calling.muktamLanguage = 'en';
   });
 
   test("a call is placed with the agent's id and the key; refusals and ambiguous failures are told apart", async () => {

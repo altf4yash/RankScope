@@ -1160,7 +1160,8 @@ function MuktamSteps({ status }) {
       </Step>
       <Step done={false} title="2. Muktam: what it notes from each call">
         <p className="text-muted-foreground">
-          Start box → Enable Variable Extraction, with these four variables. Their names must match: the webhook below reads them.
+          Start box → Enable Variable Extraction, then <strong>add each variable as its own field</strong> (name + what to fill in): switching extraction on without fields
+          extracts nothing. The names must match: the webhook below reads them. If Muktam still sends them empty, RankScope writes the outcome and summary from the transcript.
         </p>
         <CopyLine label="Variables to extract" value={MUKTAM_VARIABLES} />
       </Step>
