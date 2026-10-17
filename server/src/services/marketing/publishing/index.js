@@ -12,9 +12,10 @@ import { manualConnector } from '../../../integrations/manual/index.js';
 import { agentActor, recordEvent, redact } from '../../audit/index.js';
 import { emptyProfile, marketOf, timezoneOf } from '../brand/profile.js';
 import { DEFAULT_TIME } from '../planning/schedule.js';
-import { approvalHolds, check, isNamedPerson } from '../approval/rules.js';
+import { approvalHolds, check, isNamedPerson, label } from '../approval/rules.js';
 import { specFor } from '../content/platforms.js';
 import { connectionContext } from './connections.js';
+import { explainPublishError } from './explain.js';
 import { isValidDate, isValidTime, zonedToUtc } from './time.js';
 
 /**
@@ -51,9 +52,13 @@ const MAX_DESTINATIONS = 25;
 const PUBLISHING_AGENT = agentActor('publishing-agent');
 const actorName = (actor) => actor?.username ?? actor?.name ?? null;
 
-/** Pure. Stable for one approval of one piece to one channel; a new approval or channel is a new post. */
-export function idempotencyKey(contentId, approvedHash, channelId) {
-  return createHash('sha256').update(`${contentId}|${approvedHash}|${channelId ?? 'manual'}`).digest('hex');
+/**
+ * Pure. Stable for one approval of one piece to one channel; a new approval or channel is a new post.
+ * `round` counts the posts of it there that were taken down: posting it again is a new post, which an
+ * earlier success under the old key must not stand in for.
+ */
+export function idempotencyKey(contentId, approvedHash, channelId, round = 0) {
+  return createHash('sha256').update(`${contentId}|${approvedHash}|${channelId ?? 'manual'}${round ? `|again:${round}` : ''}`).digest('hex');
 }
 
 function enforce(action, row, context) {
@@ -161,9 +166,12 @@ const OPEN = ['scheduled', 'publishing'];
  *   any sending → publishing; else any waiting → scheduled; else any published → published (a failed
  *   destination is reported, and can be retried on its own); else all failed → publish_failed;
  *   no deliveries → approved.
+ *
+ * A post taken down on the platform (`removed`) is history, like a cancelled one: when every post of a
+ * piece was taken down, it is approved again and can be published again.
  */
 export function summarize(deliveries) {
-  const active = deliveries.filter((delivery) => delivery.status !== 'cancelled');
+  const active = deliveries.filter((delivery) => delivery.status !== 'cancelled' && delivery.status !== 'removed');
   if (!active.length) return { status: 'approved', error: null, externalId: null, publishedUrl: null, publishedAt: null };
   const by = (status) => active.filter((delivery) => delivery.status === status);
   const published = by('published').sort((a, b) => String(a.publishedAt).localeCompare(String(b.publishedAt)));
@@ -176,10 +184,14 @@ export function summarize(deliveries) {
   else if (published.length) status = 'published';
   else status = 'publish_failed';
 
+  // A platform's raw answer (JSON in a string) becomes its short reason on the piece; a message that is
+  // already in words stays as it is. Each delivery keeps the original
+  const help = failed.length ? explainPublishError(failed[0].error) : null;
+  const reason = failed.length ? (help?.platformSays ? help.title : failed[0].error) : null;
   const error = failed.length
     ? failed.length === active.length
-      ? failed[0].error
-      : `${published.length} of ${active.length} destination${active.length === 1 ? '' : 's'} posted, ${failed.length} failed: ${failed[0].error}`
+      ? reason
+      : `${published.length} of ${active.length} destination${active.length === 1 ? '' : 's'} posted, ${failed.length} failed: ${reason}`
     : null;
   const first = published[0] ?? null;
   const nextAt = open.map((delivery) => delivery.publishAt).filter(Boolean).sort()[0] ?? null;
@@ -315,17 +327,20 @@ async function claimPiece(site, row, patch) {
   return claimed;
 }
 
-const newDelivery = (site, row, target, { status, publishAt, actor }) =>
-  publishingStore.deliveries.insert({
+async function newDelivery(site, row, target, { status, publishAt, actor }) {
+  const channelId = target.channel?.id ?? null;
+  const round = (await deliveriesOf(site, row.id)).filter((delivery) => delivery.status === 'removed' && (delivery.channelId ?? null) === channelId).length;
+  return publishingStore.deliveries.insert({
     siteId: site.id,
     contentId: row.id,
-    channelId: target.channel?.id ?? null,
+    channelId,
     connector: target.connector.id,
     status,
     publishAt,
-    idempotencyKey: idempotencyKey(row.id, row.approvedHash, target.channel?.id),
+    idempotencyKey: idempotencyKey(row.id, row.approvedHash, channelId, round),
     createdBy: actorName(actor),
   });
+}
 
 const listNames = (targets) => targets.map((target) => (target.channel ? target.channel.name : 'by hand')).join(', ');
 
@@ -498,6 +513,105 @@ export async function markPublished(site, id, body = {}, actor) {
   const target = { connector: manualConnector, channel: delivery.channelId ? await publishingStore.channels.get(site.id, delivery.channelId) : null };
   await recordAttempt(site, row, { target, action: 'manual', key: delivery.idempotencyKey, result: 'ok', externalUrl: url || null, actor });
   recordEvent({ actor, siteId: site.id, action: 'marketing.content.posted', entityType: 'marketing_content', entityId: id, platform: row.platform, summary: `Marked "${row.title}" as posted${target.channel ? ` on "${target.channel.name}"` : ''}${url ? ` (${url})` : ''}`, details: { url: url || null, deliveryId: delivery.id } });
+  return refresh(site, id);
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Posts taken down on the platform
+
+/** One delivery of a piece in the given state, by id, or the only one when there is just one. */
+async function pickDelivery(site, id, deliveryId, status, missing) {
+  const candidates = (await deliveriesOf(site, id)).filter((delivery) => delivery.status === status);
+  const delivery = deliveryId ? candidates.find((entry) => entry.id === deliveryId) : candidates.length === 1 ? candidates[0] : null;
+  if (!delivery) throw new HttpError(candidates.length && !deliveryId ? 400 : 409, candidates.length && !deliveryId ? 'Choose which destination.' : missing);
+  return delivery;
+}
+
+const channelName = async (site, delivery) => (delivery.channelId ? (await publishingStore.channels.get(site.id, delivery.channelId))?.name ?? 'the account' : 'by hand');
+
+/** Published → removed, compare-and-set; recorded as an attempt and in the audit trail. False when it was not published any more. */
+async function takeDown(site, row, delivery, actor, note) {
+  const updated = await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: 'published' }, { status: 'removed', error: note });
+  if (!updated) return false;
+  const channel = delivery.channelId ? await publishingStore.channels.get(site.id, delivery.channelId) : null;
+  const target = { connector: getConnector(delivery.connector) ?? manualConnector, channel };
+  await recordAttempt(site, row, { target, action: 'removed', key: delivery.idempotencyKey, result: 'ok', externalId: delivery.externalId ?? null, externalUrl: delivery.publishedUrl ?? null, error: note, actor });
+  recordEvent({ actor, siteId: site.id, action: 'marketing.content.removed', entityType: 'marketing_content', entityId: row.id, platform: row.platform, summary: `"${row.title}" was taken down${channel ? ` on "${channel.name}"` : ''}: ${note}`, details: { deliveryId: delivery.id, externalId: delivery.externalId ?? null, url: delivery.publishedUrl ?? null } });
+  return true;
+}
+
+/**
+ * A person says a post is no longer on the platform (deleted there, or removed by the platform). Works for
+ * every platform, including those the results check cannot read (LinkedIn, X, posted by hand).
+ */
+export async function markRemoved(site, id, body = {}, actor) {
+  const row = await find(site, id);
+  if (!isNamedPerson(actor)) throw new HttpError(403, 'Marking a post as taken down needs a named person.');
+  const delivery = await pickDelivery(site, id, body.deliveryId, 'published', 'Only a published post can be marked as taken down.');
+  if (!(await takeDown(site, row, delivery, actor, `Marked as taken down by ${actorName(actor)}.`))) throw new HttpError(409, 'This piece changed a moment ago. Reload and try again.');
+  return refresh(site, id);
+}
+
+/**
+ * The results check found posts gone: the platform answered "does not exist" for them. `found` comes from
+ * `postsGone` (each `{ platform, externalId }`), which counts only answers that cannot be a sign-in problem.
+ * Returns how many deliveries were marked.
+ */
+export async function markRemovedPosts(site, found, deliveries) {
+  let marked = 0;
+  const touched = new Set();
+  for (const gone of found) {
+    const delivery = deliveries.find((entry) => entry.status === 'published' && String(entry.externalId) === String(gone.externalId));
+    if (!delivery) continue;
+    const row = await contentStore.items.get(site.id, delivery.contentId);
+    if (!row) continue;
+    const where = gone.platform === 'youtube' ? 'YouTube' : gone.platform === 'instagram' ? 'Instagram' : 'Facebook';
+    if (await takeDown(site, row, delivery, PUBLISHING_AGENT, `${where} says the post no longer exists (checked when results were collected). Deleted there?`)) {
+      marked += 1;
+      touched.add(row.id);
+    }
+  }
+  for (const contentId of touched) await refresh(site, contentId);
+  return marked;
+}
+
+/** "It is still live": undoes a mark that was wrong. Refused once it was posted there again. */
+export async function restoreRemoved(site, id, body = {}, actor) {
+  const row = await find(site, id);
+  if (!isNamedPerson(actor)) throw new HttpError(403, 'This needs a named person.');
+  if (!approvalHolds(row)) throw new HttpError(409, 'The piece has changed since it was posted, so it cannot be marked live as it is now.');
+  const delivery = await pickDelivery(site, id, body.deliveryId, 'removed', 'Only a post marked as taken down can be marked live again.');
+  const again = (await deliveriesOf(site, id)).some((entry) => (entry.channelId ?? null) === (delivery.channelId ?? null) && !['cancelled', 'removed'].includes(entry.status));
+  if (again) throw new HttpError(409, 'It was already sent there again. Take that one off first if it should not go out.');
+  const updated = await publishingStore.deliveries.updateIf(site.id, delivery.id, { status: 'removed' }, { status: 'published', error: null });
+  if (!updated) throw new HttpError(409, 'This piece changed a moment ago. Reload and try again.');
+  recordEvent({ actor, siteId: site.id, action: 'marketing.content.restored', entityType: 'marketing_content', entityId: id, platform: row.platform, summary: `Marked "${row.title}" as still live on ${await channelName(site, delivery)}`, details: { deliveryId: delivery.id } });
+  return refresh(site, id);
+}
+
+/**
+ * Posts a taken-down destination again, now (or as due by hand). A new delivery with a new key, so the old
+ * post's success cannot stand in for it; the taken-down one stays as history.
+ */
+export async function republish(site, id, body = {}, actor) {
+  const row = await find(site, id);
+  if (!['approved', 'published'].includes(row.status)) throw new HttpError(409, `Wait until it is not ${label(row.status)}, then post it again.`);
+  if (!approvalHolds(row)) throw new HttpError(409, 'The piece has changed since it was approved. It needs approving again.');
+  const removed = await pickDelivery(site, id, body.deliveryId, 'removed', 'Only a post that was taken down can be posted again.');
+  const target = await resolveTarget(site, row, removed.channelId);
+  if (target.channel && !target.connector.capabilities.publishNow) throw new HttpError(400, `${target.connector.label} cannot publish immediately. Schedule it instead.`);
+  // Claimed on the removed row (a note that it went again), so two people pressing at once post once
+  const note = `${removed.error ?? 'Taken down.'} Posted again by ${actorName(actor) ?? 'someone'}.`;
+  const claimed = await publishingStore.deliveries.updateIf(site.id, removed.id, { status: 'removed', error: removed.error ?? null }, { error: note.slice(0, 2000) });
+  if (!claimed) throw new HttpError(409, 'It is being posted again already. Reload to see it.');
+
+  const now = new Date().toISOString();
+  if (!target.channel) {
+    await newDelivery(site, row, target, { status: 'scheduled', publishAt: now, actor });
+  } else {
+    const delivery = await newDelivery(site, row, target, { status: 'publishing', publishAt: now, actor });
+    await deliver(site, row, delivery, target, 'publish', actor);
+  }
   return refresh(site, id);
 }
 
@@ -689,6 +803,8 @@ export async function describeDeliveries(site, deliveries) {
         ...delivery,
         channel: channel ? { id: channel.id, name: channel.name, network: channel.network, platform: channel.platform, connector: channel.connector, label: channel.details?.label ?? null } : null,
         dueByHand: delivery.status === 'scheduled' && !delivery.channelId && delivery.publishAt != null && new Date(delivery.publishAt).getTime() <= Date.now(),
+        // Why it failed and what to do, in words (null when the message is not one we recognise)
+        help: delivery.status === 'publish_failed' && delivery.error ? explainPublishError(delivery.error, { platform: channel?.platform }) : null,
       };
     });
 }

@@ -357,7 +357,39 @@ export function readMetricsAnswer(answer, { today = new Date().toISOString().sli
     .filter((row) => MEASURED_PLATFORMS.includes(row?.platform) && row.id && String(row.text ?? '').trim())
     .slice(0, 300)
     .map((row) => ({ platform: row.platform, id: String(row.id).slice(0, 190), postId: row.postId ? String(row.postId).slice(0, 190) : null, contentId: row.contentId ?? null, account: row.account ? String(row.account) : null, author: text(row.author, 120), text: String(row.text).trim().slice(0, 2000), at: text(row.at, 40) }));
-  return { accounts: [...totals.values()], posts, profiles, comments, errors };
+  // Which accounts answered at all: a post's "does not exist" counts only when its own account was read
+  const answered = (body.accounts ?? []).filter((row) => MEASURED_PLATFORMS.includes(row?.platform) && row.targetId != null).map((row) => ({ platform: row.platform, targetId: String(row.targetId) }));
+  return { accounts: [...totals.values()], posts, profiles, comments, errors, answered };
+}
+
+/** The workflow's words for a post the platform says does not exist (METRICS_ANSWER_CODE writes them). */
+const GONE_ERROR = /^(Facebook|Instagram) post (\S+): not found \(deleted\?\)$|^YouTube video (\S+): not found \(deleted\?\)$/;
+
+/**
+ * The posts a metrics run found gone, from its error lines. Pure.
+ *
+ * Facebook answers a missing permission with the same words as a deleted post ("does not exist, cannot be
+ * loaded due to missing permissions"), so a Facebook or Instagram post counts only when its own account
+ * was read in the same run: the sign-in worked, so the post itself is what is missing. YouTube leaves a
+ * deleted video out of an answer that otherwise worked, which is never a sign-in problem.
+ *
+ * @param {{ errors: string[], answered: {platform,targetId}[], posts: {platform,externalId,account}[] }} run
+ * @returns {{ platform: string, externalId: string }[]}
+ */
+export function postsGone({ errors = [], answered = [], posts = [] }) {
+  const read = new Set(answered.map((row) => `${row.platform}|${row.targetId}`));
+  const out = [];
+  for (const line of errors) {
+    const match = GONE_ERROR.exec(String(line));
+    if (!match) continue;
+    const platform = match[1] ? match[1].toLowerCase() : 'youtube';
+    const externalId = match[2] ?? match[3];
+    const asked = posts.find((post) => post.platform === platform && String(post.externalId) === externalId);
+    if (!asked) continue;
+    if (platform !== 'youtube' && !(asked.account && read.has(`${platform}|${asked.account}`))) continue;
+    out.push({ platform, externalId });
+  }
+  return out;
 }
 
 /** Validates a late publish result (a workflow that answered `accepted` earlier). Pure. */

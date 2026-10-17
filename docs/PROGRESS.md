@@ -1343,3 +1343,28 @@ proposed and not built.
   one at a time; RankScope queues `upload`/`agent` leads and dials up to Calls at a time (2), starting the next when a call
   ends, within calling hours. Backend checked end to end on a scratch database (5 checks); panel builds and was checked at
   1440/390; 768 + 16 tests pass. The partner portal (insuranceapp) is out of scope by the senior's direction.
+- **2026-10-16 (better free AI photos, HyperFrames trial):** Settings → Marketing → Media offers FLUX.2 klein 9B as a Cloudflare
+  photo model (about 7 a day per account: priced per megapixel, ~1,420 neurons a 1280px photo). Same seed and brief: 9B drew clean
+  anatomy and hands where 4B drew a malformed dog, in 3–4s instead of 17–37s; FLUX.2 dev and Lucid Origin (about 2 a day) looked
+  no better, so they are not offered. 4B stays the default. HyperFrames (HeyGen's Apache 2.0 HTML → MP4 renderer, v0.8.164) was
+  tried in the scratchpad only: a 12s three-scene Reel rendered in 96s on the dev laptop; its `check` caught a headline at 2.3:1
+  contrast. Nothing of it is in the repo.
+- **2026-10-17 (Motion video trial):** the Reel "Comprehensive or third-party cover? Start here." (9 scenes, 75s, silent with
+  captions) was remade with HyperFrames from the engine's own plan, scene picks and caption timing (scratchpad only). HyperFrames'
+  lint caught that a `<video>` inside a timed scene shows the wrong frames and that one without an id renders frozen; its check
+  passed 23/23 contrast. 12m52s to render on the dev laptop (the ffmpeg engine is far faster); 42 MB at CRF 21 against the
+  original's 27 MB. Not built into the app yet: waiting on the user's verdict.
+- **2026-10-17 (posts deleted on the platform):** a published post deleted on Facebook (or Instagram/YouTube) stayed
+  "Published" in RankScope. The daily results check (`socialmetrics`, or Performance → Collect now) already read every post;
+  `postsGone` (n8n/shape.js) now turns its "not found (deleted?)" lines into a new delivery status `removed`, counted only
+  when the post's own account was read in the same run (Facebook says "does not exist" for a missing permission too).
+  A person can mark any platform's post "Deleted there" (LinkedIn, X, by hand are not read), undo with "Still live", and
+  "Post again" (a new delivery whose idempotency key carries `again:N`, so the old success is not adopted). A piece whose
+  every post was taken down is approved again (`summarize` ignores `removed`), so the usual schedule/publish-now applies.
+  No migration (status is VARCHAR) and no workflow rebuild needed. Tests: 788 pass.
+- **2026-10-17 (publishing failures explained):** a failed destination showed n8n's raw Facebook JSON. `publishing/explain.js`
+  (`explainPublishError`, pure) reads the platform's message and codes and returns a title, why and numbered steps (Meta token
+  cancelled/expired, a personal profile or unassigned Page, missing permission, wrong ID, rate limit, spam block, duplicate,
+  media download, Instagram shape/processing, YouTube quota, an expired LinkedIn/YouTube/X sign-in in n8n, n8n 404/401/unreachable,
+  unsure whether it went out). Deliveries carry it as `help`; the screen shows it with the raw words under Details. The piece's
+  `error` uses the short title only when the original was raw JSON. Unrecognised messages are shown as before. Tests: 795 pass.

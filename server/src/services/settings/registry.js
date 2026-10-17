@@ -43,6 +43,7 @@ const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/;
 // and is checked by the setting's own type as before
 const CLOUDFLARE_MODELS = [
   { value: '@cf/black-forest-labs/flux-2-klein-4b', label: 'FLUX.2 klein 4B: best all round, about 40 a day (recommended)' },
+  { value: '@cf/black-forest-labs/flux-2-klein-9b', label: 'FLUX.2 klein 9B: cleanest people and animals, only about 7 a day' },
   { value: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix 1.0: most cinematic, only about 4 a day' },
   { value: '@cf/black-forest-labs/flux-1-schnell', label: 'FLUX.1 schnell: fast, square photos only' },
 ];

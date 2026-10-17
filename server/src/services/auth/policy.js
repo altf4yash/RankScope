@@ -32,7 +32,7 @@ const RULES = [
   ['admin', new RegExp(`^(PUT|POST) ${S}/publishing(/test)?$`)],
   ['admin', new RegExp(`^(POST|PUT|PATCH|DELETE) ${S}/marketing/(connections|channels)(/|$)`)],
   // Approve and publish
-  ['approve', new RegExp(`^POST ${S}/marketing/content/[^/]+/(approve|reject|withdraw|schedule|publish|unschedule|retry|posted)$`)],
+  ['approve', new RegExp(`^POST ${S}/marketing/content/[^/]+/(approve|reject|withdraw|schedule|publish|unschedule|retry|posted|removed|restore|republish)$`)],
   ['approve', new RegExp(`^POST ${S}/pipeline/drafts/[^/]+/publish$`)],
   // A reply posted on the brand's behalf (the Inbox)
   ['approve', new RegExp(`^POST ${S}/marketing/inbox/[^/]+/send$`)],

@@ -642,6 +642,10 @@ client/src/
   settings (fal endpoint ids), so a better model is a setting change. AI pictures never carry text: our headline is drawn on
   top, and the prompt forbids text and logos. AI-made media is marked `aiGenerated` (Meta/YouTube ask for a label). Tests
   stub fetch for both providers: no test spends.
+- **A publishing failure is explained, not dumped** (`publishing/explain.js`): match the platform's code or a stable phrase and
+  return title, why and steps; the raw message stays on the delivery (Details). A new recurring failure gets a branch and a test
+  with the message exactly as stored. A post deleted on the platform is a delivery `removed` (results check or "Deleted there");
+  posting it again uses a new idempotency key (`again:N`), never the old success.
 - **An `HttpError` message is shown to the person even for 5xx** (`errorHandler`); anything else is a bug and shows a plain 500.
 - **Credentials never leave `connectionContext()`**: lists read `CONNECTION_PUBLIC_FIELDS`, never `credentials`.
 - **A piece's publishing state lives in its deliveries** (`marketing_deliveries`, one per destination). Never set a

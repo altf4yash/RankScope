@@ -8,7 +8,7 @@ import { approve, reject, withdraw } from '../src/services/marketing/approval/in
 import { approvalHolds, canonicalJson, check, contentHash } from '../src/services/marketing/approval/rules.js';
 import { attachMedia, editContent, keepAttachments, removeContent } from '../src/services/marketing/content/index.js';
 import { specFor } from '../src/services/marketing/content/platforms.js';
-import { deliveriesOf, idempotencyKey, markPublished, runPublishing, schedulePiece, summarize, unschedule } from '../src/services/marketing/publishing/index.js';
+import { deliveriesOf, idempotencyKey, markPublished, markRemoved, publishNow, republish, restoreRemoved, runPublishing, schedulePiece, summarize, unschedule } from '../src/services/marketing/publishing/index.js';
 import { imageInfo } from '../src/services/marketing/publishing/media.js';
 import { utcToZoned, zonedToUtc } from '../src/services/marketing/publishing/time.js';
 import { frequenciesFor, planFor, taskById } from '../src/services/automation/schedule.js';
@@ -383,6 +383,34 @@ describe('approval and publishing, end to end (memory stores, fake connector)', 
     const posted = await markPublished(site, piece.id, { url: 'https://www.linkedin.com/feed/update/1' }, person);
     assert.equal(posted.status, 'published');
     assert.equal(posted.publishedUrl, 'https://www.linkedin.com/feed/update/1');
+  });
+
+  test('a post taken down on the platform: approved again, posted again under a new key, or marked still live', async () => {
+    const piece = await insertPiece(site);
+    await approve(site, piece.id, {}, person);
+    await publishNow(site, piece.id, { channelIds: [channel.id] }, person);
+    await runPublishing(site);
+    const [first] = await deliveriesOf(site, piece.id);
+    assert.equal(first.status, 'published');
+
+    await assert.rejects(markRemoved(site, piece.id, {}, anonymous), /named person/);
+    const down = await markRemoved(site, piece.id, {}, person);
+    assert.equal(down.status, 'approved', 'every post of it is gone, so it can be published again');
+    assert.equal(down.externalId, null);
+    assert.equal(summarize([{ status: 'removed' }, { status: 'cancelled' }]).status, 'approved');
+
+    // A wrong mark is undone
+    assert.equal((await restoreRemoved(site, piece.id, {}, person)).status, 'published');
+    await markRemoved(site, piece.id, {}, person);
+
+    const before = calls.length;
+    await republish(site, piece.id, {}, person);
+    assert.equal(calls.length - before, 1, 'posted again for real, not adopted from the old success');
+    assert.equal(calls.at(-1).post.idempotencyKey, idempotencyKey(piece.id, contentHash(piece), channel.id, 1));
+    assert.notEqual(calls.at(-1).post.idempotencyKey, first.idempotencyKey);
+    assert.deepEqual((await deliveriesOf(site, piece.id)).map((delivery) => delivery.status), ['removed', 'publishing'], 'the taken-down post stays as history');
+    await assert.rejects(republish(site, piece.id, {}, person), /being published/);
+    await assert.rejects(restoreRemoved(site, piece.id, {}, person), /sent there again/);
   });
 
   test('times in the past are refused', async () => {

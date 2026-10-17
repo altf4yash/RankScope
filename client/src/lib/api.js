@@ -304,6 +304,9 @@ export const api = {
   unscheduleContent: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'unschedule', deliveryId ? { deliveryId } : {}),
   retryContent: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'retry', deliveryId ? { deliveryId } : {}),
   markContentPosted: (id, contentId, body) => contentAction(id, contentId, 'posted', body),
+  markContentRemoved: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'removed', deliveryId ? { deliveryId } : {}),
+  restoreContent: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'restore', deliveryId ? { deliveryId } : {}),
+  republishContent: (id, contentId, deliveryId = null) => contentAction(id, contentId, 'republish', deliveryId ? { deliveryId } : {}),
   // `{ tools, personas }`: the personas fill every "Audience" field
   marketingTools: (id) => request(`/sites/${id}/marketing/tools`),
   runTool: (id, toolId, body) => request(`/sites/${id}/marketing/tools/${toolId}/run`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.run),

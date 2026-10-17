@@ -14,7 +14,7 @@ import {
   updateAccounts,
   updateChannel,
 } from '../services/marketing/publishing/connections.js';
-import { markPublished, publishingQueue, publishNow, retry, schedulePiece, unschedule } from '../services/marketing/publishing/index.js';
+import { markPublished, markRemoved, publishingQueue, publishNow, republish, restoreRemoved, retry, schedulePiece, unschedule } from '../services/marketing/publishing/index.js';
 import { contentStore } from '../store/contentStore.js';
 import { callbackBase } from '../integrations/n8n/index.js';
 import { starterWorkflow } from '../integrations/n8n/workflow.js';
@@ -140,6 +140,24 @@ export const marketingPublishingController = {
   async markPublished(req, res) {
     const site = await findSite(req.params.id);
     res.json({ content: await markPublished(site, req.params.contentId, req.body ?? {}, req.actor) });
+  },
+
+  /** POST /content/:contentId/removed `{ deliveryId? }` — the post is no longer on the platform */
+  async markRemoved(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ content: await markRemoved(site, req.params.contentId, { deliveryId: req.body?.deliveryId ?? null }, req.actor) });
+  },
+
+  /** POST /content/:contentId/restore `{ deliveryId? }` — a taken-down mark was wrong: it is still live */
+  async restoreRemoved(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ content: await restoreRemoved(site, req.params.contentId, { deliveryId: req.body?.deliveryId ?? null }, req.actor) });
+  },
+
+  /** POST /content/:contentId/republish `{ deliveryId? }` — post a taken-down destination again, now */
+  async republish(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ content: await republish(site, req.params.contentId, { deliveryId: req.body?.deliveryId ?? null }, req.actor) });
   },
 
   /** GET /publishing — approved, scheduled, failed and published pieces, soonest first. */

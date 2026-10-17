@@ -595,9 +595,9 @@ One approved piece goes to any or all of its platform's accounts. Each destinati
   id, siteId, contentId,
   channelId,             // null = posted by hand
   connector,             // n8n | manual  (zapier / zoho-social rows were possible before 2026-10-06)
-  status,                // scheduled | publishing | published | publish_failed | cancelled
+  status,                // scheduled | publishing | published | publish_failed | cancelled | removed (taken down on the platform)
   publishAt,             // UTC instant
-  idempotencyKey,        // sha256(contentId | approvedHash | channelId or 'manual')
+  idempotencyKey,        // sha256(contentId | approvedHash | channelId or 'manual' [| again:N]); N = earlier posts there taken down
   externalId, publishedUrl, publishedAt, error, createdBy, createdAt, updatedAt,
 }
 ```
