@@ -109,6 +109,9 @@ export function createMarketingRouter() {
   router.post('/content/:contentId/unschedule', publishing.unschedule);
   router.post('/content/:contentId/retry', publishing.retry);
   router.post('/content/:contentId/posted', publishing.markPublished);
+  router.post('/content/:contentId/removed', publishing.markRemoved);
+  router.post('/content/:contentId/restore', publishing.restoreRemoved);
+  router.post('/content/:contentId/republish', publishing.republish);
   router.get('/publishing', publishing.queue);
 
   // M6: the dashboard

@@ -4,11 +4,12 @@ import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { keepSignIns } from '../src/integrations/n8n/setup.js';
-import { MEASURE_MAX_POSTS, metricsRequest, readMetricsAnswer } from '../src/integrations/n8n/shape.js';
+import { MEASURE_MAX_POSTS, metricsRequest, postsGone, readMetricsAnswer } from '../src/integrations/n8n/shape.js';
 import { METRICS_ANSWER_CODE, METRICS_PLAN_CODE, starterWorkflow } from '../src/integrations/n8n/workflow.js';
 import { collectionStatus, collectResults } from '../src/services/marketing/dashboard/collect.js';
 import { connectWithToken } from '../src/services/marketing/publishing/connections.js';
 import { _resetVaultKey } from '../src/services/vault/index.js';
+import { contentStore } from '../src/store/contentStore.js';
 import { metricsStore } from '../src/store/metricsStore.js';
 import { publishingStore } from '../src/store/publishingStore.js';
 
@@ -67,6 +68,22 @@ describe('what is asked, and how the answer is read (pure)', () => {
     assert.equal(read.posts.length, 1);
     assert.deepEqual(read.errors, ['Instagram post m2: deleted']);
     assert.match(readMetricsAnswer({ ok: true, externalId: 'x' }).errors[0], /Rebuild it in n8n/);
+  });
+
+  test('a post the platform says is gone counts only when its own account was read in the same run', () => {
+    const posts = [
+      { platform: 'facebook', externalId: '111_9', account: '111' },
+      { platform: 'facebook', externalId: '222_1', account: '222' },
+      { platform: 'instagram', externalId: 'M2', account: 'IG1' },
+      { platform: 'youtube', externalId: 'v2', account: 'UC1' },
+    ];
+    const errors = ['Facebook post 111_9: not found (deleted?)', 'Facebook post 222_1: not found (deleted?)', 'Instagram post M2: not found (deleted?)', 'YouTube video v2: not found (deleted?)', 'Facebook post 111_5: not found (deleted?)', 'Instagram account IG9: token expired'];
+    const { answered } = readMetricsAnswer({ ok: true, accounts: [{ platform: 'facebook', targetId: '111', followers: 3 }, { platform: 'instagram', targetId: 'IG1' }], posts: [] });
+    assert.deepEqual(postsGone({ errors, answered, posts }), [
+      { platform: 'facebook', externalId: '111_9' },
+      { platform: 'instagram', externalId: 'M2' },
+      { platform: 'youtube', externalId: 'v2' },
+    ], 'Page 222 was not read (a sign-in problem says "does not exist" too), and 111_5 was never asked about');
   });
 });
 
@@ -157,6 +174,7 @@ describe('collecting (stand-in n8n, memory stores)', () => {
   const saved = { url: config.n8n.url, vault: config.vault.key };
   const seen = [];
   let server;
+  let answer = null;
 
   before(async () => {
     config.vault.key = randomBytes(32).toString('base64');
@@ -168,7 +186,9 @@ describe('collecting (stand-in n8n, memory stores)', () => {
       const body = JSON.parse(raw);
       seen.push(body);
       const out =
-        body.event === 'ping'
+        answer && body.event === 'metrics'
+          ? answer
+          : body.event === 'ping'
           ? { ok: true }
           : { ok: true, accounts: [{ platform: 'facebook', targetId: '111', followers: 1500 }], posts: [{ platform: 'facebook', externalId: '111_9', likes: 20, comments: 4, shares: 1 }], errors: ['Instagram account IG1: token expired'] };
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
@@ -205,5 +225,22 @@ describe('collecting (stand-in n8n, memory stores)', () => {
     const [post] = await metricsStore.postMetrics.find({ siteId: site.id, platform: 'facebook' });
     assert.deepEqual([post.contentId, post.likes, post.comments], ['piece-1', 20, 4]);
     assert.equal((await collectionStatus(site)).last.posts, 1, 'the last collection is kept for the Performance page');
+  });
+
+  test('a post deleted on Facebook is marked taken down, and its piece is approved again', async () => {
+    const channel = (await publishingStore.channels.find({ siteId: site.id, platform: 'facebook' }))[0];
+    const piece = await contentStore.items.insert({ siteId: site.id, platform: 'facebook', format: 'post', title: 'Gone soon', body: {}, text: 'x', status: 'published', version: 1 });
+    await publishingStore.deliveries.insert({ siteId: site.id, contentId: piece.id, channelId: channel.id, connector: 'n8n', status: 'published', idempotencyKey: 'k2', externalId: '111_7', publishedAt: day(-1) });
+    answer = { ok: true, accounts: [{ platform: 'facebook', targetId: '111', followers: 1500 }], posts: [], errors: ['Facebook post 111_7: not found (deleted?)'] };
+    try {
+      const result = await collectResults(site, person);
+      assert.equal(result.removed, 1);
+    } finally {
+      answer = null;
+    }
+    const [delivery] = await publishingStore.deliveries.find({ siteId: site.id, contentId: piece.id });
+    assert.equal(delivery.status, 'removed');
+    assert.match(delivery.error, /Facebook says the post no longer exists/);
+    assert.equal((await contentStore.items.get(site.id, piece.id)).status, 'approved');
   });
 });

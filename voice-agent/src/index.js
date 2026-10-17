@@ -45,6 +45,7 @@ log.info(
 );
 
 const server = http.createServer((req, res) => {
+  if (req.url !== '/health') log.info(`plain request ${req.method} ${req.url.split('?')[0]} (not a WebSocket)`);
   if (req.url === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ status: 'ok', calls: wss.clients.size }));
     return;
@@ -57,12 +58,15 @@ const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname !== '/smartflo' || (STREAM_KEY && url.searchParams.get('key') !== STREAM_KEY)) {
+    const key = url.searchParams.get('key');
+    const params = [...url.searchParams.keys()].filter((name) => name !== 'key');
+    log.warn(`refused a connection to ${url.pathname} (key ${key == null ? 'missing' : key === STREAM_KEY ? 'right' : 'wrong'}${params.length ? `; other parameters: ${params.join(', ')}` : ''})`);
     socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
     socket.destroy();
     return;
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
-    log.info('a call connected');
+    log.info(`a call connected (${req.headers['user-agent'] ?? 'no user agent'})`);
     handleCall(ws, options);
   });
 });

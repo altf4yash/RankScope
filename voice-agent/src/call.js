@@ -163,6 +163,11 @@ export function handleCall(smartflo, deps = {}) {
   async function onStart(message) {
     state.start = readStart(message);
     state.startedAt = clock.now();
+    const raw = message?.start ?? {};
+    const tail = (number) => (number ? `…${String(number).slice(-4)}` : '-');
+    log.info?.(
+      `stream ${state.start.streamSid}: start (${raw.direction ?? '?'}, from ${tail(raw.from)}, to ${tail(raw.to)}, custom ${JSON.stringify(raw.customParameters ?? raw.custom_parameters ?? {})})`,
+    );
     try {
       state.session = await rankscope.session(
         { callId: state.start.callId, customerNumber: state.start.customerNumber, direction: state.start.direction, streamSid: state.start.streamSid },
@@ -207,7 +212,10 @@ export function handleCall(smartflo, deps = {}) {
       }
     } else if (message.event === 'stop') finish('caller hung up');
   });
-  smartflo.on('close', () => finish(state.ending ? 'ended by the agent' : 'stream closed'));
+  smartflo.on('close', (code, reason) => {
+    if (!state.start) log.info?.(`a stream closed before Smartflo said who was calling (code ${code}${reason?.length ? `, ${reason}` : ''})`);
+    finish(state.ending ? 'ended by the agent' : 'stream closed');
+  });
 
   return { state, transcript, ctx };
 }

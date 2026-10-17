@@ -508,7 +508,8 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
               </div>
             ) : (
               <>
-                {content.error && content.status !== 'publish_failed' && (
+                {/* A publishing failure is explained per destination in the panel below */}
+                {content.error && !['publish_failed', 'published'].includes(content.status) && (
                   <p className="rounded-md bg-red-500/10 p-2 text-[13px] text-red-600 [overflow-wrap:anywhere] dark:text-red-400">{content.error}</p>
                 )}
                 <WorkflowPanel siteId={siteId} view={view} onChanged={refresh} />

@@ -39,9 +39,15 @@ export const isCloudflareConfigured = () => cloudflareAccounts().length > 0;
 /**
  * About how many photos one account's free allowance makes a day with a model, from our own runs (null when
  * we have not measured it). Pure.
+ *
+ * FLUX.2 [klein] 9B is priced per megapixel, not per tile: 1,364 neurons for the first, 182 for each after,
+ * so a 1280px photo is about 1,420 (2026-10-16). Side by side with the same seed it drew no malformed
+ * anatomy where 4B did, at a third of the time. FLUX.2 [dev] (per tile per step) and Leonardo Lucid Origin
+ * make about 2 a day and looked no better than 9B, so they are not offered.
  */
 export function freePhotosPerDay(model = config.media.cloudflareImageModel) {
   if (/flux-2-klein-4b/i.test(model)) return 40;
+  if (/flux-2-klein-9b/i.test(model)) return 7;
   if (/leonardo\/phoenix/i.test(model)) return 4;
   return null;
 }

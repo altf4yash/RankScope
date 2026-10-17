@@ -168,15 +168,17 @@ const DELIVERY_STATE = {
   publishing: { tone: 'info', label: 'Sending' },
   published: { tone: 'success', label: 'Posted' },
   publish_failed: { tone: 'danger', label: 'Failed' },
+  removed: { tone: 'warning', label: 'Taken down' },
 };
 
 const DOT = { info: 'bg-primary', success: 'bg-emerald-500', danger: 'bg-red-500', warning: 'bg-amber-500' };
 
 /**
  * One line per destination: where, its state, its link or failure, and what can be done to that one
- * alone (retry, take off, mark posted). The piece's own status is only the summary of these.
+ * alone (retry, take off, mark posted, deleted there, post again). The piece's own status is only the
+ * summary of these. `again` hides "Post again" where the schedule form below already does that.
  */
-function DeliveryList({ siteId, content, deliveries, onChanged }) {
+function DeliveryList({ siteId, content, deliveries, onChanged, again = true }) {
   const [busy, setBusy] = useState(null);
   const [posting, setPosting] = useState(null);
   if (!deliveries?.length) return null;
@@ -214,10 +216,11 @@ function DeliveryList({ siteId, content, deliveries, onChanged }) {
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {state.label}
                   {delivery.status === 'published' && delivery.publishedAt ? ` ${timeAgo(delivery.publishedAt)}` : ''}
+                  {delivery.status === 'removed' && delivery.updatedAt ? ` ${timeAgo(delivery.updatedAt)}` : ''}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                {delivery.publishedUrl && (
+                {delivery.publishedUrl && delivery.status !== 'removed' && (
                   <a href={delivery.publishedUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
                     view <ExternalLink className="size-3" />
                   </a>
@@ -245,9 +248,33 @@ function DeliveryList({ siteId, content, deliveries, onChanged }) {
                     {busy === `off:${delivery.id}` ? <Loader2 className="animate-spin" /> : <X className="size-3.5" />} Take off
                   </Button>
                 )}
+                {delivery.status === 'published' && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-muted-foreground"
+                    needs="approve"
+                    disabled={Boolean(busy)}
+                    title="It is no longer on the platform (you or the platform deleted it). Facebook, Instagram and YouTube are also checked daily."
+                    onClick={() => act(`gone:${delivery.id}`, () => api.markContentRemoved(siteId, content.id, delivery.id), `Marked as taken down on ${name}`)}
+                  >
+                    {busy === `gone:${delivery.id}` ? <Loader2 className="animate-spin" /> : <Trash2 className="size-3.5" />} Deleted there
+                  </Button>
+                )}
+                {delivery.status === 'removed' && again && (
+                  <Button size="sm" variant="outline" className="h-7" needs="approve" disabled={Boolean(busy)} onClick={() => act(`again:${delivery.id}`, () => api.republishContent(siteId, content.id, delivery.id), delivery.channelId ? `Posting it again on ${name}` : 'Back on the list to post by hand')}>
+                    {busy === `again:${delivery.id}` ? <Loader2 className="animate-spin" /> : <Send className="size-3.5" />} Post again
+                  </Button>
+                )}
+                {delivery.status === 'removed' && (
+                  <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" needs="approve" disabled={Boolean(busy)} onClick={() => act(`live:${delivery.id}`, () => api.restoreContent(siteId, content.id, delivery.id), `Marked as live on ${name}`)}>
+                    {busy === `live:${delivery.id}` ? <Loader2 className="animate-spin" /> : <Undo2 className="size-3.5" />} Still live
+                  </Button>
+                )}
               </div>
             </div>
-            {delivery.error && delivery.status === 'publish_failed' && <p className="text-xs text-red-700 [overflow-wrap:anywhere] dark:text-red-400">{delivery.error}</p>}
+            {delivery.error && delivery.status === 'publish_failed' && (delivery.help ? <FailureHelp siteId={siteId} help={delivery.help} raw={delivery.error} /> : <p className="text-xs text-red-700 [overflow-wrap:anywhere] dark:text-red-400">{delivery.error}</p>)}
+            {delivery.error && delivery.status === 'removed' && <p className="text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-400">{delivery.error}</p>}
             {posting === delivery.id && (
               <PostedForm
                 siteId={siteId}
@@ -263,6 +290,30 @@ function DeliveryList({ siteId, content, deliveries, onChanged }) {
         );
       })}
     </ul>
+  );
+}
+
+/** A failure explained (`help` from the server): what went wrong, why, the steps, and the platform's own words under Details. */
+function FailureHelp({ siteId, help, raw }) {
+  return (
+    <div className="space-y-1.5 rounded-md bg-red-500/5 p-2 text-xs">
+      <p className="font-medium text-red-700 dark:text-red-400">{help.title}</p>
+      <p className="text-muted-foreground">{help.why}</p>
+      <ol className="list-decimal space-y-0.5 pl-4">
+        {help.steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      {help.link === 'publishing' && (
+        <Link to={`/marketing/${siteId}/publishing`} className="inline-flex items-center gap-1 text-primary hover:underline">
+          Open Publishing <ExternalLink className="size-3" />
+        </Link>
+      )}
+      <details className="text-muted-foreground">
+        <summary className="cursor-pointer select-none">Details</summary>
+        <p className="mt-1 font-mono text-[11px] [overflow-wrap:anywhere]">{help.platformSays ?? raw}</p>
+      </details>
+    </div>
   );
 }
 
@@ -431,9 +482,17 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
           </p>
         </Box>
       );
-    case 'approved':
+    case 'approved': {
+      // Every post of it was taken down on the platform: it is approved again, to publish again
+      const removed = deliveries.filter((delivery) => delivery.status === 'removed');
       return (
-        <Box tone="success">
+        <Box tone={removed.length ? 'warning' : 'success'}>
+          {removed.length > 0 && (
+            <>
+              <p>Its post was taken down on the platform, so it is approved again. Publish it again below, or press Still live if it is still there.</p>
+              <DeliveryList siteId={siteId} content={content} deliveries={removed} onChanged={onChanged} again={false} />
+            </>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
               Approved{approver ? ` by ${approver}` : ''}
@@ -446,6 +505,7 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
           <ScheduleForm siteId={siteId} content={content} onDone={onChanged} />
         </Box>
       );
+    }
     case 'scheduled': {
       const due = deliveries.some((delivery) => delivery.dueByHand);
       const several = deliveries.filter((delivery) => ['scheduled', 'publish_failed'].includes(delivery.status)).length > 1;
@@ -479,7 +539,7 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
     case 'publish_failed':
       return (
         <Box tone="danger">
-          <p className="text-red-700 dark:text-red-400">{deliveries.length > 1 ? 'No destination took it. Each one’s reason is below.' : content.error ?? 'Publishing failed.'}</p>
+          <p className="text-red-700 dark:text-red-400">{deliveries.length > 1 ? 'No destination took it. Each one’s reason is below.' : deliveries.length ? 'It did not go out. Why, and what to do, is below.' : content.error ?? 'Publishing failed.'}</p>
           <DeliveryList siteId={siteId} content={content} deliveries={deliveries} onChanged={onChanged} />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" needs="approve" disabled={Boolean(busy)} onClick={() => run('unschedule', () => api.unscheduleContent(siteId, content.id), 'Back to approved')}>
@@ -492,15 +552,17 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
     case 'published': {
       const failed = deliveries.filter((delivery) => delivery.status === 'publish_failed').length;
       const posted = deliveries.filter((delivery) => delivery.status === 'published').length;
+      const takenDown = deliveries.filter((delivery) => delivery.status === 'removed').length;
       return (
-        <Box tone={failed ? 'warning' : 'success'}>
+        <Box tone={failed || takenDown ? 'warning' : 'success'}>
           <p>
             {deliveries.length > 1 ? `Posted to ${posted} of ${deliveries.length}` : 'Published'}
             {content.publishedAt ? ` · ${timeAgo(content.publishedAt)}` : ''}
             {deliveries.length <= 1 && channel ? ` on ${channel.name}` : ''}
-            {failed ? `; ${failed} failed. Retry it on its own below.` : '.'}
+            {failed ? `; ${failed} failed. Retry it on its own below` : ''}
+            {takenDown ? `; ${takenDown} taken down on the platform. Post it again below` : ''}.
           </p>
-          {deliveries.length > 1 || failed ? (
+          {deliveries.length ? (
             <DeliveryList siteId={siteId} content={content} deliveries={deliveries} onChanged={onChanged} />
           ) : (
             content.publishedUrl && (
@@ -874,7 +936,7 @@ function AttachControls({ label, busy, progress, url, onUrl, onAttach, onUpload 
 }
 
 const DECISION_TONE = { approved: 'success', rejected: 'danger', withdrawn: 'warning' };
-const ATTEMPT_LABEL = { schedule: 'Scheduled', publish: 'Published', cancel: 'Cancelled', status: 'Status check', manual: 'Marked as posted' };
+const ATTEMPT_LABEL = { schedule: 'Scheduled', publish: 'Published', cancel: 'Cancelled', status: 'Status check', manual: 'Marked as posted', removed: 'Taken down' };
 
 /** Who decided what, on which version, and every call made to publish it. */
 export function PublishingHistory({ view }) {
@@ -914,7 +976,7 @@ export function PublishingHistory({ view }) {
             {attempts.map((attempt) => (
               <li key={attempt.id} className="rounded-md border px-3 py-2 text-[13px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <StateDot tone={attempt.result === 'ok' ? 'success' : 'danger'}>
+                  <StateDot tone={attempt.action === 'removed' ? 'warning' : attempt.result === 'ok' ? 'success' : 'danger'}>
                     <span className="font-medium">
                       {ATTEMPT_LABEL[attempt.action] ?? attempt.action}
                       {attempt.result === 'ok' ? '' : ' failed'}
@@ -924,7 +986,7 @@ export function PublishingHistory({ view }) {
                     {attempt.connector} · {attempt.actorName ?? 'system'} · {timeAgo(attempt.createdAt)}
                   </span>
                 </div>
-                {attempt.error && <p className="mt-1 text-red-600 [overflow-wrap:anywhere] dark:text-red-400">{attempt.error}</p>}
+                {attempt.error && <p className={cn('mt-1 [overflow-wrap:anywhere]', attempt.action === 'removed' ? 'text-amber-700 dark:text-amber-400' : 'text-red-600 dark:text-red-400')}>{attempt.error}</p>}
                 {/* It went out, but a step after it did not (a YouTube thumbnail the channel may not set) */}
                 {attempt.response?.warning && <p className="mt-1 text-amber-700 dark:text-amber-400">{attempt.response.warning}</p>}
                 {attempt.retryable && attempt.result === 'error' && <p className="text-xs text-muted-foreground">A passing failure: the publishing task retries it, up to three times.</p>}

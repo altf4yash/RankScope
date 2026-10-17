@@ -1,11 +1,12 @@
 import { recordEvent } from '../../audit/index.js';
 import { requestMetrics } from '../../../integrations/n8n/index.js';
-import { metricsRequest, parseMetrics, readMetricsAnswer } from '../../../integrations/n8n/shape.js';
+import { metricsRequest, parseMetrics, postsGone, readMetricsAnswer } from '../../../integrations/n8n/shape.js';
 import { contentStore } from '../../../store/contentStore.js';
 import { publishingStore } from '../../../store/publishingStore.js';
 import { HttpError } from '../../../utils/errors.js';
 import { recordMetrics } from '../inbound/index.js';
 import { connectionContext } from '../publishing/connections.js';
+import { markRemovedPosts } from '../publishing/index.js';
 import { ingestComments } from '../inbox/index.js';
 
 /**
@@ -57,7 +58,9 @@ export async function collectResults(site, actor) {
   const collectedAt = new Date().toISOString();
   // New comments on our posts go to the Inbox (a rebuilt workflow returns them)
   const comments = read.comments?.length ? await ingestComments(site, read.comments, 'collect') : 0;
-  const summary = { ...recorded, comments, errors: read.errors, asked: { accounts: request.accounts.length, posts: request.posts.length }, collectedAt };
+  // A post the platform says no longer exists is marked taken down, so it can be published again
+  const removed = await markRemovedPosts(site, postsGone({ errors: read.errors, answered: read.answered, posts: request.posts }), deliveries);
+  const summary = { ...recorded, comments, removed, errors: read.errors, asked: { accounts: request.accounts.length, posts: request.posts.length }, collectedAt };
 
   const n8n = { ...connection.settings.n8n, lastMetrics: summary };
   // Live profiles (bio, website…) from a workflow that reads them; an older workflow leaves the last ones alone
@@ -70,7 +73,7 @@ export async function collectResults(site, actor) {
     entityType: 'site',
     entityId: site.id,
     platform: 'n8n',
-    summary: `Collected results from n8n: ${recorded.accounts} account figure(s), ${recorded.posts} post(s)${read.errors.length ? `, ${read.errors.length} could not be read` : ''}`,
+    summary: `Collected results from n8n: ${recorded.accounts} account figure(s), ${recorded.posts} post(s)${removed ? `, ${removed} taken down on the platform` : ''}${read.errors.length ? `, ${read.errors.length} could not be read` : ''}`,
     details: { errors: read.errors.slice(0, 5) },
   });
   return summary;

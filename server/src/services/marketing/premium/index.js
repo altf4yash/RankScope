@@ -71,7 +71,7 @@ export async function premiumStatus(site) {
     // Free AI photos (no budget needed): Cloudflare Workers AI
     cloudflare: isCloudflareConfigured(),
     cloudflareToday: isCloudflareConfigured() ? await freePhotosToday() : null,
-    // The main account, plus the backup when one is set (each about 40 photos a day)
+    // The main account, plus the backup when one is set (each about 40 photos a day with klein 4B, 7 with 9B)
     cloudflareAccounts: cloudflareAccounts().length,
     // About how many a day all of them make with the chosen model (null: not measured for that model)
     cloudflarePerDay: freePhotosPerDay() == null ? null : freePhotosPerDay() * Math.max(1, cloudflareAccounts().length),

@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
  *   scheduled → approved                             (unscheduled; cancelled at the service)
  *   publish_failed → scheduled                       (retry, same approval)
  *   scheduled | publish_failed → published           (posted by hand and marked)
+ *   published → approved                             (every post of it was taken down on the platform)
  *
  * Any edit or regeneration of a piece that is not yet scheduled sends it back through the AI review,
  * which leaves it `draft` or `pending_approval`: an approval never survives a change to what was approved.

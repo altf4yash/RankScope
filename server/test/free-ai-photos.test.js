@@ -7,7 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { getBrowser } from '../src/services/crawler/renderer.js';
 import { autoMedia } from '../src/services/marketing/media/auto.js';
-import { _resetCloudflareAccounts, cloudflareError, cloudflarePhoto, cloudflareRequest, cloudflareSize } from '../src/services/marketing/media/cloudflare.js';
+import { _resetCloudflareAccounts, cloudflareError, cloudflarePhoto, cloudflareRequest, cloudflareSize, freePhotosPerDay } from '../src/services/marketing/media/cloudflare.js';
 import { aiPhotoOptions, drawCard, photoBoxFor, photoSubjectFor, saveKit } from '../src/services/marketing/media/index.js';
 import { FALLBACK_SUBJECT, fewerPeople, nearestAspect, photoBrief, photoSubject, subjectOfText, withoutPeople } from '../src/services/marketing/media/photoPrompt.js';
 import { posterPhotoSize } from '../src/services/marketing/media/templates.js';
@@ -55,10 +55,16 @@ describe('the Cloudflare request (pure)', () => {
     assert.ok(form.body instanceof FormData);
     assert.deepEqual([form.body.get('prompt'), form.body.get('width'), form.body.get('height'), form.body.get('seed')], ['A dog', '1024', '1280', '7']);
     assert.deepEqual(form.headers, {}, 'fetch sets the multipart boundary itself');
+    assert.ok(cloudflareRequest('@cf/black-forest-labs/flux-2-klein-9b', 'A dog', { width: 1024, height: 1280 }).body instanceof FormData, 'klein 9B too');
     assert.deepEqual(JSON.parse(cloudflareRequest('@cf/black-forest-labs/flux-1-schnell', 'A dog', { width: 1, height: 1 }).body), { prompt: 'A dog', steps: 8 });
     const leonardo = JSON.parse(cloudflareRequest('@cf/leonardo/phoenix-1.0', 'A dog', { width: 512, height: 640 }).body);
     assert.deepEqual([leonardo.width, leonardo.height, leonardo.num_steps], [512, 640, 25]);
     assert.match(leonardo.negative_prompt, /extra tails.*merged bodies/);
+  });
+
+  test('photos a day per account: by the model, null when not measured', () => {
+    assert.deepEqual([freePhotosPerDay('@cf/black-forest-labs/flux-2-klein-4b'), freePhotosPerDay('@cf/black-forest-labs/flux-2-klein-9b'), freePhotosPerDay('@cf/leonardo/phoenix-1.0')], [40, 7, 4]);
+    assert.equal(freePhotosPerDay('@cf/black-forest-labs/flux-2-dev'), null);
   });
 
   test("Cloudflare's refusals in words: the token, the day's allowance, a refused picture", () => {
