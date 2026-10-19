@@ -15,6 +15,7 @@ import {
   saveProfile,
   updateKnowledge,
 } from '../services/calling/index.js';
+import { draftPurpose } from '../services/calling/purposeDraft.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -45,6 +46,11 @@ export const callingController = {
     res.json({ profile: await saveProfile(site, req.body ?? {}, req.actor) });
   },
 
+  /** POST /purposes/draft `{ name, audience?, opening?, brief? }` — "Write with AI": a suggestion, nothing saved. */
+  async draftPurpose(req, res) {
+    res.json(await draftPurpose(await findSite(req.params.id), req.body ?? {}));
+  },
+
   /** GET /calls?status= — newest first. */
   async calls(req, res) {
     const site = await findSite(req.params.id);
@@ -72,11 +78,12 @@ export const callingController = {
     res.json({ call: await refreshMuktamCall(await findSite(req.params.id), req.params.callId, req.actor) });
   },
 
-  /** POST /test `{ phone, name?, category? }` — a real call to a person's own phone, any time. */
+  /** POST /test `{ phone, name?, category?, purpose? }` — a real call to a person's own phone, any time. */
   async test(req, res) {
     const site = await findSite(req.params.id);
-    const { phone, name, category } = req.body ?? {};
-    const result = await receiveEnquiry(site, { phone, name, category, message: 'Test call from RankScope' }, { source: 'test', actor: req.actor, test: true });
+    const { phone, name, category, purpose } = req.body ?? {};
+    // With a call purpose the test rings as that list would be called: its opening line and its brief
+    const result = await receiveEnquiry(site, { phone, name, category, purpose, message: 'Test call from RankScope' }, { source: 'test', actor: req.actor, test: true });
     res.json({ ...result, call: result.callId ? await getCall(site, result.callId) : null });
   },
 

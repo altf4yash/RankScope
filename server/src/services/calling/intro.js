@@ -19,8 +19,17 @@ export function productPhrase(category, siteCategories = []) {
   return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
-/** The intro sentence for one call. Pure. */
-export function introLine({ source, category, siteCategories = [], reference = null }) {
+/**
+ * The intro sentence for one call. Pure. A call purpose (a partnership list) opens with its own line,
+ * never with "you sent us an enquiry", which these people did not.
+ */
+export function introLine({ source, category, siteCategories = [], reference = null, purpose = null }) {
+  if (purpose) {
+    const opening = String(purpose.opening ?? '').trim();
+    if (opening) return opening;
+    const name = String(purpose.name ?? '').trim();
+    return `I'm calling about ${name.charAt(0).toLowerCase()}${name.slice(1)}.`;
+  }
   const product = productPhrase(category, siteCategories);
   const about = product ? ` about ${product}` : '';
   const who = String(reference ?? '').trim();

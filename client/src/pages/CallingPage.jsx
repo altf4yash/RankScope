@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Download, Headphones, Loader2, Phone, PhoneCall, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Download, Headphones, Loader2, Phone, PhoneCall, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -96,13 +96,15 @@ const SOURCE_LABELS = {
   agent: 'Added by an advisor',
 };
 function sourceLabel(call) {
-  if (call.source === 'test') return 'Test call';
-  if (call.source === 'inbound') return 'They called us';
   const context = call.context ?? {};
+  // A call purpose (a partnership list) is named, so the outcome is read against what was pitched
+  const purpose = context.purposeName ? ` · Purpose: ${context.purposeName}` : '';
+  if (call.source === 'test') return `Test call${purpose}`;
+  if (call.source === 'inbound') return 'They called us';
   const label = SOURCE_LABELS[context.source] ?? '—';
   const where = context.source === 'website-journey' && context.step ? ` (stopped at "${context.step}")` : '';
   const who = context.reference ? ` · ${context.reference}` : '';
-  return `${label}${where}${who}`;
+  return `${label}${where}${who}${purpose}`;
 }
 const listWords = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0] ?? '');
 /** Muktam's payload keys as words, for the note about what it sent empty. */
@@ -269,7 +271,7 @@ function SiteCalling({ siteId, sites }) {
       {tab === 'settings' && <SettingsTab siteId={siteId} profile={status.profile} onSaved={load} />}
       {tab === 'setup' && <SetupTab siteId={siteId} status={status} />}
 
-      <TestCallDialog open={testOpen} onOpenChange={setTestOpen} siteId={siteId} categories={site?.categories ?? []} onPlaced={load} />
+      <TestCallDialog open={testOpen} onOpenChange={setTestOpen} siteId={siteId} categories={site?.categories ?? []} purposes={status?.profile?.purposes ?? []} onPlaced={load} />
     </div>
   );
 }
@@ -881,26 +883,164 @@ function KnowledgeTab({ siteId, onChange }) {
 // ---------------------------------------------------------------------------------------------------
 // Settings
 
+/** A purpose being edited on screen: `key` is only React's; a saved one keeps its server `id`. */
+let purposeKeys = 0;
+const editablePurpose = (purpose = {}) => ({ key: `p${(purposeKeys += 1)}`, id: purpose.id ?? '', name: purpose.name ?? '', audience: purpose.audience ?? '', opening: purpose.opening ?? '', brief: purpose.brief ?? '' });
+
+/**
+ * Call purposes: what an uploaded list is called about when it is not an enquiry (a partnership pitch to vet
+ * clinics, say). The panel's upload dialog lists them; the agent gets the brief with each call.
+ */
+const PLACEHOLDER = /\[[^\]\n]{2,120}\]/g;
+const placeholdersIn = (text) => [...new Set(String(text ?? '').match(PLACEHOLDER) ?? [])];
+
+function PurposesPanel({ siteId, purposes, onChange }) {
+  // `onChange` takes a list or an updater: a draft arrives after the person may have typed elsewhere
+  const update = (key, patch) => onChange((current) => current.map((purpose) => (purpose.key === key ? { ...purpose, ...patch } : purpose)));
+  const [drafting, setDrafting] = useState({});
+  const [checks, setChecks] = useState({});
+
+  const remove = async (purpose) => {
+    const ok = await confirmAction({
+      title: `Remove "${purpose.name || 'this purpose'}"?`,
+      description: 'Leads already uploaded for it and still waiting are not called once you save. Calls already made keep their record.',
+      confirmLabel: 'Remove',
+    });
+    if (ok) onChange((current) => current.filter((item) => item.key !== purpose.key));
+  };
+
+  // "Write with AI": the opening line and the brief from the name, who is called, what is typed and the brand
+  const draft = async (purpose) => {
+    if (purpose.opening.trim() && purpose.brief.trim()) {
+      const ok = await confirmAction({
+        title: 'Rewrite the opening line and brief?',
+        description: 'What you typed is given to the AI as notes and kept in the draft where it can, but both fields are replaced. Nothing is saved until you press Save in the bar at the bottom.',
+        confirmLabel: 'Write with AI',
+        destructive: false,
+      });
+      if (!ok) return;
+    }
+    setDrafting((current) => ({ ...current, [purpose.key]: true }));
+    try {
+      const result = await api.draftCallingPurpose(siteId, { name: purpose.name, audience: purpose.audience, opening: purpose.opening, brief: purpose.brief });
+      update(purpose.key, { opening: result.opening, brief: result.brief });
+      setChecks((current) => ({ ...current, [purpose.key]: result.checkFigures ?? [] }));
+      toast.success(result.placeholders?.length ? 'Drafted. Fill in the [bracketed] parts, then save.' : 'Drafted. Read it through, then save.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDrafting((current) => ({ ...current, [purpose.key]: false }));
+    }
+  };
+
+  return (
+    <Panel>
+      <PanelHeader
+        title="Call purposes"
+        description="For lists that are not enquiries, e.g. vet clinics to partner with. Pick one in the panel's Upload Excel dialog; the agent follows its brief instead of pitching insurance."
+        info={null}
+        actions={
+          <Button type="button" size="sm" variant="outline" needs="admin" disabled={purposes.length >= 20} onClick={() => onChange((current) => [...current, editablePurpose()])}>
+            <Plus className="size-3.5" /> Add a purpose
+          </Button>
+        }
+      />
+      <div className="space-y-3 px-4 pt-4 pb-4">
+        {!purposes.length && <p className="text-[13px] text-muted-foreground">None yet. Without a purpose, an uploaded list is called as an insurance enquiry.</p>}
+        {purposes.map((purpose) => (
+          <div key={purpose.key} className="space-y-3 rounded-lg border p-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Name (shown in the upload dialog)</Label>
+                <Input value={purpose.name} maxLength={60} onChange={(event) => update(purpose.key, { name: event.target.value })} placeholder="e.g. Vet clinic partnership" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Who we are calling</Label>
+                <Input value={purpose.audience} maxLength={120} onChange={(event) => update(purpose.key, { audience: event.target.value })} placeholder="e.g. Owners and doctors of veterinary clinics" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Opening line (said after the agent's name)</Label>
+              <Input value={purpose.opening} maxLength={200} onChange={(event) => update(purpose.key, { opening: event.target.value })} placeholder="e.g. I'm calling to see if your clinic would like to partner with us on pet insurance." />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">What to pitch and what to ask for</Label>
+              <Textarea
+                value={purpose.brief}
+                maxLength={1500}
+                rows={4}
+                onChange={(event) => update(purpose.key, { brief: event.target.value })}
+                placeholder="What we offer them, the two or three points to make, and the next step to ask for (e.g. a 15-minute meeting with our partnerships team). Only facts you are sure of: the agent repeats them."
+              />
+              <p className="text-xs text-muted-foreground">{purpose.brief.length}/1500. The agent still says it is an AI when asked and ends politely if they are not interested.</p>
+              {placeholdersIn(`${purpose.opening}\n${purpose.brief}`).length > 0 && (
+                <p className="text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-400">
+                  Fill in before saving: {placeholdersIn(`${purpose.opening}\n${purpose.brief}`).join(', ')}. The agent says the brief as written.
+                </p>
+              )}
+              {(checks[purpose.key] ?? []).length > 0 && (
+                <p className="text-xs text-amber-700 dark:text-amber-400">
+                  Check these figures, they are not in your notes or the brand profile: {checks[purpose.key].join(', ')}.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button type="button" size="sm" variant="outline" needs="admin" disabled={drafting[purpose.key] || purpose.name.trim().length < 3} onClick={() => draft(purpose)}>
+                {drafting[purpose.key] ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Write with AI
+              </Button>
+              <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(purpose)}>
+                <Trash2 className="size-3.5" /> Remove
+              </Button>
+            </div>
+            {purpose.name.trim().length < 3 && !purpose.brief && (
+              <p className="text-xs text-muted-foreground">Name the purpose (and who we are calling) and Write with AI drafts the opening line and the brief from your brand profile.</p>
+            )}
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+/** The Settings form as the screen edits it, from a saved profile. */
+const formOf = (profile) => ({ ...profile, categoriesText: (profile.categories ?? []).join(', '), purposes: (profile.purposes ?? []).map(editablePurpose) });
+
+/** What Save sends (and what "unsaved changes" compares): the form without screen-only fields. */
+function payloadOf(form) {
+  const { categoriesText, excludedUrls, purposes, ...rest } = form;
+  return {
+    ...rest,
+    categories: categoriesText.split(',').map((value) => value.trim()).filter(Boolean),
+    purposes: purposes.map(({ id, name, audience, opening, brief }) => ({ ...(id ? { id } : {}), name, audience, opening, brief })),
+    maxAttempts: Number(form.maxAttempts),
+    retryMinutes: Number(form.retryMinutes),
+    ringSeconds: Number(form.ringSeconds),
+    maxCallSeconds: Number(form.maxCallSeconds),
+    dedupeHours: Number(form.dedupeHours),
+  };
+}
+
+/** How many settings differ between two payloads (a purpose list counts as one). Pure. */
+const changedCount = (now, saved) => Object.keys({ ...now, ...saved }).filter((key) => JSON.stringify(now[key]) !== JSON.stringify(saved[key])).length;
+
 function SettingsTab({ siteId, profile, onSaved }) {
-  const [form, setForm] = useState(() => ({ ...profile, categoriesText: profile.categories.join(', ') }));
+  const [form, setForm] = useState(() => formOf(profile));
+  // What was last saved, to count unsaved changes against (as Settings → App settings shows them)
+  const [saved, setSaved] = useState(() => payloadOf(formOf(profile)));
   const [saving, setSaving] = useState(false);
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
   const setFollowups = (patch) => setForm((current) => ({ ...current, followups: { ...current.followups, ...patch } }));
+  const unsaved = changedCount(payloadOf(form), saved);
 
   const save = async (event) => {
-    event.preventDefault();
+    event?.preventDefault();
     setSaving(true);
     try {
-      const { categoriesText, excludedUrls, ...rest } = form;
-      await api.saveCallingProfile(siteId, {
-        ...rest,
-        categories: categoriesText.split(',').map((value) => value.trim()).filter(Boolean),
-        maxAttempts: Number(form.maxAttempts),
-        retryMinutes: Number(form.retryMinutes),
-        ringSeconds: Number(form.ringSeconds),
-        maxCallSeconds: Number(form.maxCallSeconds),
-        dedupeHours: Number(form.dedupeHours),
-      });
+      const result = await api.saveCallingProfile(siteId, payloadOf(form));
+      // Start again from what the server kept (a new purpose gets its id there)
+      const next = formOf(result.profile ?? payloadOf(form));
+      setForm(next);
+      setSaved(payloadOf(next));
       toast.success('Saved. The next call uses these settings.');
       onSaved();
     } catch (err) {
@@ -908,6 +1048,12 @@ function SettingsTab({ siteId, profile, onSaved }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const discard = async () => {
+    if (!(await confirmAction({ title: 'Discard the unsaved changes?', description: 'The settings go back to what was last saved.', confirmLabel: 'Discard' }))) return;
+    setForm(formOf(profile));
+    setSaved(payloadOf(formOf(profile)));
   };
 
   const number = (key, label, hint) => (
@@ -924,7 +1070,7 @@ function SettingsTab({ siteId, profile, onSaved }) {
     <form onSubmit={save} className="space-y-4">
       <Panel>
         <PanelHeader title="When to call" description={`Times are ${form.timezone}. Calls may only be made between 09:00 and 21:00.`} />
-        <div className="grid gap-4 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 px-4 pt-4 pb-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1">
             <Label className="text-xs">From</Label>
             <Input type="time" value={form.hours.start} onChange={(event) => set({ hours: { ...form.hours, start: event.target.value } })} />
@@ -966,7 +1112,7 @@ function SettingsTab({ siteId, profile, onSaved }) {
 
       <Panel>
         <PanelHeader title="What the agent says" />
-        <div className="grid gap-4 px-4 pb-4 sm:grid-cols-3">
+        <div className="grid gap-4 px-4 pt-4 pb-4 sm:grid-cols-3">
           <div className="space-y-1">
             <Label className="text-xs">Agent's name (optional)</Label>
             <Input value={form.agentName} onChange={(event) => set({ agentName: event.target.value })} placeholder="e.g. Asha" />
@@ -979,9 +1125,15 @@ function SettingsTab({ siteId, profile, onSaved }) {
         </div>
       </Panel>
 
+      <PurposesPanel
+        siteId={siteId}
+        purposes={form.purposes}
+        onChange={(next) => setForm((current) => ({ ...current, purposes: typeof next === 'function' ? next(current.purposes) : next }))}
+      />
+
       <Panel>
         <PanelHeader title="After a missed call" description="One WhatsApp and one SMS after the first missed attempt, sent by n8n." />
-        <div className="grid gap-4 px-4 pb-4 sm:grid-cols-2">
+        <div className="grid gap-4 px-4 pt-4 pb-4 sm:grid-cols-2">
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-[13px]">
               <Switch checked={form.followups.whatsapp} onCheckedChange={(value) => setFollowups({ whatsapp: value })} /> WhatsApp
@@ -1000,11 +1152,24 @@ function SettingsTab({ siteId, profile, onSaved }) {
         </div>
       </Panel>
 
-      <div className="flex justify-end">
-        <Button type="submit" needs="admin" disabled={saving}>
-          {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Save settings
-        </Button>
-      </div>
+      {unsaved > 0 && (
+        // As in Settings: the bar sticks to the bottom of the screen while there is something to save, so
+        // Save is in reach from any field. bottom-20 clears the assistant's floating button (bottom-5, 48px)
+        <div className="sticky bottom-20 z-20 flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-2 shadow-lg">
+          <span className="min-w-0 truncate text-[13px]">
+            {unsaved} unsaved {unsaved === 1 ? 'change' : 'changes'}
+            <span className="hidden sm:inline"> in AI calling settings</span>
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button type="button" size="sm" variant="ghost" className="h-8" disabled={saving} onClick={discard}>
+              Discard
+            </Button>
+            <Button type="submit" size="sm" className="h-8" needs="admin" disabled={saving}>
+              {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Save
+            </Button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }
@@ -1090,18 +1255,24 @@ function BackendSettings({ siteId }) {
       <div className="space-y-2">
         <Button size="sm" variant="outline" needs="admin" disabled={busy} onClick={reveal}>
           {busy && <Loader2 className="size-3.5 animate-spin" />}
-          Show the two lines
+          Show the lines
         </Button>
         {error && <p className="text-amber-600 [overflow-wrap:anywhere] dark:text-amber-400">{error}</p>}
       </div>
     );
   }
 
-  const lines = `N8N_CALLING_URL=${shown.url ?? `<n8n's address>${shown.path}`}\nN8N_CALLING_SECRET=${shown.secret}`;
+  const lines = [
+    `N8N_CALLING_URL=${shown.url ?? `<n8n's address>${shown.path}`}`,
+    `N8N_CALLING_SECRET=${shown.secret}`,
+    // The upload dialog's list of call purposes (Settings → Call purposes), read with the same secret
+    `RANKSCOPE_CALLING_PURPOSES_URL=${shown.purposesUrl ?? `<this app's public address>/api/hooks/calling/${siteId}/purposes`}`,
+  ].join('\n');
   return (
     <div className="space-y-2">
       <CopyLine label="For the panel backend's .env" value={lines} />
       {!shown.url && <p className="text-amber-600 dark:text-amber-400">Put n8n's public address (e.g. https://n8n.example.com) in front of the path.</p>}
+      {!shown.purposesUrl && <p className="text-amber-600 dark:text-amber-400">Put this app's public address in front of /api/hooks (PUBLIC_BASE_URL is not a public address here).</p>}
       <CopyLine label="The secret alone (Smartflo webhook header X-RankScope-Secret)" value={shown.secret} />
       <Button size="sm" variant="ghost" onClick={() => setShown(null)}>Hide</Button>
     </div>
@@ -1122,7 +1293,7 @@ function SetupTab({ siteId, status }) {
           <CopyLine label="Enquiry address" value={status.hooks.enquiry} />
           {status.n8n && <p className="text-amber-600 dark:text-amber-400">{status.n8n}</p>}
         </Step>
-        <Step done={false} title="5. Your panel's backend: two lines for its .env">
+        <Step done={false} title="5. Your panel's backend: three lines for its .env">
           <p className="text-muted-foreground">
             The backend posts each new enquiry to this site's n8n webhook and takes the AI's remark back, both checked with this site's n8n secret. The secret is shown only here, to
             admins, and each time it is shown is recorded in the audit trail.
@@ -1153,6 +1324,11 @@ function MuktamSteps({ status }) {
           in Settings → AI calling, with Voice engine = muktam.
         </p>
         <CopyLine label="Greeting (English; the agent follows the customer's language after it)" value={MUKTAM_GREETING} />
+        <p className="text-muted-foreground">
+          For call purposes (Settings tab → Call purposes, e.g. a partnership pitch to vet clinics), RankScope also sends {'{{call_brief}}'}: empty for an enquiry, the purpose&apos;s
+          brief otherwise. Add this to the agent&apos;s prompt, above its own instructions:
+        </p>
+        <CopyLine label="Add to Muktam's agent prompt" value={MUKTAM_BRIEF_RULE} />
         <p className="text-muted-foreground">
           Optional, a second voice: copy the agent with a male voice and name, and put its ID in Settings → AI calling → Muktam agent ID (male voice). Customers whose names read as a
           woman&apos;s then get that agent; everyone else, and names that could be either, the main one. Both agents must say they are an AI assistant whenever asked.
@@ -1208,6 +1384,14 @@ function SmartfloSteps({ status }) {
 /** The greeting for Muktam's Start box: its name, the business, then why we are calling ({{intro_line}}, built by RankScope). */
 const MUKTAM_GREETING = 'Hi {{customer_name}}, this is <agent name> from <your company>. {{intro_line}} Is this a good time to talk for two minutes?';
 
+/** What Muktam's prompt needs so a call purpose's brief ({{call_brief}}) changes the pitch. */
+const MUKTAM_BRIEF_RULE = [
+  'CALL BRIEF: {{call_brief}}',
+  'If the call brief above is not empty, this call is NOT about an insurance enquiry the person sent. Follow the brief: who they are, what we offer them and what we ask for. Do not pitch insurance products unless the brief says to.',
+  'If it is empty, this is a reply to their enquiry: follow your usual instructions.',
+  'Either way: say you are an AI assistant whenever asked, never claim to be a person, and end politely if they are not interested.',
+].join('\n');
+
 /** The variables Muktam's Start box extracts, read by its Webhook node as {{gathered_context.*}}. */
 const MUKTAM_VARIABLES = [
   'outcome: one of interested, callback, not_interested, wrong_number, needs_human, no_conversation',
@@ -1219,15 +1403,19 @@ const MUKTAM_VARIABLES = [
 // ---------------------------------------------------------------------------------------------------
 // Test call
 
-function TestCallDialog({ open, onOpenChange, siteId, categories, onPlaced }) {
-  const [form, setForm] = useState({ phone: '', name: '', category: '' });
+/** The Select's value for "no purpose": an ordinary enquiry call. */
+const NO_PURPOSE = 'enquiry';
+
+function TestCallDialog({ open, onOpenChange, siteId, categories, purposes = [], onPlaced }) {
+  const [form, setForm] = useState({ phone: '', name: '', category: '', purpose: NO_PURPOSE });
   const [busy, setBusy] = useState(false);
 
   const submit = async (event) => {
     event.preventDefault();
     setBusy(true);
     try {
-      const result = await api.testCall(siteId, form);
+      const { purpose, ...rest } = form;
+      const result = await api.testCall(siteId, { ...rest, ...(purpose !== NO_PURPOSE ? { purpose } : {}) });
       if (result.placed) toast.success('Calling now. Pick up and talk to the agent; the transcript appears in Calls when it ends.');
       else toast.error(result.reason ?? 'The call was not placed.');
       onOpenChange(false);
@@ -1255,10 +1443,30 @@ function TestCallDialog({ open, onOpenChange, siteId, categories, onPlaced }) {
             <Label className="text-xs">Name the agent greets</Label>
             <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Your name" />
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Enquiry category</Label>
-            <Input value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} placeholder={categories[0] ? `e.g. ${String(categories[0]).split(' ')[0].toLowerCase()}` : 'e.g. health'} />
-          </div>
+          {purposes.length > 0 && (
+            <div className="space-y-1">
+              <Label className="text-xs">What the call is about</Label>
+              <Select value={form.purpose} onValueChange={(value) => setForm({ ...form, purpose: value })}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_PURPOSE}>An insurance enquiry (usual call)</SelectItem>
+                  {purposes.map((purpose) => (
+                    <SelectItem key={purpose.id} value={purpose.id}>
+                      {purpose.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {form.purpose === NO_PURPOSE && (
+            <div className="space-y-1">
+              <Label className="text-xs">Enquiry category</Label>
+              <Input value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} placeholder={categories[0] ? `e.g. ${String(categories[0]).split(' ')[0].toLowerCase()}` : 'e.g. health'} />
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Close

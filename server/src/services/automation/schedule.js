@@ -177,7 +177,7 @@ export const TASKS = [
   {
     id: 'calling',
     label: 'AI calling',
-    description: 'Call each new enquiry with the AI voice agent (Tata Smartflo), retry missed calls within calling hours, and send the WhatsApp and SMS follow-up.',
+    description: 'Call each new enquiry with the AI voice agent (Muktam, or Tata Smartflo with our own agent), retry missed calls within calling hours, and send the WhatsApp and SMS follow-up.',
     // The master switch for AI calls, not only the retries: an enquiry n8n forwards is called at once only
     // while this is on. Every call costs money and reaches a real person, so it starts off
     recommended: 'off',

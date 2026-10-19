@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { createApp } from '../src/app.js';
-import { _setClock, _settled, callingStatus, dialQueued, getCall, receiveEnquiry, receiveMuktam, refreshMuktamCall } from '../src/services/calling/index.js';
+import { _setClock, _settled, callingStatus, dialQueued, getCall, receiveEnquiry, receiveMuktam, refreshMuktamCall, saveProfile } from '../src/services/calling/index.js';
 import {
   fetchMuktamTranscript,
   flagsFromTags,
@@ -16,7 +16,7 @@ import {
 } from '../src/services/calling/muktam.js';
 import { _clearGenderCache, firstName, genderFromSalutation, guessGender } from '../src/services/calling/gender.js';
 import { introLine } from '../src/services/calling/intro.js';
-import { freeLines, parseEnquiry } from '../src/services/calling/rules.js';
+import { callBrief, decideEnquiry, freeLines, parseEnquiry, parsePurposes } from '../src/services/calling/rules.js';
 import { automationStore } from '../src/store/automationStore.js';
 import { _resetCalling } from '../src/store/callingStore.js';
 import { siteStore } from '../src/store/siteStore.js';
@@ -100,7 +100,7 @@ describe('calling: Muktam, pure parts', () => {
     assert.deepEqual(muktamRequest({ phone: '9876543210', callId: 'c1', name: 'Asha', category: 'Health insurance', introLine: 'You recently asked us to call you.' }), {
       phone_number: '+919876543210',
       language: 'en',
-      initial_context: { call_id: 'c1', customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently asked us to call you.' },
+      initial_context: { call_id: 'c1', customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently asked us to call you.', call_brief: '' },
     });
     assert.equal(muktamRequest({ phone: '+91 98765 43210', callId: 'c2' }).phone_number, '+919876543210');
     config.calling.muktamLanguage = 'hi';
@@ -129,6 +129,19 @@ describe('calling: Muktam, pure parts', () => {
     config.calling.muktamApiKey = '';
     assert.match((await placeMuktamCall({ phone: '1', callId: 'x' })).error, /not set up/);
     config.calling.muktamApiKey = 'key-123456';
+  });
+
+  test('the scheduler can run the calling task with Muktam alone (no Smartflo keys)', async () => {
+    const { availableIntegrations } = await import('../src/services/automation/index.js');
+    const before = { engine: config.calling.engine, token: config.calling.smartfloToken, key: config.calling.smartfloApiKey };
+    Object.assign(config.calling, { engine: 'muktam', smartfloToken: '', smartfloApiKey: '' });
+    assert.equal(availableIntegrations().calling, true, 'scheduled calls and retries must not wait for Smartflo');
+    config.calling.muktamApiKey = '';
+    assert.equal(availableIntegrations().calling, false, 'Muktam without its key cannot dial');
+    config.calling.muktamApiKey = 'key-123456';
+    config.calling.engine = 'pipeline';
+    assert.equal(availableIntegrations().calling, false, 'our own agent still needs Smartflo');
+    Object.assign(config.calling, { engine: before.engine, smartfloToken: before.token, smartfloApiKey: before.key });
   });
 
   test("the webhook's strings become one shape; an empty variable is not a value; nothing said is unanswered", () => {
@@ -192,7 +205,7 @@ describe('calling: Muktam end to end on the in-memory store', () => {
     const result = await receiveEnquiry(site, { source_table: 'health_insurance_quotes', source_id: 7, name: 'Asha', mobile: '9876543210', insurance_type: 'health' });
     assert.equal(result.placed, true);
     assert.equal(placed[0].phone_number, '+919876543210');
-    assert.deepEqual(placed[0].initial_context, { call_id: result.callId, customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently sent us an enquiry about health insurance.' });
+    assert.deepEqual(placed[0].initial_context, { call_id: result.callId, customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently sent us an enquiry about health insurance.', call_brief: '' });
     const call = await getCall(site, result.callId);
     assert.equal(call.engine, 'muktam');
     assert.equal(call.attempts[0].refId, '1001');
@@ -407,5 +420,114 @@ describe('calling: uploaded and agent leads wait for a free line', () => {
     const { placed } = await dialQueued(site);
     assert.equal(placed, 0);
     _setClock(() => SAT_NOON);
+  });
+});
+
+describe('calling: call purposes (a list called for something other than an enquiry)', () => {
+  const sent = [];
+  let site;
+  const VET = {
+    name: 'Vet clinic partnership',
+    audience: 'Owners and doctors of veterinary clinics',
+    opening: 'I am calling to see if your clinic would like to partner with us on pet insurance.',
+    brief: 'We offer clinics a referral partnership: we insure their clients\' pets and share a co-branded leaflet. Ask for a 15-minute meeting with our partnerships team.',
+  };
+
+  before(async () => {
+    _resetCalling();
+    Object.assign(config.calling, { engine: 'muktam', muktamApiKey: 'key-123456', muktamAgentId: AGENT, muktamAgentIdMale: '', callsAtOnce: 2, smartfloToken: '', smartfloApiKey: '' });
+    site = await siteStore.create({ domain: `purposes-${Date.now()}.example.com`, name: 'Acme', categories: ['Health insurance'], competitors: [] });
+    await automationStore.set(site.id, { schedules: { calling: 'continuous' } });
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith('https://base-api.muktam.online/')) {
+        sent.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ status: 'initiated', workflow_run_id: 4000 + sent.length }), { status: 200 });
+      }
+      return realFetch(url, init);
+    };
+    _setClock(() => SAT_NOON);
+  });
+
+  after(() => {
+    globalThis.fetch = realFetch;
+    _setClock();
+    Object.assign(config.calling, saved);
+  });
+
+  test('purposes are checked when saved, keep their id, and the brief says this is not an enquiry', () => {
+    const ok = parsePurposes([VET, { ...VET, id: 'kept-id', name: 'Groomers' }]);
+    assert.deepEqual(ok.purposes.map((purpose) => purpose.id), ['vet-clinic-partnership', 'kept-id']);
+    assert.match(parsePurposes([{ name: 'Vets', brief: 'too short' }]).error, /what the agent should say/);
+    assert.match(parsePurposes([{ name: 'x', brief: VET.brief }]).error, /needs a name/);
+    assert.match(parsePurposes([VET, VET]).error, /same name/);
+    assert.match(parsePurposes(Array.from({ length: 21 }, (_, i) => ({ ...VET, name: `Vets ${i}` }))).error, /At most 20/);
+    const brief = callBrief(ok.purposes[0]);
+    assert.match(brief, /^This call is about: Vet clinic partnership\. It is not a reply to an insurance enquiry\./);
+    assert.match(brief, /You are calling: Owners and doctors/);
+    assert.equal(callBrief(null), '');
+  });
+
+  test('a purpose call opens with its own line, and the categories do not stop it', () => {
+    assert.equal(introLine({ source: 'upload', reference: 'Pritesh', purpose: VET }), VET.opening);
+    assert.equal(introLine({ source: 'upload', purpose: { name: 'Groomer partnership' } }), "I'm calling about groomer partnership.");
+    const decision = decideEnquiry({ profile: { categories: ['health'] }, enabled: true, enquiry: { phone: '9876500001', category: 'vet clinic partnership' }, now: SAT_NOON, purpose: VET });
+    assert.equal(decision.action, 'call');
+  });
+
+  test('an uploaded list for a purpose reaches Muktam with the brief and the opening line', async () => {
+    await saveProfile(site, { categories: ['health'], purposes: [VET] }, null);
+    const result = await receiveEnquiry(site, { name: 'Dr Rao', mobile: '9876500002', insurance_type: 'Vet clinic partnership', source: 'upload', reference: 'Pritesh', purpose: 'vet-clinic-partnership' });
+    assert.equal(result.action, 'queued');
+    const body = sent.at(-1);
+    assert.equal(body.initial_context.intro_line, VET.opening);
+    assert.match(body.initial_context.call_brief, /Vet clinic partnership[\s\S]*15-minute meeting/);
+    const call = await getCall(site, result.callId);
+    assert.equal(call.context.purpose, 'vet-clinic-partnership');
+    assert.equal(call.context.purposeName, 'Vet clinic partnership');
+  });
+
+  test('a lead for a purpose that is no longer saved is recorded but not called', async () => {
+    const before = sent.length;
+    const result = await receiveEnquiry(site, { name: 'Dr Sen', mobile: '9876500003', source: 'upload', purpose: 'old-campaign' });
+    assert.equal(result.action, 'skip');
+    assert.match(result.reason, /"old-campaign" is not saved any more/);
+    assert.equal(sent.length, before);
+  });
+
+  test('an enquiry without a purpose is unchanged: no brief, the usual opening', async () => {
+    const result = await receiveEnquiry(site, { name: 'Asha', mobile: '9876500004', insurance_type: 'health' });
+    assert.equal(result.placed, true);
+    assert.equal(sent.at(-1).initial_context.call_brief, '');
+    assert.equal(sent.at(-1).initial_context.intro_line, 'You recently sent us an enquiry about health insurance.');
+  });
+});
+
+describe('calling: "Write with AI" for a call purpose', () => {
+  test('figures the draft adds are listed, and [placeholders] are found', async () => {
+    const { clipAtSentence, placeholdersIn, unsupportedFigures } = await import('../src/services/calling/purposeDraft.js');
+    assert.deepEqual(unsupportedFigures('A 15-minute meeting; 10% off; since 2019.', 'Founded 2019. Clinics get 1,500 leaflets.'), ['15', '10']);
+    assert.deepEqual(unsupportedFigures('Make these points:\n1. We compare plans.\n2) Ask for 20 minutes.', ''), ['20'], 'list numbering is not a figure');
+    assert.equal(clipAtSentence('First sentence here. Second one is longer and runs on', 30), 'First sentence here.', 'cut at a sentence, never mid-word');
+    assert.equal(clipAtSentence('Short.', 30), 'Short.');
+    assert.deepEqual(unsupportedFigures('1,500 leaflets', 'We print 1500 leaflets'), [], 'the same number written differently');
+    assert.deepEqual(placeholdersIn('We offer [what clinics get per referral]. Ask for [the next step].'), ['[what clinics get per referral]', '[the next step]']);
+  });
+
+  test('a purpose with an unfilled placeholder is not saved: the agent would read it out', () => {
+    const result = parsePurposes([{ name: 'Vet clinic partnership', brief: 'We offer clinics [what they get for each referral]. Ask for a short meeting with our team.' }]);
+    assert.match(result.error, /fill in \[what they get for each referral\] before saving/);
+  });
+
+  test('without a name, or without an AI provider, nothing is drafted and nothing is spent', async () => {
+    const { draftPurpose } = await import('../src/services/calling/purposeDraft.js');
+    const site = { id: 'site-x', name: 'Acme', domain: 'acme.example.com', categories: [] };
+    await assert.rejects(draftPurpose(site, { name: 'x' }), (error) => error.status === 400 && /name first/.test(error.message));
+    const provider = config.ai.provider;
+    config.ai.provider = 'none-in-tests';
+    try {
+      await assert.rejects(draftPurpose(site, { name: 'Vet clinic partnership' }), (error) => error.status === 503 && /No AI provider/.test(error.message));
+    } finally {
+      config.ai.provider = provider;
+    }
   });
 });

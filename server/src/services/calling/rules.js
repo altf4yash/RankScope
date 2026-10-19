@@ -34,7 +34,13 @@ export const DEFAULT_PROFILE = Object.freeze({
   // WhatsApp and SMS after a missed call are later work (2026-10-14): off until a site switches them on
   followups: { whatsapp: false, sms: false, whatsappTemplate: '', whatsappLanguage: 'en', smsText: '', smsTemplateId: '' },
   excludedUrls: [],
+  // Call purposes (2026-10-19): what an uploaded list is called about when it is not an enquiry, e.g. a vet
+  // clinic partnership. Written once here, picked in the panel's upload dialog, sent to the agent as its brief
+  purposes: [],
 });
+
+/** At most this many saved purposes per site, each with these limits. */
+export const PURPOSE_LIMITS = { count: 20, name: 60, audience: 120, opening: 200, brief: 1500 };
 
 const clip = (value, max) => String(value ?? '').trim().slice(0, max);
 const isZone = (zone) => {
@@ -126,7 +132,58 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
     next.followups = followups;
   }
   if (has('excludedUrls')) next.excludedUrls = [...new Set((Array.isArray(body.excludedUrls) ? body.excludedUrls : []).map((url) => clip(url, 2000)).filter(Boolean))].slice(0, 2000);
+  if (has('purposes')) {
+    const parsed = parsePurposes(body.purposes);
+    if (parsed.error) return { error: parsed.error };
+    next.purposes = parsed.purposes;
+  }
   return { profile: next };
+}
+
+/** "Vet clinic partnership" → "vet-clinic-partnership". Pure. */
+const slug = (text) => String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+
+/**
+ * The saved call purposes, checked. A purpose keeps its id once saved (calls and uploads refer to it), a new
+ * one gets one from its name. Returns `{ purposes }` or `{ error }` in words. Pure.
+ */
+export function parsePurposes(list) {
+  if (!Array.isArray(list)) return { error: 'Purposes are a list.' };
+  if (list.length > PURPOSE_LIMITS.count) return { error: `At most ${PURPOSE_LIMITS.count} call purposes.` };
+  const purposes = [];
+  for (const item of list) {
+    const name = clip(item?.name, PURPOSE_LIMITS.name);
+    const brief = clip(item?.brief, PURPOSE_LIMITS.brief);
+    if (name.length < 3) return { error: 'Each call purpose needs a name, e.g. "Vet clinic partnership".' };
+    if (brief.length < 30) return { error: `"${name}": describe what the agent should say and ask for (at least a couple of sentences).` };
+    // "Write with AI" leaves [what we offer] where a fact is needed; the agent would read it out as written
+    const placeholder = `${clip(item?.opening, PURPOSE_LIMITS.opening)}\n${brief}`.match(/\[[^\]\n]{2,120}\]/);
+    if (placeholder) return { error: `"${name}": fill in ${placeholder[0]} before saving. The agent says the brief as written.` };
+    const given = clip(item?.id, 40);
+    let id = /^[a-z0-9-]{1,40}$/.test(given) ? given : slug(name) || 'purpose';
+    for (let n = 2; purposes.some((purpose) => purpose.id === id); n += 1) id = `${slug(name).slice(0, 36) || 'purpose'}-${n}`;
+    purposes.push({ id, name, audience: clip(item?.audience, PURPOSE_LIMITS.audience), opening: clip(item?.opening, PURPOSE_LIMITS.opening), brief });
+  }
+  if (new Set(purposes.map((purpose) => purpose.name.toLowerCase())).size !== purposes.length) return { error: 'Two call purposes have the same name.' };
+  return { purposes };
+}
+
+/** The saved purpose with this id, or null. Pure. */
+export const purposeFor = (profile, id) => (id ? (resolveProfile(profile).purposes ?? []).find((purpose) => purpose.id === id) ?? null : null);
+
+/**
+ * What the agent is told about a purpose call, in one block it can follow ({{call_brief}} for Muktam, a
+ * section of the instructions for our own agent). Pure.
+ */
+export function callBrief(purpose) {
+  if (!purpose) return '';
+  return [
+    `This call is about: ${purpose.name}. It is not a reply to an insurance enquiry.`,
+    purpose.audience ? `You are calling: ${purpose.audience}.` : null,
+    purpose.brief,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 /**
@@ -183,7 +240,7 @@ export function nextOpening(profile, from = new Date()) {
  * @param {{ profile, enabled, enquiry: { phone, category }, recent: object[], now }} input
  *   `recent` is this site's calls; `enabled` is the Automation switch (and not paused).
  */
-export function decideEnquiry({ profile, enabled, enquiry, recent = [], now = new Date() }) {
+export function decideEnquiry({ profile, enabled, enquiry, recent = [], now = new Date(), purpose = null }) {
   const resolved = resolveProfile(profile);
   const phone = normalizePhone(enquiry?.phone);
   if (!phone) return { action: 'skip', reason: 'No valid Indian mobile number in the enquiry.' };
@@ -197,7 +254,8 @@ export function decideEnquiry({ profile, enabled, enquiry, recent = [], now = ne
 
   if (!enabled) return { action: 'skip', reason: 'AI calling is off for this site (Settings → Automation → AI calling).' };
   const category = String(enquiry?.category ?? '').trim().toLowerCase();
-  if (resolved.categories.length && !resolved.categories.includes(category)) {
+  // A purpose call (a partnership list) is not an insurance enquiry: the categories do not apply to it
+  if (!purpose && resolved.categories.length && !resolved.categories.includes(category)) {
     return { action: 'skip', reason: `Enquiries about "${category || 'no category'}" are not called (Calling → Settings → Categories).` };
   }
   const at = nextOpening(resolved, now);
@@ -358,6 +416,8 @@ export function parseEnquiry(body = {}) {
       ['title', clip(pick('title'), 190)],
       ['reference', clip(pick('reference', 'reference_name', 'lead_by'), 100)],
       ['salutation', clip(pick('salutation', 'title_prefix'), 10)],
+      // A saved call purpose's id (Calling → Settings → Call purposes), chosen in the panel's upload dialog
+      ['purpose', clip(pick('purpose', 'purpose_id', 'purposeId'), 40)],
     ].filter(([, value]) => value),
   );
   return {

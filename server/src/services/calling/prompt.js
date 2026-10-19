@@ -45,13 +45,29 @@ export function callRules({ fallbackLine }) {
  * The full instructions for one call on the realtime engine: who it is, the rules, and the knowledge
  * passages chosen for this call (`knowledgeForCall`), numbered so a transcript check can point at them.
  */
-export function realtimeInstructions({ brandName, agentName, customerName, categoryLabel, message, fallbackLine, passages }) {
+/**
+ * Who the agent is and why it is calling: a reply to an enquiry, or a saved call purpose's brief (a
+ * partnership pitch to a vet clinic, say), which the person never asked for. Pure.
+ */
+function whyCalling({ brandName, agentName, customerName, categoryLabel, message, brief = '' }) {
+  const who = `You are ${agentName || 'the AI assistant'} calling on behalf of ${brandName}, on a phone call with ${customerName || 'a person'}`;
+  if (brief) {
+    return [
+      `${who}.`,
+      'THIS CALL (follow it; the person did not send us an enquiry)',
+      brief,
+      message ? `Notes we have about them: "${message}"` : '',
+    ];
+  }
+  return [`${who} who sent an enquiry${categoryLabel ? ` about ${categoryLabel}` : ''}.`, message ? `What they wrote in the enquiry: "${message}"` : ''];
+}
+
+export function realtimeInstructions({ brandName, agentName, customerName, categoryLabel, message, fallbackLine, passages, brief = '' }) {
   const knowledge = passages.length
     ? passages.map((passage, index) => `[${index + 1}] ${passage.title ? `${passage.title} — ` : ''}${passage.text}`).join('\n')
     : '(empty: say the fallback line for every question about products, prices or terms)';
   return [
-    `You are ${agentName || 'the AI assistant'} calling on behalf of ${brandName}, on a phone call with ${customerName || 'a person'} who sent an enquiry${categoryLabel ? ` about ${categoryLabel}` : ''}.`,
-    message ? `What they wrote in the enquiry: "${message}"` : '',
+    ...whyCalling({ brandName, agentName, customerName, categoryLabel, message, brief }),
     '',
     'RULES',
     list(callRules({ fallbackLine })),
@@ -67,10 +83,9 @@ export function realtimeInstructions({ brandName, agentName, customerName, categ
  * The pipeline engine's system prompt: the same rules, but the knowledge arrives per question from the
  * lookup, which code runs before Claude sees the question (the voice agent's own loop).
  */
-export function pipelineSystem({ brandName, agentName, customerName, categoryLabel, message, fallbackLine }) {
+export function pipelineSystem({ brandName, agentName, customerName, categoryLabel, message, fallbackLine, brief = '' }) {
   return [
-    `You are ${agentName || 'the AI assistant'} calling on behalf of ${brandName}, on a phone call with ${customerName || 'a person'} who sent an enquiry${categoryLabel ? ` about ${categoryLabel}` : ''}.`,
-    message ? `What they wrote in the enquiry: "${message}"` : '',
+    ...whyCalling({ brandName, agentName, customerName, categoryLabel, message, brief }),
     '',
     'RULES',
     list(callRules({ fallbackLine })),

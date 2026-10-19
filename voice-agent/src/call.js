@@ -197,8 +197,15 @@ export function handleCall(smartflo, deps = {}) {
     later(limit + HARD_STOP_AFTER_MS, () => hangUp('time limit'));
   }
 
-  smartflo.on('message', (raw) => {
-    const message = parseMessage(raw);
+  let heard = 0;
+  smartflo.on('message', (raw, isBinary) => {
+    const message = isBinary ? null : parseMessage(raw);
+    // What Smartflo sends before a call starts, so a stream that never starts can be read in the log
+    if (!state.start && heard < 5) {
+      heard += 1;
+      const text = isBinary ? `[binary, ${raw.length} bytes]` : String(raw).replace(/"payload":"[^"]{40,}"/, '"payload":"…"').slice(0, 400);
+      log.info?.(`before start, message ${heard}: ${text}`);
+    }
     if (!message) return;
     if (message.event === 'start') onStart(message);
     else if (message.event === 'media' && message.media?.payload) state.engine?.onMedia(message.media.payload);
