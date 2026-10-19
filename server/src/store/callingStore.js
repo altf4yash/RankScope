@@ -44,6 +44,8 @@ const calls = defineTable({
     recordingUrl: { column: 'recording_url' },
     // Where the enquiry came from and how it was greeted (migration 026)
     context: { column: 'context', type: 'json', fallback: {} },
+    // When the review agent read it (migration 028), so no call is reviewed twice
+    reviewedAt: { column: 'reviewed_at', type: 'datetime' },
     createdBy: { column: 'created_by' },
     createdAt: { column: 'created_at', type: 'datetime' },
     updatedAt: { column: 'updated_at', type: 'datetime' },
@@ -67,11 +69,32 @@ const knowledge = defineTable({
   },
 });
 
-const fresh = () => ({ profiles: profiles.memory(), calls: calls.memory(), knowledge: knowledge.memory() });
+/** What the review agent proposes (migration 028): a brief to accept, a Muktam rule to paste, or a hint. */
+const suggestions = defineTable({
+  table: 'calling_suggestions',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    kind: { column: 'kind' },
+    target: { column: 'target' },
+    title: { column: 'title' },
+    problem: { column: 'problem' },
+    evidence: { column: 'evidence', type: 'json', fallback: [] },
+    change: { column: 'change_data', type: 'json', fallback: {} },
+    status: { column: 'status' },
+    costUsd: { column: 'cost_usd', type: 'number' },
+    decidedBy: { column: 'decided_by' },
+    decidedAt: { column: 'decided_at', type: 'datetime' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const fresh = () => ({ profiles: profiles.memory(), calls: calls.memory(), knowledge: knowledge.memory(), suggestions: suggestions.memory() });
 let active = fresh();
 
 export function useMySqlCalling(pool) {
-  active = { profiles: profiles.mysql(pool), calls: calls.mysql(pool), knowledge: knowledge.mysql(pool) };
+  active = { profiles: profiles.mysql(pool), calls: calls.mysql(pool), knowledge: knowledge.mysql(pool), suggestions: suggestions.mysql(pool) };
 }
 
 /** For tests: fresh in-memory tables. */
@@ -85,4 +108,5 @@ export const callingStore = {
   profiles: proxy('profiles'),
   calls: proxy('calls'),
   knowledge: proxy('knowledge'),
+  suggestions: proxy('suggestions'),
 };

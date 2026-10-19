@@ -504,7 +504,12 @@ describe('calling: call purposes (a list called for something other than an enqu
 
 describe('calling: "Write with AI" for a call purpose', () => {
   test('figures the draft adds are listed, and [placeholders] are found', async () => {
-    const { clipAtSentence, placeholdersIn, unsupportedFigures } = await import('../src/services/calling/purposeDraft.js');
+    const { clipAtSentence, placeholdersIn, unbracket, unsupportedFigures } = await import('../src/services/calling/purposeDraft.js');
+    // A draft is always savable: a [gap] the model left anyway loses its brackets and is listed instead
+    const fixed = unbracket('Ask for a short call to discuss [what the partnership would involve for the clinic] with our team.');
+    assert.equal(fixed.text, 'Ask for a short call to discuss what the partnership would involve for the clinic with our team.');
+    assert.deepEqual(fixed.gaps, ['what the partnership would involve for the clinic']);
+    assert.equal(parsePurposes([{ name: 'Vet clinic partnership', brief: fixed.text }]).error, undefined, 'the draft saves as it is');
     assert.deepEqual(unsupportedFigures('A 15-minute meeting; 10% off; since 2019.', 'Founded 2019. Clinics get 1,500 leaflets.'), ['15', '10']);
     assert.deepEqual(unsupportedFigures('Make these points:\n1. We compare plans.\n2) Ask for 20 minutes.', ''), ['20'], 'list numbering is not a figure');
     assert.equal(clipAtSentence('First sentence here. Second one is longer and runs on', 30), 'First sentence here.', 'cut at a sentence, never mid-word');

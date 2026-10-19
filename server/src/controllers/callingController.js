@@ -10,12 +10,14 @@ import {
   listKnowledge,
   lookup,
   receiveEnquiry,
-  refreshMuktamCall,
   removeKnowledge,
   saveProfile,
+  syncCall,
+  syncPending,
   updateKnowledge,
 } from '../services/calling/index.js';
 import { draftPurpose } from '../services/calling/purposeDraft.js';
+import { decideSuggestion, listSuggestions, runReview } from '../services/calling/review.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -73,9 +75,32 @@ export const callingController = {
     res.json(await cancelCall(site, req.params.callId, req.actor));
   },
 
-  /** POST /calls/:callId/refresh — download a finished Muktam call's transcript again and fill what is empty. */
-  async refresh(req, res) {
-    res.json({ call: await refreshMuktamCall(await findSite(req.params.id), req.params.callId, req.actor) });
+  /**
+   * POST /calls/:callId/sync (and the older /refresh) — read a finished Muktam call again where something is
+   * missing, and send its panel remark if it never arrived. `{ call, done }`, `done` in words.
+   */
+  async sync(req, res) {
+    res.json(await syncCall(await findSite(req.params.id), req.params.callId, req.actor));
+  },
+
+  /** GET /suggestions — what the review agent proposes, open ones first. */
+  async suggestions(req, res) {
+    res.json({ suggestions: await listSuggestions(await findSite(req.params.id)) });
+  },
+
+  /** POST /review — "Review now": read the answered calls not read yet and propose fixes. */
+  async review(req, res) {
+    res.json(await runReview(await findSite(req.params.id), { actor: req.actor }));
+  },
+
+  /** POST /suggestions/:suggestionId/(accept|done|dismiss) */
+  async decide(req, res) {
+    res.json({ suggestion: await decideSuggestion(await findSite(req.params.id), req.params.suggestionId, req.params.action, req.actor) });
+  },
+
+  /** POST /sync — every recent panel remark that has not arrived, sent again (the page's Sync button). */
+  async syncAll(req, res) {
+    res.json(await syncPending(await findSite(req.params.id), req.actor));
   },
 
   /** POST /test `{ phone, name?, category?, purpose? }` — a real call to a person's own phone, any time. */

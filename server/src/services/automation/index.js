@@ -31,6 +31,7 @@ import { runAlerts } from '../alerts/index.js';
 import { collectBlocker, collectResults } from '../marketing/dashboard/collect.js';
 import { publishingStore } from '../../store/publishingStore.js';
 import { canDial, runCalling } from '../calling/index.js';
+import { runReview } from '../calling/review.js';
 import { estimateMonthly, monthStart, planFor, taskById } from './schedule.js';
 
 /**
@@ -229,6 +230,12 @@ const RUNNERS = {
   },
   // Retries that are due, and calls Smartflo never reported on. New enquiries are called as they arrive
   calling: (site) => runCalling(site),
+  callingreview: async (site) => {
+    if (!isAiConfigured()) return skip('no AI provider is set up (Settings → AI)');
+    const result = await runReview(site, { actor: agentActor('call-review-agent') });
+    if (!result.reviewed) return skip('no new answered calls to review');
+    return `read ${result.reviewed} call(s): ${result.created} new suggestion(s), ${result.updated} updated`;
+  },
   linkcheck: async (site) => {
     const tracked = (await metricsStore.links.find({ siteId: site.id })).filter((link) => link.url && ['live', 'submitted'].includes(link.status));
     if (!tracked.length) return skip('no live or submitted links with a URL yet');

@@ -1416,3 +1416,27 @@ proposed and not built.
   settings) sat under the assistant's floating button: `<main>` now has `pb-24` app-wide. 809 + 16 tests pass. The Settings tab
   then got Settings' own save pattern (`AppSettingsPage`): no Save button until something changes, then a bar stuck to the bottom
   (`bottom-20`, clear of the assistant) with "N unsaved changes", Discard and Save; the form restarts from what the server kept.
+- **2026-10-19 (AI calling: Sync, a draft that always saves, and the call review agent)**, branch `feature/calling-sync`:
+  - **Sync.** A panel remark was sent once, when an answered call closed; when n8n refused it ("No panel remark address…") it
+    was never sent again. Calling's "Refresh" is now **Sync** (`syncPending`: every recent remark not `sent`, oldest first, at most
+    20, stopping at the first refusal every other would share), and a call's "Read again from Muktam" is **Sync** too
+    (`syncCall`: rereads what Muktam left empty, then resends the remark). A remark that arrived is never sent twice
+    (`remarkPending`); remarks now name the call purpose. `/calls/:id/refresh` stays as an alias.
+  - **Write with AI never blocks saving.** It used to leave `[gaps]` for the offer, which `parsePurposes` refuses, so a fresh
+    draft could not be saved (the user's words: "flaws and bugs"). The draft now stays general where a fact is unknown ("our team
+    will share the details") and lists the gaps as "You may want to add"; a bracket the model writes anyway is removed by code
+    (`unbracket`) and listed. Brackets typed by a person are still refused.
+  - **The call review agent** (`calling/review.js`, migration 028: `calling_suggestions`, `calling_calls.reviewed_at`): it reads
+    the newest 8 answered calls not read yet (14 days) in one AI call and proposes fixes on AI calling → **Suggestions**: a
+    purpose's brief (before/after, **Accept** saves it, refused if the brief was edited since), a rule for Muktam's prompt (copy,
+    paste, Mark as done: Muktam has no API for its prompt) or a hint. Code owns the checks (`cleanFindings`): evidence lines are
+    copied from the stored transcript by number (a finding without real lines is dropped), a new brief must pass
+    `parsePurposes` and add no figure that is in neither the old brief nor the brand digest, a problem still open or dismissed
+    (60 days, `sameProblem`) is not raised again, and one accepted/done only when a call made after the fix shows it, kept with
+    only that later proof and marked "Still happening after the fix of …" (`change.recurring`: the fix did not work, or a Muktam
+    rule marked done was never published); one open brief suggestion per purpose (updated in place). Each call is read once. "Review now" and a daily Automation task
+    `callingreview` (off by default, ~$0.02). Accept is admin (policy). Live on Dr Yash's real transcript: 9s, two findings
+    (the fallback line misused, the misheard "बताइए"); "talked to the vet as a pet owner" was missed in that pass.
+  - Migration 028 first ran on the dev DB with a column named `change` (reserved in MySQL; the table store does not quote
+    column names) and was then edited, so the dev DB's table, column and `schema_migrations` row were dropped and it reapplied
+    as `change_data`. It had run nowhere else. 821 + 16 tests pass.

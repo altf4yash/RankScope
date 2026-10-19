@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { createApp } from '../src/app.js';
 import { starterWorkflow } from '../src/integrations/n8n/workflow.js';
-import { backendSettings, saveProfile, sendFollowups } from '../src/services/calling/index.js';
+import { backendSettings, remarkFor, remarkPending, saveProfile, sendFollowups, syncCall, syncPending } from '../src/services/calling/index.js';
 import { auditStore } from '../src/store/auditStore.js';
 import { connectWithToken } from '../src/services/marketing/publishing/connections.js';
 import { _resetVaultKey } from '../src/services/vault/index.js';
@@ -175,5 +175,55 @@ describe('calling: follow-ups through a stand-in n8n', () => {
     } finally {
       server.close();
     }
+  });
+
+  test('Sync sends a remark that never reached the panel, once, and says what it did', async () => {
+    const call = await callingStore.calls.insert({
+      siteId: site.id, source: 'n8n', direction: 'outbound', name: 'Dr Rao', phone: '9876500011', category: 'vet clinic partnership',
+      enquiryRef: 'quotes:1441', status: 'completed', outcome: 'callback', summary: 'Wants a follow-up call.', engine: 'muktam',
+      context: { purposeName: 'Vet clinic partnership' }, attempts: [{ n: 1, callbackTime: 'Wednesday 2pm' }],
+      followups: [{ channel: 'remark', status: 'failed', error: 'No panel remark address in the Calling settings node of the n8n workflow.' }],
+    });
+    assert.equal(remarkPending(call), true);
+    assert.equal(remarkFor(call), 'AI call (muktam): callback. Wants a follow-up call. Purpose: Vet clinic partnership. Callback: Wednesday 2pm.');
+
+    const first = await syncCall(site, call.id, { username: 'tester' });
+    assert.deepEqual(first.done, ['Remark sent to the panel.']);
+    assert.equal(seen.at(-1).type, 'result');
+    assert.equal(seen.at(-1).call.enquiryRef, 'quotes:1441');
+    assert.equal(first.call.followups.at(-1).status, 'sent');
+    assert.equal(remarkPending(first.call), false);
+
+    const before = seen.length;
+    const second = await syncCall(site, call.id, null);
+    assert.deepEqual(second.done, ['Nothing to sync: this call is up to date.']);
+    assert.equal(seen.length, before, 'a remark that arrived is never sent twice');
+  });
+
+  test("Sync on the page sends every recent pending remark; a test call or one still ringing has none", async () => {
+    const base = { siteId: site.id, source: 'n8n', direction: 'outbound', phone: '9876500012', status: 'completed', outcome: 'interested', summary: 'Wants a quote.', attempts: [] };
+    await callingStore.calls.insert({ ...base, name: 'A', enquiryRef: 'quotes:1', followups: [{ channel: 'remark', status: 'skipped', error: 'n8n was not connected' }] });
+    await callingStore.calls.insert({ ...base, name: 'B', enquiryRef: 'quotes:2', followups: [] });
+    await callingStore.calls.insert({ ...base, name: 'Test', enquiryRef: null, source: 'test', followups: [] });
+    await callingStore.calls.insert({ ...base, name: 'Ringing', enquiryRef: 'quotes:3', status: 'dialing', followups: [] });
+    const result = await syncPending(site, { username: 'tester' });
+    assert.equal(result.pending, 2);
+    assert.equal(result.sent, 2);
+    assert.equal(result.left, 0);
+    assert.equal((await syncPending(site, null)).pending, 0, 'nothing left the second time');
+  });
+});
+
+describe('calling: Sync when n8n is not set up', () => {
+  test('stops at the first remark and says why, instead of failing twenty times', async () => {
+    const site = await siteStore.create({ domain: `nosync-${Date.now()}.example.com`, name: 'Acme', categories: [], competitors: [] });
+    const base = { siteId: site.id, source: 'n8n', direction: 'outbound', phone: '9876500013', status: 'completed', outcome: 'interested', attempts: [], followups: [] };
+    for (const n of [1, 2, 3]) await callingStore.calls.insert({ ...base, name: `N${n}`, enquiryRef: `quotes:${n}` });
+    const result = await syncPending(site, null);
+    assert.equal(result.pending, 3);
+    assert.equal(result.sent, 0);
+    assert.equal(result.failed, 1, 'one try is enough to know');
+    assert.equal(result.left, 3);
+    assert.match(result.reason, /n8n/i);
   });
 });

@@ -95,6 +95,10 @@ const SOURCE_LABELS = {
   upload: 'Uploaded by an advisor',
   agent: 'Added by an advisor',
 };
+/** A finished call from a panel enquiry whose remark has not reached the panel (as the server decides it). */
+const remarkPending = (call) =>
+  call.status === 'completed' && Boolean(call.enquiryRef) && [...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark')?.status !== 'sent';
+
 function sourceLabel(call) {
   const context = call.context ?? {};
   // A call purpose (a partnership list) is named, so the outcome is read against what was pitched
@@ -150,12 +154,19 @@ function SiteCalling({ siteId, sites }) {
   const [error, setError] = useState(null);
   const [tab, setTab] = useState('calls');
   const [testOpen, setTestOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
 
   const load = useCallback(async () => {
     try {
-      const [next, list] = await Promise.all([api.calling(siteId), api.callingCalls(siteId)]);
+      const [next, list, proposed] = await Promise.all([
+        api.calling(siteId),
+        api.callingCalls(siteId),
+        // The review agent's suggestions; the page still works if they cannot be read
+        api.callingSuggestions(siteId).catch(() => ({ suggestions: [] })),
+      ]);
       setStatus(next);
       setCalls(list.calls);
+      setSuggestions(proposed.suggestions ?? []);
       setError(null);
     } catch (err) {
       setError(err.message);
@@ -166,6 +177,23 @@ function SiteCalling({ siteId, sites }) {
     remember(siteId);
     load();
   }, [siteId, load]);
+
+  // Sync: resend every recent panel remark that has not arrived, then reload what the page shows
+  const [syncing, setSyncing] = useState(false);
+  const syncAll = async () => {
+    setSyncing(true);
+    try {
+      const result = await api.syncCalling(siteId);
+      if (!result.pending) toast.success('Up to date: every call result has reached the panel.');
+      else if (!result.left) toast.success(`${result.sent} ${result.sent === 1 ? 'remark' : 'remarks'} sent to the panel.`);
+      else toast.error(`${result.sent ? `${result.sent} sent, ` : ''}${result.left} still waiting: ${result.reason ?? 'n8n did not take them'}`);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSyncing(false);
+      load();
+    }
+  };
 
   const title = (
     <PageTitle
@@ -187,8 +215,8 @@ function SiteCalling({ siteId, sites }) {
               </SelectContent>
             </Select>
           )}
-          <Button size="sm" variant="outline" onClick={load}>
-            <RefreshCw className="size-3.5" /> Refresh
+          <Button size="sm" variant="outline" needs="write" onClick={syncAll} disabled={syncing}>
+            {syncing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Sync
           </Button>
           <Button size="sm" needs="approve" onClick={() => setTestOpen(true)} disabled={!status?.canDial}>
             <Phone className="size-3.5" /> Test call
@@ -220,6 +248,7 @@ function SiteCalling({ siteId, sites }) {
   }
 
   const flagged = calls.filter((call) => call.flags?.length).length;
+  const openSuggestions = suggestions.filter((item) => item.status === 'open').length;
 
   return (
     <div className="space-y-4">
@@ -249,6 +278,7 @@ function SiteCalling({ siteId, sites }) {
       <div className="flex flex-wrap items-center gap-1.5" role="tablist">
         {[
           ['calls', `Calls (${calls.length})`],
+          ['suggestions', 'Suggestions'],
           ['knowledge', `Knowledge (${status.knowledge.total})`],
           ['settings', 'Settings'],
           ['setup', 'Setup'],
@@ -259,14 +289,18 @@ function SiteCalling({ siteId, sites }) {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={cn('rounded-md px-2.5 py-1 text-[13px]', tab === id ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground')}
+            className={cn('inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px]', tab === id ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground')}
           >
             {label}
+            {id === 'suggestions' && openSuggestions > 0 && (
+              <span className="rounded-full bg-primary px-1.5 text-[11px] font-medium leading-4 text-primary-foreground">{openSuggestions}</span>
+            )}
           </button>
         ))}
       </div>
 
       {tab === 'calls' && <CallsTab siteId={siteId} calls={calls} onChange={load} />}
+      {tab === 'suggestions' && <SuggestionsTab siteId={siteId} suggestions={suggestions} calls={calls} purposes={status.profile?.purposes ?? []} onChange={load} />}
       {tab === 'knowledge' && <KnowledgeTab siteId={siteId} onChange={load} />}
       {tab === 'settings' && <SettingsTab siteId={siteId} profile={status.profile} onSaved={load} />}
       {tab === 'setup' && <SetupTab siteId={siteId} status={status} />}
@@ -321,13 +355,14 @@ function CallsTab({ siteId, calls, onChange }) {
   const rows = useMemo(() => calls.filter((call) => filter === 'all' || call.status === filter), [calls, filter]);
   const listened = calls.find((call) => call.id === listening) ?? null;
 
+  // Sync: read a Muktam call again where something is missing, and resend a panel remark that never arrived
   const refresh = async (call) => {
     setBusy(`${call.id}:refresh`);
     try {
-      const { call: updated } = await api.refreshCall(siteId, call.id);
-      const error = reportOf(updated)?.transcriptError;
-      if (error) toast.error(error);
-      else toast.success(updated.summary ? 'Transcript and summary read from Muktam.' : 'Transcript read from Muktam.');
+      const { done } = await api.syncCall(siteId, call.id);
+      const message = done.join(' ');
+      if (/not sent|^Muktam:/.test(message)) toast.error(message);
+      else toast.success(message);
       await onChange();
     } catch (err) {
       toast.error(err.message);
@@ -534,7 +569,7 @@ function CallMediaDialog({ call, onOpenChange, onRefresh, refreshing }) {
               <div className="flex flex-wrap gap-2">
                 {canReadAgain && (
                   <Button size="sm" needs="write" onClick={onRefresh} disabled={refreshing}>
-                    {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Read it from Muktam
+                    {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Sync
                   </Button>
                 )}
                 {transcriptUrl && (
@@ -567,6 +602,8 @@ function CallDetail({ call, onListen, onRefresh, refreshing }) {
   const emptyFromMuktam = (reported?.missing ?? []).filter((key) => MUKTAM_FIELD[key]).map((key) => MUKTAM_FIELD[key]);
   const written = reported?.writtenByRankScope ?? [];
   const canReadAgain = muktamDone && webLink(reported?.transcriptUrl) && (!lines || !call.summary || !call.language);
+  // Sync also resends a panel remark that never arrived (server: remarkPending)
+  const canSync = canReadAgain || remarkPending(call);
   return (
     <div className="grid gap-4 text-[13px] lg:grid-cols-3">
       <div className="min-w-0 space-y-3 lg:col-span-2">
@@ -615,7 +652,7 @@ function CallDetail({ call, onListen, onRefresh, refreshing }) {
           </div>
         )}
         {reported?.transcriptError && <p className="text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-400">{reported.transcriptError}</p>}
-        {hasMedia(call) || canReadAgain ? (
+        {hasMedia(call) || canSync ? (
           <div className="flex flex-wrap gap-2">
             {hasMedia(call) && (
               <Button size="sm" variant="outline" onClick={onListen}>
@@ -624,9 +661,9 @@ function CallDetail({ call, onListen, onRefresh, refreshing }) {
                 {lines ? `transcript (${lines} lines)` : recordingUrl ? '' : 'Transcript'}
               </Button>
             )}
-            {canReadAgain && (
+            {canSync && (
               <Button size="sm" variant="ghost" needs="write" onClick={onRefresh} disabled={refreshing}>
-                {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Read again from Muktam
+                {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Sync
               </Button>
             )}
           </div>
@@ -883,6 +920,182 @@ function KnowledgeTab({ siteId, onChange }) {
 // ---------------------------------------------------------------------------------------------------
 // Settings
 
+// ---------------------------------------------------------------------------------------------------
+// Suggestions (the call review agent)
+
+const SUGGESTION_KIND = { brief: 'Brief', muktam: "Muktam's prompt", hint: 'To consider' };
+/** "19 Oct" in the viewer's own time. */
+const formatDay = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+const SUGGESTION_STATUS = { accepted: 'Accepted', done: 'Done', dismissed: 'Dismissed' };
+
+/**
+ * What the review agent proposes after reading answered calls: a better brief (Accept saves it), a rule for
+ * Muktam's prompt (copy it there, then mark it done), or something to consider. Each shows the problem and
+ * the transcript lines that prove it.
+ */
+function SuggestionsTab({ siteId, suggestions, purposes, onChange }) {
+  const [reviewing, setReviewing] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const open = suggestions.filter((item) => item.status === 'open');
+  const decided = suggestions.filter((item) => item.status !== 'open');
+
+  const review = async () => {
+    setReviewing(true);
+    try {
+      const result = await api.reviewCalls(siteId);
+      if (!result.reviewed) toast.info('No new answered calls to review. Each call is read once.');
+      else if (!result.created && !result.updated) toast.success(`Read ${result.reviewed} ${result.reviewed === 1 ? 'call' : 'calls'}: nothing to fix.`);
+      else toast.success(`Read ${result.reviewed} ${result.reviewed === 1 ? 'call' : 'calls'}: ${result.created} new ${result.created === 1 ? 'suggestion' : 'suggestions'}${result.updated ? `, ${result.updated} updated` : ''}.`);
+      await onChange();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setReviewing(false);
+    }
+  };
+
+  const decide = async (item, action) => {
+    setBusy(`${item.id}:${action}`);
+    try {
+      await api.decideCallingSuggestion(siteId, item.id, action);
+      if (action === 'accept') toast.success('Saved into the purpose. The next call uses it.');
+      await onChange();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <Panel>
+        <PanelHeader
+          title="Suggestions"
+          info={null}
+          description="The review agent reads answered calls, finds where the agent went wrong, and proposes a fix with the lines that show it. Nothing changes until you accept."
+          actions={
+            <Button size="sm" variant="outline" needs="write" onClick={review} disabled={reviewing}>
+              {reviewing ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Review now
+            </Button>
+          }
+        />
+        <p className="px-4 py-3 text-xs text-muted-foreground">
+          Review now reads the answered calls not read yet (up to 8, about a cent). To review every day,{' '}
+          <Link to={`/settings/${siteId}`} className="underline underline-offset-2">
+            turn on "Review AI calls" in Settings → Automation
+          </Link>
+          .
+        </p>
+      </Panel>
+
+      {!open.length && <p className="px-1 text-[13px] text-muted-foreground">No open suggestions. After a few answered calls, press Review now.</p>}
+      {open.map((item) => (
+        <SuggestionCard key={item.id} item={item} purposes={purposes} busy={busy} onDecide={(action) => decide(item, action)} />
+      ))}
+
+      {decided.length > 0 && (
+        <div className="space-y-2 pt-2">
+          <div className="px-1 text-xs font-medium text-muted-foreground">Decided</div>
+          {decided.slice(0, 15).map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[13px]">
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="text-muted-foreground">{SUGGESTION_KIND[item.kind]}:</span> {item.title}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {SUGGESTION_STATUS[item.status] ?? item.status}
+                {item.decidedBy ? ` by ${item.decidedBy}` : ''} · {timeAgo(item.decidedAt ?? item.updatedAt)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SuggestionCard({ item, purposes, busy, onDecide }) {
+  const purpose = item.kind === 'brief' ? purposes.find((entry) => entry.id === item.target) : null;
+  const working = (action) => busy === `${item.id}:${action}`;
+  return (
+    <Panel>
+      <div className="space-y-3 p-4 text-[13px]">
+        <div className="space-y-1">
+          <div className="text-xs font-medium text-primary">
+            {SUGGESTION_KIND[item.kind]}
+            {purpose ? `: ${purpose.name}` : ''}
+          </div>
+          <div className="font-medium [overflow-wrap:anywhere]">{item.title}</div>
+          {item.problem && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.problem}</p>}
+        </div>
+
+        {item.change?.recurring && (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 [overflow-wrap:anywhere] dark:bg-amber-950/40 dark:text-amber-300">
+            Still happening after the fix of {formatDay(item.change.recurring.since)} (&quot;{item.change.recurring.title}&quot;).{' '}
+            {item.kind === 'muktam' || item.change.recurring.status === 'done'
+              ? 'Check the rule was pasted into Muktam and the workflow published.'
+              : 'The accepted fix was not enough on these later calls.'}
+          </p>
+        )}
+
+        {(item.evidence ?? []).length > 0 && (
+          <div className="space-y-2">
+            {item.evidence.map((proof, index) => (
+              <div key={index} className="rounded-md border-l-2 border-amber-400 bg-muted/40 px-3 py-2">
+                <div className="mb-1 text-xs text-muted-foreground">
+                  From the call with {proof.name ?? 'a customer'}
+                  {proof.at ? `, ${formatDay(proof.at)}` : ''}
+                </div>
+                {proof.lines.map((line) => (
+                  <p key={line.n} className="[overflow-wrap:anywhere]">
+                    <span className="mr-1.5 text-xs font-medium text-muted-foreground">{line.role === 'agent' ? 'Agent' : 'Person'}</span>
+                    {line.text}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {item.kind === 'brief' && (
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div className="min-w-0 space-y-1">
+              <div className="text-xs font-medium text-muted-foreground">Brief now</div>
+              <div className="max-h-64 overflow-y-auto rounded-md border p-2 text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{item.change?.before}</div>
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Suggested brief</div>
+              <div className="max-h-64 overflow-y-auto rounded-md border border-emerald-300 p-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-emerald-800">{item.change?.after}</div>
+            </div>
+          </div>
+        )}
+        {item.kind === 'muktam' && (
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">Add to Muktam&apos;s agent prompt, {item.change?.where}. Muktam has no API for its prompt: paste it there, publish, then mark it done.</p>
+            <CopyLine label="Rule to add" value={item.change?.text ?? ''} />
+          </div>
+        )}
+        {item.kind === 'hint' && <p className="rounded-md border p-2 [overflow-wrap:anywhere]">{item.change?.text}</p>}
+
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button size="sm" variant="ghost" needs="write" disabled={Boolean(busy)} onClick={() => onDecide('dismiss')}>
+            {working('dismiss') && <Loader2 className="size-3.5 animate-spin" />} Dismiss
+          </Button>
+          {item.kind === 'brief' ? (
+            <Button size="sm" needs="admin" disabled={Boolean(busy)} onClick={() => onDecide('accept')}>
+              {working('accept') ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Accept
+            </Button>
+          ) : (
+            <Button size="sm" needs="write" disabled={Boolean(busy)} onClick={() => onDecide('done')}>
+              {working('done') ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Mark as done
+            </Button>
+          )}
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 /** A purpose being edited on screen: `key` is only React's; a saved one keeps its server `id`. */
 let purposeKeys = 0;
 const editablePurpose = (purpose = {}) => ({ key: `p${(purposeKeys += 1)}`, id: purpose.id ?? '', name: purpose.name ?? '', audience: purpose.audience ?? '', opening: purpose.opening ?? '', brief: purpose.brief ?? '' });
@@ -924,8 +1137,8 @@ function PurposesPanel({ siteId, purposes, onChange }) {
     try {
       const result = await api.draftCallingPurpose(siteId, { name: purpose.name, audience: purpose.audience, opening: purpose.opening, brief: purpose.brief });
       update(purpose.key, { opening: result.opening, brief: result.brief });
-      setChecks((current) => ({ ...current, [purpose.key]: result.checkFigures ?? [] }));
-      toast.success(result.placeholders?.length ? 'Drafted. Fill in the [bracketed] parts, then save.' : 'Drafted. Read it through, then save.');
+      setChecks((current) => ({ ...current, [purpose.key]: { figures: result.checkFigures ?? [], missing: result.missing ?? [] } }));
+      toast.success('Drafted. Read it through, then save.');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -973,14 +1186,20 @@ function PurposesPanel({ siteId, purposes, onChange }) {
                 placeholder="What we offer them, the two or three points to make, and the next step to ask for (e.g. a 15-minute meeting with our partnerships team). Only facts you are sure of: the agent repeats them."
               />
               <p className="text-xs text-muted-foreground">{purpose.brief.length}/1500. The agent still says it is an AI when asked and ends politely if they are not interested.</p>
+              {/* Only brackets someone typed: a draft never has them (the server turns its gaps into general words) */}
               {placeholdersIn(`${purpose.opening}\n${purpose.brief}`).length > 0 && (
                 <p className="text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-400">
                   Fill in before saving: {placeholdersIn(`${purpose.opening}\n${purpose.brief}`).join(', ')}. The agent says the brief as written.
                 </p>
               )}
-              {(checks[purpose.key] ?? []).length > 0 && (
+              {(checks[purpose.key]?.missing ?? []).length > 0 && (
+                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                  You may want to add (the draft leaves these to a follow-up call, it saves as it is): {checks[purpose.key].missing.join('; ')}.
+                </p>
+              )}
+              {(checks[purpose.key]?.figures ?? []).length > 0 && (
                 <p className="text-xs text-amber-700 dark:text-amber-400">
-                  Check these figures, they are not in your notes or the brand profile: {checks[purpose.key].join(', ')}.
+                  Check these figures, they are not in your notes or the brand profile: {checks[purpose.key].figures.join(', ')}.
                 </p>
               )}
             </div>
