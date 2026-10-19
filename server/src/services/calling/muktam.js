@@ -21,9 +21,9 @@ export const isMuktamConfigured = () => Boolean(config.calling.muktamApiKey && c
 /**
  * The request body for one call. Pure. The agent's greeting reads {{customer_name}} and {{intro_line}}
  * (calling/intro.js: why we are calling, from where the enquiry came from); {{insurance_type}} stays for
- * prompts that use it, and {{call_id}} comes back in the Webhook node.
+ * prompts that use it, {{call_brief}} carries a call purpose, and {{call_id}} comes back in the Webhook node.
  */
-export function muktamRequest({ phone, callId, name, category, introLine = '' }) {
+export function muktamRequest({ phone, callId, name, category, introLine = '', brief = '' }) {
   const digits = String(phone ?? '').replace(/\D/g, '');
   return {
     phone_number: `+91${digits.slice(-10)}`,
@@ -34,6 +34,9 @@ export function muktamRequest({ phone, callId, name, category, introLine = '' })
       customer_name: name || '',
       insurance_type: category || '',
       intro_line: introLine || '',
+      // A call purpose's brief (rules.js callBrief), empty for an enquiry: the agent's prompt follows
+      // {{call_brief}} when it is set (Calling → Setup says what to add to the prompt)
+      call_brief: brief || '',
     },
   };
 }

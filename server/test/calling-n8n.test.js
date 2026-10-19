@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
+import { createApp } from '../src/app.js';
 import { starterWorkflow } from '../src/integrations/n8n/workflow.js';
 import { backendSettings, saveProfile, sendFollowups } from '../src/services/calling/index.js';
 import { auditStore } from '../src/store/auditStore.js';
@@ -133,12 +134,21 @@ describe('calling: follow-ups through a stand-in n8n', () => {
     assert.match(byChannel.sms.error, /SMS provider/);
   });
 
-  test("the panel backend's two .env values: n8n's public address and the site's secret, each reveal audited", async () => {
+  test("the panel backend's .env values: n8n's public address, the site's secret and the purposes address, each reveal audited", async () => {
     const editorUrl = config.n8n.editorUrl;
+    const publicBaseUrl = config.publicBaseUrl;
     config.n8n.editorUrl = 'https://n8n.example.com';
+    config.publicBaseUrl = 'https://seo-ai.example.com';
     try {
       const shown = await backendSettings(site, { type: 'user', username: 'admin' });
-      assert.deepEqual(shown, { url: 'https://n8n.example.com/webhook/rankscope-publish', path: '/webhook/rankscope-publish', secret: SECRET });
+      assert.deepEqual(shown, {
+        url: 'https://n8n.example.com/webhook/rankscope-publish',
+        path: '/webhook/rankscope-publish',
+        secret: SECRET,
+        purposesUrl: `https://seo-ai.example.com/api/hooks/calling/${site.id}/purposes`,
+      });
+      config.publicBaseUrl = 'http://localhost:5173';
+      assert.equal((await backendSettings(site, null)).purposesUrl, null, 'a local address is not one the backend can reach');
       const events = await auditStore.list({ siteId: site.id });
       const reveal = events.find((event) => event.action === 'calling.backend-settings.reveal');
       assert.ok(reveal, 'the reveal is in the audit trail');
@@ -147,8 +157,23 @@ describe('calling: follow-ups through a stand-in n8n', () => {
       assert.equal((await backendSettings(site, null)).url, null, "n8n's address on this server is not the backend's");
     } finally {
       config.n8n.editorUrl = editorUrl;
+      config.publicBaseUrl = publicBaseUrl;
     }
     const bare = await siteStore.create({ domain: `bare-${Date.now()}.example.com`, name: 'Bare', categories: [], competitors: [] });
     await assert.rejects(backendSettings(bare, null), (error) => error.status === 409 && /not connected/.test(error.message));
+  });
+
+  test("the upload dialog's call purposes are read with the site's secret, without their briefs", async () => {
+    await saveProfile(site, { purposes: [{ name: 'Vet clinic partnership', audience: 'Veterinary clinics', brief: 'Offer clinics a referral partnership: we insure their clients\' pets, they get a co-branded leaflet.' }] }, null);
+    const server = createApp(null).listen(0);
+    try {
+      const url = `http://127.0.0.1:${server.address().port}/api/hooks/calling/${site.id}/purposes`;
+      const ok = await fetch(url, { headers: { 'x-rankscope-secret': SECRET } });
+      assert.equal(ok.status, 200);
+      assert.deepEqual(await ok.json(), { purposes: [{ id: 'vet-clinic-partnership', name: 'Vet clinic partnership', audience: 'Veterinary clinics' }] });
+      assert.equal((await fetch(url, { headers: { 'x-rankscope-secret': 'wrong' } })).status, 401);
+    } finally {
+      server.close();
+    }
   });
 });

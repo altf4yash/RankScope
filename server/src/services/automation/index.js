@@ -29,8 +29,7 @@ import { startSweep } from '../visibility/index.js';
 import { runAlerts } from '../alerts/index.js';
 import { collectBlocker, collectResults } from '../marketing/dashboard/collect.js';
 import { publishingStore } from '../../store/publishingStore.js';
-import { runCalling } from '../calling/index.js';
-import { isSmartfloConfigured } from '../calling/smartflo.js';
+import { canDial, runCalling } from '../calling/index.js';
 import { estimateMonthly, monthStart, planFor, taskById } from './schedule.js';
 
 /**
@@ -58,7 +57,9 @@ export const availableIntegrations = () => ({
   gsc: isGscConfigured(),
   pagespeed: isPageSpeedConfigured(),
   ai: isAiConfigured() && isEngineConfigured(),
-  calling: isSmartfloConfigured(),
+  // The current engine's dialler: Muktam's key and agent, or Smartflo's. Checking Smartflo alone blocked every
+  // scheduled call and retry while Muktam was the engine (found on prod, 2026-10-19)
+  calling: canDial(),
 });
 
 /**

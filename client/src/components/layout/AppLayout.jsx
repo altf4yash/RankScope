@@ -261,8 +261,10 @@ export function AppLayout() {
             </div>
           </header>
 
-          {/* Wider and tighter than a centred marketing column: tables want the horizontal room */}
-          <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6">
+          {/* Wider and tighter than a centred marketing column: tables want the horizontal room. The bottom
+              padding keeps a page's last button (a form's Save, bottom right) scrollable clear of the assistant's
+              floating button (bottom-5, 48px tall); found on Calling → Settings, 2026-10-19 */}
+          <main className="mx-auto w-full max-w-[1600px] px-4 pt-5 pb-24 sm:px-6">
             <PageLabelProvider value={setPageLabel}>
               <Outlet />
             </PageLabelProvider>

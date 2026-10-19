@@ -16,6 +16,7 @@ import { knowledgeForCall, passagesFromFacts, passagesFromPages, searchPassages 
 import { greeting, pipelineSystem, realtimeInstructions } from './prompt.js';
 import {
   afterHangup,
+  callBrief,
   categoryLabel,
   decideEnquiry,
   dueCalls,
@@ -27,6 +28,7 @@ import {
   parseEnquiry,
   parseProfile,
   parseSmartfloEvent,
+  purposeFor,
   resolveProfile,
   staleDialing,
 } from './rules.js';
@@ -102,8 +104,8 @@ export const engineNeeds = (engine = config.calling.engine) => ENGINE_NEEDS[engi
 const usesMuktam = () => config.calling.engine === 'muktam';
 /** Who dials for the current engine, in words, for messages. */
 const dialler = () => (usesMuktam() ? 'Muktam' : 'Smartflo');
-/** Whether the current engine can place a call at all. */
-const canDial = () => (usesMuktam() ? isMuktamConfigured() : isSmartfloConfigured());
+/** Whether the current engine can place a call at all (also what the scheduler's `calling` task requires). */
+export const canDial = () => (usesMuktam() ? isMuktamConfigured() : isSmartfloConfigured());
 
 async function n8nConnection(site) {
   return (await publishingStore.connections.find({ siteId: site.id, connector: 'n8n' }))[0] ?? null;
@@ -132,7 +134,18 @@ export async function backendSettings(site, actor) {
   const base = /^https?:\/\/(localhost|127\.|\[::1\])/i.test(config.n8n.editorUrl) ? '' : config.n8n.editorUrl;
   const url = base && path ? `${base}${path.startsWith('/') ? '' : '/'}${path}` : null;
   recordEvent({ actor, siteId: site.id, action: 'calling.backend-settings.reveal', entityType: 'site', entityId: site.id, summary: "Showed the n8n address and secret for the panel's backend" });
-  return { url, path, secret };
+  // Where the backend reads the saved call purposes for the panel's upload dialog (the same secret)
+  const purposesUrl = config.publicBaseUrl && !/^https?:\/\/(localhost|127\.|\[::1\])/i.test(config.publicBaseUrl) ? `${config.publicBaseUrl}/api/hooks/calling/${site.id}/purposes` : null;
+  return { url, path, secret, purposesUrl };
+}
+
+/**
+ * The saved call purposes as the panel's upload dialog lists them (through its backend, with the site's
+ * n8n secret): id, name and who they are for. The brief stays here; it is read when the call is placed.
+ */
+export async function purposesForPanel(site) {
+  const profile = await getProfile(site);
+  return { purposes: (profile.purposes ?? []).map(({ id, name, audience }) => ({ id, name, audience: audience || null })) };
 }
 
 /** Where n8n, Smartflo and the voice agent reach this site's calling hooks. */
@@ -231,9 +244,11 @@ export async function placeAttempt(site, call, profile = null) {
   if (!claimed) return { placed: false, reason: 'The call was already being dialled or had ended.' };
 
   const engine = config.calling.engine;
-  const greeted = await greetingFor(site, call);
+  const greeted = await greetingFor(site, call, settings);
+  // A purpose call's brief is read at dial time, so an edit to the purpose reaches calls still waiting
+  const brief = callBrief(purposeFor(settings, call.context?.purpose));
   const result = usesMuktam()
-    ? await placeMuktamCall({ phone: call.phone, callId: call.id, name: call.name, category: categoryLabel(call.category, site.categories ?? []) || call.category, introLine: greeted.introLine, voice: greeted.voice })
+    ? await placeMuktamCall({ phone: call.phone, callId: call.id, name: call.name, category: categoryLabel(call.category, site.categories ?? []) || call.category, introLine: greeted.introLine, voice: greeted.voice, brief })
     : await placeCall({ phone: call.phone, callId: call.id, siteId: site.id, ringSeconds: settings.ringSeconds, maxCallSeconds: settings.maxCallSeconds });
   if (result.ok) {
     const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, refId: result.refId } : attempt));
@@ -261,9 +276,10 @@ const maskPhone = (phone) => (phone ? `${String(phone).slice(0, 2)}xxxxxx${Strin
  * calls (calling/gender.js): the male-voice agent for a name that reads as a woman's, when one is set,
  * else the main agent. A retry keeps what the first attempt chose.
  */
-async function greetingFor(site, call) {
+async function greetingFor(site, call, profile = null) {
   const context = call.context ?? {};
-  const line = context.introLine ?? introLine({ source: context.source, category: call.category, siteCategories: site.categories ?? [], reference: context.reference });
+  const purpose = context.purpose ? purposeFor(profile ?? (await getProfile(site)), context.purpose) : null;
+  const line = context.introLine ?? introLine({ source: context.source, category: call.category, siteCategories: site.categories ?? [], reference: context.reference, purpose });
   const maleVoiceSet = usesMuktam() && Boolean(config.calling.muktamAgentIdMale);
   const gender = context.gender ?? (maleVoiceSet ? await guessGender(site, call.name, { salutation: context.salutation }) : 'unknown');
   return { introLine: line, gender, voice: gender === 'female' && maleVoiceSet ? 'male' : 'female' };
@@ -278,6 +294,11 @@ export async function receiveEnquiry(site, body, { source = 'n8n', actor = ACTOR
   if (parsed.error) throw new HttpError(400, parsed.error);
   const { enquiry } = parsed;
   const [profile, enabled, recent] = await Promise.all([getProfile(site), isCallingEnabled(site), callingStore.calls.find({ siteId: site.id }, { fields: ['id', 'phone', 'status', 'createdAt'] })]);
+  // A list uploaded for a saved call purpose (a partnership pitch, not an enquiry). An id that is no longer
+  // saved is not called at all: pitching the wrong thing to a list of strangers is worse than not calling
+  const purposeId = enquiry.context?.purpose ?? null;
+  const purpose = purposeFor(profile, purposeId);
+  if (purpose) enquiry.context = { ...enquiry.context, purposeName: purpose.name };
 
   // A test call ignores the switch, the hours, the categories and the duplicate check: it is a person
   // calling their own phone from the Calling page
@@ -285,7 +306,9 @@ export async function receiveEnquiry(site, body, { source = 'n8n', actor = ACTOR
     ? normalizePhone(enquiry.phone)
       ? { action: 'call' }
       : { action: 'skip', reason: 'No valid Indian mobile number.' }
-    : decideEnquiry({ profile, enabled, enquiry, recent, now: now() });
+    : purposeId && !purpose
+      ? { action: 'skip', reason: `The call purpose "${purposeId}" is not saved any more (Calling → Settings → Call purposes), so this lead was not called.` }
+      : decideEnquiry({ profile, enabled, enquiry, recent, now: now(), purpose });
   if (decision.action === 'duplicate') return { action: 'duplicate', callId: decision.existingId };
   if (test && decision.action === 'skip') throw new HttpError(400, decision.reason);
 
@@ -579,13 +602,14 @@ export async function startSession(site, body = {}) {
 
   const [profile, passages] = await Promise.all([getProfile(site), callingStore.knowledge.find({ siteId: site.id })]);
   const label = categoryLabel(call.category, site.categories ?? []);
-  const who = { brandName: site.name ?? site.domain, agentName: profile.agentName, customerName: call.name, categoryLabel: label, message: call.message, fallbackLine: profile.fallbackLine };
+  const purpose = purposeFor(profile, call.context?.purpose);
+  const who = { brandName: site.name ?? site.domain, agentName: profile.agentName, customerName: call.name, categoryLabel: label, message: call.message, fallbackLine: profile.fallbackLine, brief: callBrief(purpose) };
   const chosen = engine === 'realtime' ? knowledgeForCall(passages, { category: call.category ?? '' }) : [];
   return {
     callId: call.id,
     engine,
     model: engine === 'pipeline' ? config.calling.pipelineModel : config.calling.realtimeModel,
-    greeting: greeting({ ...who, introLine: call.context?.introLine ?? introLine({ source: call.context?.source, category: call.category, siteCategories: site.categories ?? [], reference: call.context?.reference }) }),
+    greeting: greeting({ ...who, introLine: call.context?.introLine ?? introLine({ source: call.context?.source, category: call.category, siteCategories: site.categories ?? [], reference: call.context?.reference, purpose }) }),
     fallbackLine: profile.fallbackLine,
     maxCallSeconds: profile.maxCallSeconds,
     category: call.category,

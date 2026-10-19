@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { SECRET_HEADER } from '../integrations/n8n/shape.js';
-import { authenticateAgent, receiveEnquiry, receiveMuktam, receiveResult, receiveSmartflo, sessionLookup, startSession } from '../services/calling/index.js';
+import { authenticateAgent, purposesForPanel, receiveEnquiry, receiveMuktam, receiveResult, receiveSmartflo, sessionLookup, startSession } from '../services/calling/index.js';
 import { authenticate, receive } from '../services/marketing/inbound/index.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
@@ -13,6 +13,7 @@ export const AGENT_TOKEN_HEADER = 'X-RankScope-Agent-Token';
  *
  *   POST /api/hooks/n8n/:siteId/:kind       kind = result | metrics | lead | comment | event
  *   POST /api/hooks/calling/:siteId/:kind   kind = enquiry (from n8n) | smartflo (Smartflo's webhook) | muktam (Muktam's Webhook node)
+ *   GET  /api/hooks/calling/:siteId/purposes  the saved call purposes, for the panel's upload dialog (its backend asks)
  *   POST /api/hooks/voice/:siteId/:kind     kind = session | lookup | result (the voice agent)
  *
  * n8n, Smartflo and Muktam send the site's n8n secret in `X-RankScope-Secret` (both webhooks take custom
@@ -32,6 +33,12 @@ export function createHookRouter() {
     const site = await siteFor(req.params.siteId);
     const connection = await authenticate(site.id, req.get(SECRET_HEADER));
     res.json(await receive(site, connection, req.params.kind, req.body ?? {}));
+  });
+
+  router.get('/calling/:siteId/purposes', async (req, res) => {
+    const site = await siteFor(req.params.siteId);
+    await authenticate(site.id, req.get(SECRET_HEADER));
+    res.json(await purposesForPanel(site));
   });
 
   router.post('/calling/:siteId/:kind', async (req, res) => {

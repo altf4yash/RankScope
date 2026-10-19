@@ -1368,3 +1368,33 @@ proposed and not built.
   media download, Instagram shape/processing, YouTube quota, an expired LinkedIn/YouTube/X sign-in in n8n, n8n 404/401/unreachable,
   unsure whether it went out). Deliveries carry it as `help`; the screen shows it with the raw words under Details. The piece's
   `error` uses the short title only when the original was raw JSON. Unrecognised messages are shown as before. Tests: 795 pass.
+- **2026-10-19 (AI calling: scheduled calls never dialled with Muktam):** on prod a website-journey enquiry at 20:14 was scheduled
+  for 10:00 the next day (default hours 10:00–19:00, Mon–Sat) and never called. The scheduler's `calling` task required Smartflo
+  (`availableIntegrations().calling = isSmartfloConfigured()`), so with engine `muktam` it was blocked: calls placed at once worked,
+  but every scheduled call, retry after a miss and queued upload waited forever. It now requires the current engine's dialler
+  (`canDial()`, exported from calling/index.js). Smartflo VOICE Bot testing (local, Cloudflare and ngrok tunnels) is on hold:
+  Click-to-Call answers and hangs up after 1 s without ever opening the stream (endpoint Test connects); raised with Tata.
+  Tests: 780 + 16 pass.
+- **2026-10-19 (AI calling: call purposes, the panel's upload dialog):** the senior wants the agent to call lists that are
+  not enquiries (vet clinics to partner with, say) with a different pitch. Decided with the user: purposes are saved once in
+  RankScope (AI calling → Settings → Call purposes: name, who we call, opening line, brief ≤1,500; at most 20, kept in the
+  calling profile JSON, no migration), the same Muktam agent gets the brief as `{{call_brief}}` (Setup shows the lines to add to
+  its prompt), and the leads stay on the panel's Enquiry page with the purpose's name as insurance type. Flow: panel Upload
+  Excel → a dialog (drag and drop, template, "Call these leads", purpose list) → backend `GET /api/calling/purposes` (signed-in
+  panel users; reads RankScope's `GET /api/hooks/calling/:siteId/purposes` with the n8n secret, `RANKSCOPE_CALLING_PURPOSES_URL`,
+  shown as a third line in Setup step 5) → upload with `purpose_id` (checked against RankScope first) → n8n passes `purpose`
+  through unchanged → RankScope keeps it on the call (`context.purpose`/`purposeName`), skips the categories filter for it, opens
+  with the purpose's line (`introLine`), and sends `call_brief` (`callBrief`, read at dial time) to Muktam, or puts it in our own
+  agent's instructions. A purpose deleted before its leads are called: the lead is recorded as skipped, never pitched wrongly.
+  Test call can use a purpose. Panel and backend: branch `feature/calling-purposes` in each (from `feature/upload-ai-calling`
+  and `feature/agent-upload-calling`), uncommitted. RankScope 806 + 16 tests pass; panel builds,
+  dialog checked at 1440/390. **Muktam's prompt must get the `{{call_brief}}` lines before a purpose list is uploaded.**
+  Then: **Write with AI** on each purpose (`calling/purposeDraft.js`, `POST …/calling/purposes/draft`, admin, spend feature
+  `calling`): opening line + brief from the name, who is called, what is typed (kept as notes) and `brandDigest`; never from a
+  search; anything the profile and notes do not give (the offer, a fee) comes back as a `[placeholder]` and `parsePurposes`
+  refuses to save one; figures not in the sources are listed to check (list numbering ignored); the brief is cut at a sentence
+  (`clipAtSentence`: a live draft came back 1,500+ characters and was sliced mid-word). Live draft on the dev DB: 13s, complete,
+  the offer left as a placeholder. Also: Settings panels had no space under their headers, and the page's last button (Save
+  settings) sat under the assistant's floating button: `<main>` now has `pb-24` app-wide. 809 + 16 tests pass. The Settings tab
+  then got Settings' own save pattern (`AppSettingsPage`): no Save button until something changes, then a bar stuck to the bottom
+  (`bottom-20`, clear of the assistant) with "N unsaved changes", Discard and Save; the form restarts from what the server kept.
