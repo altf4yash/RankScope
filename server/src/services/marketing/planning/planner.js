@@ -82,7 +82,7 @@ const SCHEMA = {
   required: ['summary', 'campaigns', 'ideas'],
 };
 
-function promptFor({ digest, opportunities, period, count, platforms, formats, personas, offerings, taken }) {
+function promptFor({ digest, opportunities, period, count, platforms, formats, personas, offerings, taken, perPlatform = null, learnings = [] }) {
   const lines = [
     digest,
     '',
@@ -91,7 +91,15 @@ function promptFor({ digest, opportunities, period, count, platforms, formats, p
     `Ideas to write: ${count}`,
     `Platforms (use only these): ${platforms.map((p) => `${p} [${(PLATFORM_FORMATS[p] ?? []).join('/')}]`).join(', ')}`,
   ];
+  if (perPlatform) {
+    lines.push(`Ideas per platform (write exactly these): ${Object.entries(perPlatform).map(([platform, n]) => `${platform} ${n}`).join(', ')}`);
+    lines.push('A platform posting most days needs variety: different opportunities, formats and openings across its week, never one topic twice.');
+  }
   if (formats.length) lines.push(`Preferred formats: ${formats.join(', ')}`);
+  if (learnings.length) {
+    lines.push('', '# Measured on this audience (our own posts; lean towards what works, away from what does not)');
+    for (const line of learnings) lines.push(`- ${line}`);
+  }
   lines.push(`Personas: ${personas.map((p) => p.name).join(', ') || '(none defined)'}`);
   lines.push(`Offerings: ${offerings.map((o) => o.name).join(', ') || '(none defined)'}`);
   if (taken.length) lines.push(`Already planned or written recently (do not repeat): ${taken.slice(0, 30).join(' | ')}`);
@@ -208,13 +216,22 @@ export function evidencePlan(ctx) {
   const longForm = ctx.platforms.filter((platform) => platform === 'blog' || platform === 'website');
   const social = ctx.platforms.filter((platform) => !longForm.includes(platform));
   let rotation = 0;
+  // With a per-channel rhythm, each idea goes to the channel (of the kind it suits) with the most room left
+  const room = ctx.perPlatform ? { ...ctx.perPlatform } : null;
+  const pick = (pool) => {
+    if (!room) return pool[rotation++ % pool.length];
+    const open = (list) => list.filter((platform) => (room[platform] ?? 0) > 0).sort((a, b) => room[b] - room[a]);
+    const platform = open(pool)[0] ?? open(ctx.platforms)[0] ?? pool[0];
+    if (room[platform]) room[platform] -= 1;
+    return platform;
+  };
 
   const ideas = ctx.opportunities
     .filter((opportunity) => !taken.has(norm(opportunity.title)))
     .slice(0, ctx.count)
     .map((opportunity) => {
       const pool = LONG_FORM.has(opportunity.source) && longForm.length ? longForm : social.length ? social : ctx.platforms;
-      const platform = pool[rotation++ % pool.length];
+      const platform = pick(pool);
       const title = opportunity.source === 'performance' ? opportunity.title : opportunity.title.charAt(0).toUpperCase() + opportunity.title.slice(1);
       return {
         title,

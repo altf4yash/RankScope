@@ -333,6 +333,8 @@ export const api = {
   marketingDashboard: (id) => request(`/sites/${id}/marketing/dashboard`),
   saveMarketingTargets: (id, body) => request(`/sites/${id}/marketing/dashboard/targets`, { method: 'PUT', body: JSON.stringify(body) }).then((data) => data.targets),
   collectMarketingResults: (id) => request(`/sites/${id}/marketing/dashboard/collect`, { method: 'POST' }),
+  marketingLearning: (id) => request(`/sites/${id}/marketing/learning`),
+  runMarketingLearning: (id) => request(`/sites/${id}/marketing/learning/run`, { method: 'POST' }),
   inbox: (id, status = null) => request(`/sites/${id}/marketing/inbox${status ? `?status=${status}` : ''}`),
   draftInbox: (id, ids = null) => request(`/sites/${id}/marketing/inbox/draft`, { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }),
   updateInboxItem: (id, itemId, body) => request(`/sites/${id}/marketing/inbox/${itemId}`, { method: 'PATCH', body: JSON.stringify(body) }).then((data) => data.item),

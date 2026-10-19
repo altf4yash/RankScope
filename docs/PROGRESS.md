@@ -429,6 +429,12 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**Marketing learning loop (M12) built (2026-10-19), not committed.** The agent predicts every planned post, judges it at day 2
+and day 7, learns what works, and changes the posts nobody has approved (see [MARKETING_AGENT.md](MARKETING_AGENT.md#phase-m12-the-learning-loop-what-exists)).
+Posts a week can now be set per channel (Brand → Channels). **Next:** set TommyAndFurry's rhythm per channel (Use recommended
+is 7 Instagram, 5 Facebook, 3 LinkedIn, 3 YouTube a week); the loop runs on its own daily (on by default, can be turned off in Settings → Automation),
+and let the daily results collection build up 3 measured posts per platform; lessons and re-planning start from there.
+
 **Help center (`/docs`) built (2026-10-14), not committed.** 27 guides with 22 screenshots and 7 walkthrough videos
 captured from the real app, narrated in Indian English by Sarvam (captions kept on screen) ([HELP_CENTER.md](HELP_CENTER.md)).
 **Next:** review the guides and videos with the team, then commit.
@@ -1375,6 +1381,18 @@ proposed and not built.
   (`canDial()`, exported from calling/index.js). Smartflo VOICE Bot testing (local, Cloudflare and ngrok tunnels) is on hold:
   Click-to-Call answers and hangs up after 1 s without ever opening the stream (endpoint Test connects); raised with Tata.
   Tests: 780 + 16 pass.
+- **2026-10-19 (M12, the marketing learning loop):** asked for an agent that sees trends, searches, competitors and its own
+  results every day, sets targets and acts when it misses them. Every calendar item now gets a prediction by code
+  (`learning/forecast.js`: the platform's typical measured post × format, evidence-source and hour multipliers; the Performance
+  targets until 3 measured posts), judged at day 2 (against 70%) and day 7. The daily task `marketinglearn` (on by default at the user's
+  direction although it spends, and can be turned off; skips a site with no channels; ~$0.06 a run) reuses or refreshes the day's research with trends, judges posts, learns, and changes posts
+  nobody approved (better hour, better format, stronger topic; a second take for a post behind at day 2), then writes what it
+  changed in accepted plans for approval. Lessons also feed research ranking, the planner's prompt and posting times.
+  Performance → "The agent's targets" shows the coming week's target, predicted vs actual, lessons and each run's changes.
+  The user also noticed 3 posts a week across all channels against an agency posting daily: posts a week is now **per
+  channel** (Brand → Channels, "Use recommended" = Instagram 7, Facebook 5, LinkedIn 3, YouTube 3, blog 1), and a plan over 25
+  ideas is planned a week per AI call. Migration 027 (`marketing_forecasts`, `marketing_loop_runs`). Run live on the dev DB:
+  research reused ($0), 3 posts predicted from targets, no changes (no measured posts yet). Tests: 799 pass (19 new).
 - **2026-10-19 (AI calling: call purposes, the panel's upload dialog):** the senior wants the agent to call lists that are
   not enquiries (vet clinics to partner with, say) with a different pitch. Decided with the user: purposes are saved once in
   RankScope (AI calling → Settings → Call purposes: name, who we call, opening line, brief ≤1,500; at most 20, kept in the

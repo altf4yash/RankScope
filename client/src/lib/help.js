@@ -30,7 +30,7 @@ const PAGES = [
   [/^\/marketing(\/[^/]+)?\/plan\/?$/, 'Research and the content calendar: ranked opportunities, live trends, ideas and campaigns. The planning agent drafts next week; a person accepts it.'],
   [/^\/marketing(\/[^/]+)?\/content\/?$/, 'Every piece the content agent wrote, with its quality and compliance review, pictures or video, and approval. Only approved pieces can be published.'],
   [/^\/marketing(\/[^/]+)?\/publishing\/?$/, 'The posting queue and the connected accounts (through n8n). Approved pieces are scheduled and sent here; failures are retried only when it is safe.'],
-  [/^\/marketing(\/[^/]+)?\/performance\/?$/, 'Results from the platforms: followers, views, likes and watch time, each post against its targets, and how close each account is to monetisation.'],
+  [/^\/marketing(\/[^/]+)?\/performance\/?$/, 'Results from the platforms: followers, views, likes and watch time, the agent’s own predictions against what each post got, what it learned and changed, each post against its targets, and how close each account is to monetisation.'],
   [/^\/marketing(\/[^/]+)?\/tools\/?$/, 'The marketing toolkit, filled in from your own data. The agent recommends what to run now; you only add what it cannot know.'],
   [/^\/marketing(\/[^/]+)?\/leads\/?$/, 'Everyone who enquired, their stage, and follow-ups timed by rule (business hours, at most one a day). Nothing here sends a message by itself.'],
   [/^\/marketing(\/[^/]+)?\/links\/?$/, 'Places that should link to you (directories, outreach, coverage) and whether the link is really there, checked by the crawler.'],

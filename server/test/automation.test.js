@@ -43,13 +43,22 @@ describe('automation — the catalogue', () => {
       const advised = advisedFor(task);
       assert.ok(frequenciesFor(task).includes(advised), `${task.id} advises a frequency it can be set to`);
       // A default of off is not advice: a task that spends says what it should run at for results
-      if (task.costPerRun > 0) {
+      // Except one that is what the agent is for (the learning loop), which starts on and can be turned off
+      if (task.costPerRun > 0 && !task.startsOn) {
         assert.equal(task.recommended, 'off', `${task.id} starts off`);
         assert.notEqual(advised, 'off', `${task.id} is advised on`);
       }
     }
     assert.equal(advisedFor(taskById('visibility')), 'weekly');
     assert.equal(advisedFor(taskById('gsc')), 'daily', 'a free task advises its default');
+  });
+
+  it('starts the learning loop daily, and lets a person turn it off', () => {
+    assert.equal(resolveSchedules({}).marketinglearn, 'daily');
+    assert.equal(resolveSchedules({ marketinglearn: 'off' }).marketinglearn, 'off');
+    assert.equal(parseAutomationInput({ schedules: { marketinglearn: 'off' } }).schedules.marketinglearn, 'off');
+    const paused = planFor({ automation: { paused: true }, available: ALL, now: NOW }).tasks.find((task) => task.id === 'marketinglearn');
+    assert.equal(paused.due, false, 'Pause all still stops it');
   });
 
   it('fills the gaps in a partial or stale stored schedule', () => {
@@ -148,8 +157,10 @@ describe('automation — the plan', () => {
   });
 
   it('estimates what the current schedule costs in a month, so a cap can be set on evidence', () => {
-    // Every task that spends starts off, so a site nobody has configured costs nothing
-    assert.equal(planFor({ available: ALL, now: NOW }).estimatedMonthlyUsd, 0);
+    // Every task that spends starts off but the learning loop: a site nobody has configured costs only that
+    const startsOn = TASKS.filter((task) => task.startsOn).reduce((total, task) => total + task.costPerRun * 30, 0);
+    assert.ok(Math.abs(planFor({ available: ALL, now: NOW }).estimatedMonthlyUsd - startsOn) < 0.01);
+    assert.equal(planFor({ automation: { schedules: { marketinglearn: 'off' } }, available: ALL, now: NOW }).estimatedMonthlyUsd, 0);
 
     const weekly = planFor({ automation: { schedules: { visibility: 'weekly' } }, available: ALL, now: NOW }).estimatedMonthlyUsd;
     assert.ok(weekly > 0, 'weekly sweeps cost something');

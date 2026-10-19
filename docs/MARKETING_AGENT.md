@@ -65,7 +65,36 @@ Rules that hold in every phase:
 
 | M8 — Media studio | The agent makes the pictures: a brand kit per site (logo, colours, fonts, footer line), carousel slides and post cards drawn by code from the approved words (HTML → headless Chrome → JPEG), free Pixabay photos (only the chosen one is downloaded and kept), uploads from the computer (PNG/WebP kept as JPEG for Instagram). Results back from the platforms: a daily metrics run through n8n (followers; each recent post's likes, comments, shares, views on Facebook, Instagram, YouTube) fills Performance. The video engine: Reels, Shorts and YouTube videos from the script (Google voice in the brand kit's language, Pixabay footage, captions, logo, end card; ffmpeg), the media agent that makes a piece's media as soon as it is written, and Approve & publish in one click. Premium (paid, within each site's monthly budget): AI photos and an AI opening clip (fal.ai), the ElevenLabs voice and background music | 🟡 Built (2026-10-07); waits for the Text-to-Speech API, and the fal.ai and ElevenLabs keys |
 
+| M12 — The learning loop | A prediction per planned post (by code, from the site's own results), judged at day 2 and day 7; lessons (format, evidence source, hour, hook, length) feed research ranking, the planner's prompt and posting times; every day the agent moves, reformats or re-topics posts nobody has approved and adds a second take for a post that is behind, then writes what it changed for approval. Posts a week **per channel** (Brand → Channels) | ✅ Built (2026-10-19); waits for measured posts |
+
 Condensed on 2026-10-05: the agent ends at M7; n8n becomes the publishing and data hub (Zapier and Zoho removed 2026-10-06).
+
+## Phase M12: the learning loop (what exists)
+
+Asked for on 2026-10-19: "it should see trends, searches, competitors and previous post analytics, make every day better,
+achieve the metrics it predicted, and if not, immediately work on it." The user chose the agent **re-plans and drafts on its
+own; every piece still waits for a person's approval**, and trend research **daily**.
+
+**Research → Predict → Publish → Check → Learn → Adjust → Write**, once a day (Automation task `marketinglearn`, "Improve
+marketing every day", **on by default** although it spends (`startsOn`, the user's decision on 2026-10-19), daily, and a person can turn it off; it skips a site with no channels on the Brand screen; ~$0.06 a run), or Performance → The agent's targets → Run now.
+
+| File | What it does |
+|---|---|
+| `learning/forecast.js` | Pure. `postOutcomes` (published pieces + their newest post metrics + traits: format, evidence source, hour slot, hook, length), `buildModel` (each platform's typical post = median of its measured posts; a multiplier per trait value relative to it, needing `MIN_SAMPLE` = 3 posts and shrunk by n/(n+4), clamped 0.4–2.5), `predict` (typical × format, source and slot multipliers, total clamped 0.3–3; the Performance targets until a platform has 3 posts), `judge` (day 2 against 70% of the prediction, day 7 against all of it: ahead ≥ 1.2, on track ≥ 0.8, else behind; no numbers is `unmeasured`, never "behind"), `findings` (lessons in words, 20%+ difference only), `bestTimes`, `sourceLifts`, `bestFormat`, `scoreboard` |
+| `learning/adjust.js` | Pure. `proposeChanges`: **topic** (a source doing ≤ 70% of typical, swapped for the strongest unused research opportunity; never a person's own idea), **format** (≤ 80% while another the platform takes does ≥ 115%), **time** (the platform's best measured hour), **recovery** (a post behind at day 2, on a topic scored ≥ 50: a second take in the best format on the next free day of an open plan, at most 2 a run, once per post). `editability` is the only place that decides what may be touched: never a past day, an archived plan, or a piece scheduled/publishing/published; format and topic only while nothing usable is written (a piece in the approval queue keeps its brief; only its time moves, which is not in the approval hash). At most 6 changes a run |
+| `learning/model.js` | Reads the history (`loadHistory`), `learnedFor` (the model, lesson lines, best times, source lifts; never throws), `forecastItems` (one forecast per calendar item, refreshed daily until the post is out, then frozen) |
+| `learning/index.js` | `runLearning`: `freshResearch` (today's research is reused, never bought twice; the weekly `marketingplan` task uses it too), `checkForecasts`, refresh forecasts, `proposeChanges`, `applyChanges` (through `updateItem` so each change is audited; replacement topics from the planner, else the evidence), `writeAhead` (writes what it changed in **accepted** plans, plus anything in an accepted plan due within 3 days, at most 10 a run; a draft plan is still a proposal and is not written). Each run is stored in `marketing_loop_runs` with its findings, checks and changes in words. `getLearning` feeds the screen |
+
+Where the lessons go: `rankOpportunities({ sourceLifts })` scales an opportunity by what posts from its source got (and says
+so in its reasons); the planner's prompt gets a "Measured on this audience" section; `scheduleIdeas({ times })` uses the
+learned hour per platform. Tables: `marketing_forecasts`, `marketing_loop_runs` (migration 027).
+
+**Posting rhythm per channel** (`contentPreferences.postsPerPlatform`, e.g. `{ instagram: 7, facebook: 5, blog: 1 }`, max 21
+each): the single "posts per week" was a total across every channel (3 by default), so a plan gave each platform less than
+one post a week while the business's agency posts daily on one. `cadenceSlots` gives each channel its own slots, staggered so
+channels do not share days; an idea for a full channel moves to one with room (`moved`, its format re-chosen); a plan with
+more than 25 ideas is planned one week per AI call (`planInBatches`). Brand → Channels offers "Use recommended"
+(`RECOMMENDED_CADENCE`), never applied on its own: every post is a writing call and a person's approval.
 
 ## Phase M6: n8n (what exists)
 
