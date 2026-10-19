@@ -8,8 +8,8 @@ import { addDays } from '../research/seasonal.js';
  * after it — and arithmetic is cheaper, repeatable and explainable. The model decides *what*; this
  * decides *when*.
  *
- * Posting times are sensible defaults per platform, labelled as defaults in the UI. Phase M6 replaces
- * them with the times this business's own audience actually engages.
+ * Posting times are sensible defaults per platform, labelled as defaults in the UI, until the learning
+ * loop (M12, `learning/forecast.js` `bestTimes`) has measured the hour this business's audience responds to.
  */
 
 /** Which formats each platform can carry. */
@@ -35,7 +35,7 @@ const DEFAULT_FORMAT = {
   website: 'page',
 };
 
-/** Local time in the business's time zone. General engagement norms, until M6 learns real ones. */
+/** Local time in the business's time zone. General engagement norms, until the learning loop measures real ones. */
 export const DEFAULT_TIME = {
   facebook: '13:00',
   instagram: '19:00',
@@ -84,6 +84,36 @@ export function slotDates({ start, weeks, postsPerWeek }) {
   return dates;
 }
 
+/**
+ * The brand's rhythm: posts a week per channel when it set them (`postsPerPlatform`), else the one total
+ * spread over its channels. `perWeek` is the total either way.
+ *
+ * @returns {{ cadence: Record<string, number>|null, perWeek: number, platforms: string[] }}
+ */
+export function cadenceOf(prefs = {}, fallbackPlatforms = DEFAULT_PLATFORMS) {
+  const cadence = Object.fromEntries(Object.entries(prefs.postsPerPlatform ?? {}).filter(([, count]) => count > 0));
+  if (Object.keys(cadence).length) {
+    return { cadence, perWeek: Object.values(cadence).reduce((sum, count) => sum + count, 0), platforms: Object.keys(cadence) };
+  }
+  const platforms = prefs.platforms?.length ? prefs.platforms : fallbackPlatforms;
+  return { cadence: null, perWeek: prefs.postsPerWeek || DEFAULT_POSTS_PER_WEEK, platforms };
+}
+
+/**
+ * Every slot in the period, each belonging to one channel. Channels are staggered (the second starts a
+ * day later than the first, and so on) so three posts a week on two channels land on six days, not three.
+ */
+export function cadenceSlots({ start, weeks, cadence }) {
+  const slots = [];
+  Object.entries(cadence).forEach(([platform, count], index) => {
+    const offsets = count >= 7 ? dayOffsets(count) : dayOffsets(count).map((offset) => (offset + index) % 7);
+    for (let week = 0; week < weeks; week += 1) {
+      for (const offset of offsets) slots.push({ date: addDays(start, week * 7 + offset), platform });
+    }
+  });
+  return slots.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
 
 /**
@@ -94,12 +124,20 @@ const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
  * run-up, not the week after. Everything else takes the earliest free slot, avoiding a second post
  * on the same platform that day when another slot is free.
  *
+ * With a per-channel `cadence`, every slot belongs to a channel and an idea takes one of its own
+ * channel's slots. An idea whose channel is full moves to a channel with room (its format re-chosen for
+ * it), so the brand's rhythm wins over the planner's choice of channel; the item says it `moved`.
+ *
+ * Times are the learned best hour for the channel when the learning loop has one (`times`), else the default.
+ *
  * @param {{ platform, format, priority?, preferredDate? }[]} ideas
- * @param {{ start: string, weeks: number, postsPerWeek: number }} period
- * @returns {{ items: { ideaIndex, date, time, platform, format }[], unscheduled: number[] }}
+ * @param {{ start: string, weeks: number, postsPerWeek?: number, cadence?: object|null, times?: object, formats?: string[] }} period
+ * @returns {{ items: { ideaIndex, date, time, platform, format, moved? }[], unscheduled: number[], empty: number }}
  */
-export function scheduleIdeas(ideas, { start, weeks, postsPerWeek }) {
-  const slots = slotDates({ start, weeks, postsPerWeek }).map((date) => ({ date, taken: null }));
+export function scheduleIdeas(ideas, { start, weeks, postsPerWeek, cadence = null, times = {}, formats = [] }) {
+  const slots = cadence
+    ? cadenceSlots({ start, weeks, cadence }).map((slot) => ({ ...slot, taken: null }))
+    : slotDates({ start, weeks, postsPerWeek }).map((date) => ({ date, platform: null, taken: null }));
   const end = addDays(start, weeks * 7 - 1);
   const order = ideas
     .map((idea, index) => ({ idea, index }))
@@ -107,35 +145,59 @@ export function scheduleIdeas(ideas, { start, weeks, postsPerWeek }) {
 
   const items = [];
   const unscheduled = [];
+  const deferred = [];
   const platformsOn = (date) => slots.filter((slot) => slot.date === date && slot.taken).map((slot) => slot.taken);
+  const timeFor = (platform) => times[platform] ?? DEFAULT_TIME[platform] ?? '10:00';
 
-  for (const { idea, index } of order) {
-    const free = slots.filter((slot) => !slot.taken);
-    if (!free.length) {
-      unscheduled.push(index);
-      continue;
-    }
-
+  const place = (idea, index, free, moved = false) => {
     let chosen = null;
     const dated = idea.preferredDate && idea.preferredDate >= start && idea.preferredDate <= end ? idea.preferredDate : null;
     if (dated) {
       const before = free.filter((slot) => slot.date <= dated);
       chosen = before.at(-1) ?? free[0];
     } else {
-      chosen = free.find((slot) => !platformsOn(slot.date).includes(idea.platform)) ?? free[0];
+      chosen = free.find((slot) => !platformsOn(slot.date).includes(slot.platform ?? idea.platform)) ?? free[0];
     }
-
-    chosen.taken = idea.platform;
+    const platform = chosen.platform ?? idea.platform;
+    chosen.taken = platform;
     items.push({
       ideaIndex: index,
       date: chosen.date,
-      time: DEFAULT_TIME[idea.platform] ?? '10:00',
-      platform: idea.platform,
-      format: idea.format,
+      time: timeFor(platform),
+      platform,
+      format: platform === idea.platform ? idea.format : formatFor(platform, idea.format, formats),
+      ...(moved ? { moved: true } : {}),
     });
+  };
+
+  for (const { idea, index } of order) {
+    const free = slots.filter((slot) => !slot.taken && (!cadence || slot.platform === idea.platform));
+    if (!free.length) {
+      if (cadence) deferred.push({ idea, index });
+      else unscheduled.push(index);
+      continue;
+    }
+    place(idea, index, free);
+  }
+  // Channels that are full hand their extra ideas to channels with room
+  for (const { idea, index } of deferred) {
+    const free = slots.filter((slot) => !slot.taken);
+    if (!free.length) unscheduled.push(index);
+    else place(idea, index, free, true);
   }
 
-  return { items: items.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)), unscheduled };
+  return {
+    items: items.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)),
+    unscheduled,
+    empty: slots.filter((slot) => !slot.taken).length,
+  };
+}
+
+/** How many ideas each channel should get, for the planner's prompt. */
+export function slotsPerPlatform({ start, weeks, cadence }) {
+  const counts = {};
+  for (const slot of cadenceSlots({ start, weeks, cadence })) counts[slot.platform] = (counts[slot.platform] ?? 0) + 1;
+  return counts;
 }
 
 export { addDays };

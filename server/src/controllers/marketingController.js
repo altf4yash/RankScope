@@ -15,9 +15,11 @@ import { brandDigest, buildBrandContext } from '../services/marketing/brand/cont
 import {
   CONTENT_FORMATS,
   EMOJI_POLICIES,
+  MAX_PER_PLATFORM,
   OBJECTIVE_METRICS,
   PLATFORMS,
   PRIORITIES,
+  RECOMMENDED_CADENCE,
   TONES,
 } from '../services/marketing/brand/profile.js';
 import { suggestBrand } from '../services/marketing/brand/suggest.js';
@@ -48,6 +50,8 @@ export const marketingController = {
       options: {
         tones: TONES,
         platforms: PLATFORMS,
+        recommendedCadence: RECOMMENDED_CADENCE,
+        maxPerPlatform: MAX_PER_PLATFORM,
         formats: CONTENT_FORMATS,
         metrics: OBJECTIVE_METRICS,
         priorities: PRIORITIES,

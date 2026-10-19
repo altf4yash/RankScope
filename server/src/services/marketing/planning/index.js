@@ -19,8 +19,9 @@ import {
   parsePlanPatch,
   parsePlanRequest,
 } from './inputs.js';
+import { forecastItems, learnedFor } from '../learning/model.js';
 import { evidencePlan, planWithAi } from './planner.js';
-import { DEFAULT_PLATFORMS, DEFAULT_POSTS_PER_WEEK, addDays, scheduleIdeas } from './schedule.js';
+import { DEFAULT_PLATFORMS, DEFAULT_POSTS_PER_WEEK, addDays, cadenceOf, scheduleIdeas, slotsPerPlatform } from './schedule.js';
 
 /**
  * The Marketing Planning Agent and everything a person does to its plans.
@@ -86,6 +87,49 @@ async function researchFor(site, researchRunId, actor, warnings) {
   return runResearch(site, { includeTrends: false, actor });
 }
 
+/** Ideas one planner call writes at most: a month of daily posting is planned a week per call. */
+const IDEAS_PER_CALL = 25;
+
+/**
+ * The AI planner, one call per week when the period holds more ideas than one answer should carry.
+ * Each call sees the titles the earlier ones chose, so a month never repeats itself. Pure arithmetic
+ * aside from the calls: campaigns from every call are kept, summaries are joined.
+ */
+async function planInBatches(site, ctx, { cadence, backlog }) {
+  const weeks = Math.round((new Date(`${ctx.period.end}T00:00:00Z`) - new Date(`${ctx.period.start}T00:00:00Z`)) / 86_400_000 + 1) / 7;
+  if (ctx.count <= IDEAS_PER_CALL || weeks <= 1) return planWithAi(ctx);
+
+  const out = { summary: null, campaigns: [], ideas: [], dropped: [], provider: null, model: null, costUsd: 0 };
+  const summaries = [];
+  // Backlog ideas fill the first slots; the weeks share what is left
+  let left = ctx.count;
+  for (let week = 0; week < weeks && left > 0; week += 1) {
+    const start = addDays(ctx.period.start, week * 7);
+    const end = addDays(start, 6);
+    const count = week === weeks - 1 ? left : Math.min(left, Math.ceil(ctx.count / weeks));
+    const answer = await planWithAi({
+      ...ctx,
+      period: { start, end },
+      count,
+      perPlatform: cadence ? slotsPerPlatform({ start, weeks: 1, cadence }) : null,
+      opportunities: stillAhead(ctx.opportunities, start),
+      taken: [...ctx.taken, ...out.ideas.map((idea) => idea.title)],
+    });
+    const offset = out.campaigns.length;
+    out.campaigns.push(...answer.campaigns);
+    out.ideas.push(...answer.ideas.map((idea) => ({ ...idea, campaignIndex: idea.campaignIndex == null ? null : idea.campaignIndex + offset })));
+    out.dropped.push(...answer.dropped);
+    if (answer.summary) summaries.push(answer.summary);
+    out.provider = answer.provider;
+    out.model = answer.model;
+    out.costUsd += answer.costUsd ?? 0;
+    left -= answer.ideas.length;
+    if (!answer.ideas.length) break;
+  }
+  logger.info(`Planning: ${site.domain} planned ${out.ideas.length} ideas in weekly calls${backlog ? ` after ${backlog} from the backlog` : ''}`);
+  return { ...out, summary: summaries.join(' ').slice(0, 2000) || null, costUsd: Number(out.costUsd.toFixed(5)) || null };
+}
+
 /**
  * Generates a plan: research → ideas (AI, or evidence when there is none) → calendar.
  *
@@ -126,10 +170,14 @@ export async function generatePlan(site, body = {}, actor = null) {
   }
 
   const prefs = profile.contentPreferences ?? {};
-  const platforms = prefs.platforms?.length ? prefs.platforms : DEFAULT_PLATFORMS;
-  if (!prefs.platforms?.length) warnings.push(`No channels chosen on the Brand screen, so the plan uses ${platforms.join(', ')}.`);
-  const postsPerWeek = prefs.postsPerWeek || DEFAULT_POSTS_PER_WEEK;
+  const { cadence, perWeek: postsPerWeek, platforms } = cadenceOf(prefs, DEFAULT_PLATFORMS);
+  if (!cadence && !prefs.platforms?.length) warnings.push(`No channels chosen on the Brand screen, so the plan uses ${platforms.join(', ')}.`);
+  if (!cadence && !prefs.postsPerWeek) {
+    warnings.push(`No posting rhythm set on the Brand screen, so the plan has ${DEFAULT_POSTS_PER_WEEK} posts a week across all channels. Set posts a week per channel in Brand → Channels and content.`);
+  }
   const count = postsPerWeek * request.weeks;
+  // What the learning loop measured: lessons for the planner, and each channel's best hour
+  const learned = await learnedFor(site);
 
   // Backlog ideas go first: a person parked them, or a campaign dated them. A dated idea is taken only
   // in its own week (a campaign piece for the 20th waits for the plan covering the 20th); undated ones
@@ -157,13 +205,16 @@ export async function generatePlan(site, body = {}, actor = null) {
     taken: [...(await takenTitles(site, since)), ...backlog.map((idea) => idea.title)],
   };
 
+  ctx.learnings = learned.lines;
+  if (cadence) ctx.perPlatform = slotsPerPlatform({ start: period.start, weeks: request.weeks, cadence });
+
   let proposal = { summary: null, campaigns: [], ideas: [], dropped: [] };
   let source = 'evidence';
   if (wanted > 0) {
     if (isAiConfigured()) {
       try {
         const digest = brandDigest(await buildBrandContext(site));
-        proposal = await planWithAi({ ...ctx, digest, spend: { siteId: site.id, feature: 'plan' } });
+        proposal = await planInBatches(site, { ...ctx, digest, spend: { siteId: site.id, feature: 'plan' } }, { cadence, backlog: backlog.length });
         source = 'ai';
       } catch (err) {
         const { message } = describeProviderError(err);
@@ -230,11 +281,20 @@ export async function generatePlan(site, body = {}, actor = null) {
     ...movedBacklog.map((idea) => ({ idea, preferredDate: idea.plannedDate ?? null })),
     ...created.map((idea, index) => ({ idea, preferredDate: proposal.ideas[index].preferredDate })),
   ];
-  const { items: slots, unscheduled } = scheduleIdeas(
+  const { items: slots, unscheduled, empty } = scheduleIdeas(
     all.map(({ idea, preferredDate }) => ({ platform: idea.platform, format: idea.format, priority: idea.priority, preferredDate })),
-    { start: period.start, weeks: request.weeks, postsPerWeek },
+    { start: period.start, weeks: request.weeks, postsPerWeek, cadence, times: learned.times, formats: prefs.formats ?? [] },
   );
-  await planningStore.items.insertMany(
+  // An idea moved to a channel with room carries its new channel, so the idea and its calendar entry agree
+  for (const slot of slots.filter((entry) => entry.moved)) {
+    const idea = all[slot.ideaIndex].idea;
+    await planningStore.ideas.update(site.id, idea.id, { platform: slot.platform, format: slot.format });
+  }
+  if (empty > 0) warnings.push(`${empty} slot(s) in the posting rhythm are still empty: the research had too few opportunities to fill them.`);
+  if (Object.keys(learned.times).length) {
+    warnings.push(`Posting times use the hours your audience responded to best: ${Object.entries(learned.times).map(([platform, time]) => `${platform} ${time}`).join(', ')}.`);
+  }
+  const createdItems = await planningStore.items.insertMany(
     slots.map((slot) => ({
       siteId: site.id,
       planId: plan.id,
@@ -250,6 +310,10 @@ export async function generatePlan(site, body = {}, actor = null) {
   );
   // Anything that did not fit goes back to the backlog rather than being lost
   for (const index of unscheduled) await planningStore.ideas.update(site.id, all[index].idea.id, { planId: null, status: 'backlog' });
+  // The plan row was written before the calendar existed; the calendar's own warnings join it now
+  await planningStore.plans.update(site.id, plan.id, { warnings });
+  // Every post gets the agent's own prediction, which the learning loop checks once it is out
+  await forecastItems(site, createdItems, { model: learned.model, ideas: all.map(({ idea }) => idea) });
 
   recordEvent({
     actor,

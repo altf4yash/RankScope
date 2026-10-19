@@ -165,6 +165,27 @@ export const marketOf = (profile, fallback = 'IN') => profile?.contentPreference
 export const timezoneOf = (profile, fallbackMarket = 'IN') =>
   profile?.contentPreferences?.timezone ?? MARKET_TIMEZONE[marketOf(profile, fallbackMarket)] ?? 'UTC';
 
+/**
+ * What we recommend per channel, posts a week. Reach on Instagram and Facebook comes from posting most days;
+ * a blog article or a Google Business post a week is plenty. A head start the Brand screen offers, never
+ * applied on its own: every post costs a writing call and a person's approval.
+ */
+export const RECOMMENDED_CADENCE = Object.freeze({ instagram: 7, facebook: 5, linkedin: 3, youtube: 3, x: 5, google_business: 2, blog: 1, website: 1 });
+/** At most three a day on one channel. */
+export const MAX_PER_PLATFORM = 21;
+
+/** Posts a week per channel, `{ instagram: 7, blog: 1 }`; a zero or an empty value is left out. */
+function cadence(value) {
+  const map = object(value, 'contentPreferences.postsPerPlatform');
+  const out = {};
+  for (const [platform, count] of Object.entries(map)) {
+    if (!PLATFORMS.includes(platform)) throw new HttpError(400, `"contentPreferences.postsPerPlatform" has an unknown platform "${platform}"`);
+    const number = integer(count, `contentPreferences.postsPerPlatform.${platform}`, { min: 0, max: MAX_PER_PLATFORM });
+    if (number) out[platform] = number;
+  }
+  return out;
+}
+
 export function parseContentPreferences(value) {
   const prefs = object(value, 'contentPreferences');
   return {
@@ -173,6 +194,7 @@ export function parseContentPreferences(value) {
     platforms: subset(prefs.platforms, 'contentPreferences.platforms', PLATFORMS),
     formats: subset(prefs.formats, 'contentPreferences.formats', CONTENT_FORMATS),
     postsPerWeek: integer(prefs.postsPerWeek, 'contentPreferences.postsPerWeek', { min: 0, max: 50 }),
+    postsPerPlatform: cadence(prefs.postsPerPlatform),
     ctas: list(prefs.ctas, 'contentPreferences.ctas', { maxItems: 10, maxLength: 120 }),
     // Stored without the #, the way the LinkedIn generator already stores them
     hashtags: list(prefs.hashtags, 'contentPreferences.hashtags', { maxItems: 30, maxLength: 40, separator: /[\n,\s]+/ }).map(

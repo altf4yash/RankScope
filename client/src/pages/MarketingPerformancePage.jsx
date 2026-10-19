@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LearningPanel } from '@/components/marketing/LearningPanel';
 import { PlatformBadge } from '@/components/marketing/PlanCalendar';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
 import { DataTable, Metric, MetricRow, PageTitle, Panel, PanelHeader, Sparkline, StateDot, Td, Th } from '@/components/shell';
@@ -196,6 +197,8 @@ function SitePerformance({ siteId, sites }) {
               tone={kpis.postsHit ? 'text-emerald-600 dark:text-emerald-400' : undefined}
             />
           </MetricRow>
+
+          <LearningPanel siteId={siteId} />
 
           {!data.platforms.length ? (
             <Panel>

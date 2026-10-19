@@ -11,6 +11,7 @@ import { buildOverview } from '../../gsc/report.js';
 import { articleUrlFor } from '../../publish/liveCheck.js';
 import { withBrandTerms } from '../brand/index.js';
 import { buildBrandContext } from '../brand/context.js';
+import { learnedFor } from '../learning/model.js';
 import { marketOf, timezoneOf } from '../brand/profile.js';
 import { rankOpportunities } from './opportunities.js';
 import { tagsFor, upcomingMoments, vocabularyOf } from './seasonal.js';
@@ -88,12 +89,13 @@ export async function runResearch(site, { includeTrends = true, actor = null } =
   });
   const moments = upcomingMoments({ from: today, days: LOOKAHEAD_DAYS, tags: tagsFor(vocabulary), market });
 
-  const [performance, trends, focusRow] = await Promise.all([
+  const [performance, trends, focusRow, learned] = await Promise.all([
     performanceOf(site),
     includeTrends
       ? researchTrends({ site, brand: context.brand, market, from: today, days: LOOKAHEAD_DAYS, focus: context.focus?.category })
       : Promise.resolve({ available: false, reason: 'Trend research was not requested for this run.', items: [], events: [] }),
     focusStore.get(site.id),
+    learnedFor(site),
   ]);
 
   const focus = focusContext(focusRow, site);
@@ -113,6 +115,7 @@ export async function runResearch(site, { includeTrends = true, actor = null } =
       stanceOf: (text) => focusStanceOf(text, focus),
       prioritize: prefs.topicsToPrioritize ?? [],
       avoid: prefs.topicsToAvoid ?? [],
+      sourceLifts: learned.sources,
     },
   );
 

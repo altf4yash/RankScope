@@ -9,6 +9,7 @@ import { useMySqlPlanning } from './planningStore.js';
 import { useMySqlContent } from './contentStore.js';
 import { useMySqlPublishing } from './publishingStore.js';
 import { useMySqlMetrics } from './metricsStore.js';
+import { useMySqlLearning } from './learningStore.js';
 import { useMySqlUsers } from './userStore.js';
 import { useMySqlAccounts } from './accountStore.js';
 import { useMySqlSettings } from './settingsStore.js';
@@ -93,6 +94,7 @@ export async function initStore() {
     useMySqlContent(pool);
     useMySqlPublishing(pool);
     useMySqlMetrics(pool);
+    useMySqlLearning(pool);
     kind = 'mysql';
     logger.info(`Store: MySQL at ${redactUrl(url)}`);
     return { kind };

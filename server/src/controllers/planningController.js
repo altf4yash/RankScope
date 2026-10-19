@@ -22,6 +22,7 @@ import {
 } from '../services/marketing/planning/index.js';
 import { date, IDEA_STATUSES } from '../services/marketing/planning/inputs.js';
 import { addDays, DEFAULT_TIME, MAX_WEEKS, PLATFORM_FORMATS } from '../services/marketing/planning/schedule.js';
+import { getLearning, runLearningNow } from '../services/marketing/learning/index.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -49,6 +50,19 @@ async function withProviderErrors(work) {
 }
 
 export const planningController = {
+  /** GET /learning — the agent's targets, predictions against results, lessons and what each run changed. */
+  async learning(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await getLearning(site));
+  },
+
+  /** POST /learning/run — run the learning loop now (research, check, learn, adjust, write for approval). */
+  async runLearning(req, res) {
+    const site = await findSite(req.params.id);
+    const run = await withProviderErrors(() => runLearningNow(site, req.actor));
+    res.status(201).json({ run, learning: await getLearning(site) });
+  },
+
   /** GET /research — recent runs (summaries), plus whether trend research is available at all. */
   async research(req, res) {
     const site = await findSite(req.params.id);

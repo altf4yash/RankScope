@@ -108,6 +108,9 @@ server/src/
                            opportunities.js (pure ranking), index.js (runResearch)
   services/marketing/planning/   M2 planning agent: planner.js (AI + cleanPlan + evidencePlan), schedule.js (pure
                            calendar placement), inputs.js (validation), index.js (generatePlan, plan/item/idea/campaign CRUD)
+  services/marketing/learning/   M12 learning loop: forecast.js (pure: outcomes, model, predict, judge, findings, best times),
+                           adjust.js (pure: what may change and how), model.js (history → model; read by planning and research),
+                           index.js (runLearning: research, check, adjust, write for approval; getLearning); store/learningStore.js (027)
   store/tableStore.js      defineTable(spec): one spec drives memory + MySQL; store/planningStore.js uses it
   controllers/planningController.js   /api/sites/:id/marketing/{research,plans,calendar,ideas,campaigns}
 client/src/pages/MarketingBrandPage.jsx   /marketing/:siteId/brand (components in components/marketing/)
@@ -347,6 +350,20 @@ client/src/
   idea (`cleanPlan` drops the rest); dates and times come from `planning/schedule.js`. Trends come only from
   Perplexity via `generateJson({ provider: 'perplexity' })` and are kept only if a cited URL is in the engine's own
   `search_results`. Never add lunar-calendar festival dates to `seasonal.js`; they move every year.
+- **The learning loop (M12): code predicts, code judges, code decides what may change** (`marketing/learning/`). A prediction
+  is the platform's typical measured post × trait multipliers (3+ posts each, shrunk while small); never ask a model for a
+  number. A post is judged at day 2 against 70% of its prediction and at day 7 against all of it; no numbers is `unmeasured`,
+  not "behind". `adjust.js` `editability` is the one place that decides what may be touched: a piece in the approval queue
+  keeps its brief (only its time moves; time is not in the approval hash), a person's own idea keeps its topic, and nothing
+  is approved or published by the loop. Today's research is reused (`freshResearch`), never bought twice. **The loop starts
+  on although it spends** (the user, 2026-10-19: improving is the nature of the agent; they can turn it off to save tokens):
+  task `marketinglearn` has `startsOn: true`, recommended daily, with the usual Settings control; it skips a site with no
+  channels on the Brand screen. It is the one exception to "every task that spends defaults to off"; don't add others
+  without the user asking. `learning/model.js`
+  is kept apart from `learning/index.js` so planning can read lessons without importing the code that edits plans.
+- **Posting rhythm is per channel** (`contentPreferences.postsPerPlatform`; `cadenceOf` in `planning/schedule.js`). The old single
+  `postsPerWeek` was a total across every channel (3 by default), which gave each platform under one post a week. With a
+  per-channel rhythm `postsPerWeek` is saved as the sum, for campaigns and the assistant.
 - **Planning tests pin the AI off** (`config.ai.provider = 'none-in-tests'`) because `.env` configures a real provider
   and a test must never spend. Do the same in any test that reaches `generateJson`.
 - **`/tmp` in Git Bash is not `/tmp` to Node on Windows** (`C:\tmp`). Write scratch files to the scratchpad path.

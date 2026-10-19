@@ -36,6 +36,10 @@ export function createMarketingRouter() {
   router.get('/audit', controller.audit);
 
   // M2: research and planning
+  // M12: the learning loop
+  router.get('/learning', planning.learning);
+  router.post('/learning/run', planning.runLearning);
+
   router.get('/research', planning.research);
   router.post('/research', planning.runResearch);
   router.get('/research/:runId', planning.getResearch);

@@ -34,7 +34,10 @@ export const frequenciesFor = (task) => task?.frequencies ?? DEFAULT_FREQUENCIES
  * content changes when we publish, so a weekly crawl catches it. Competitors change slowly and a
  * crawl of six of them is 150 page fetches, so monthly. Sweeps cost money, so they start off.
  *
- * Every task that spends defaults to **off**. That default is not advice: `advised` is the frequency we
+ * A task marked `startsOn` spends but starts on, because it is what the agent is for; a person can still turn it
+ * off. The learning loop is the only one (the user's decision, 2026-10-19).
+ *
+ * Every other task that spends defaults to **off**. That default is not advice: `advised` is the frequency we
  * recommend to a site that wants the result and accepts the cost (the screen's "recommended" and its
  * "Use recommended" button). A task without `advised` advises its default.
  *
@@ -128,6 +131,22 @@ export const TASKS = [
     advised: 'weekly',
     why: 'Off by default: it spends on trend research and planning, and every plan needs a person to accept it. Weekly when on.',
     costPerRun: 0.05,
+    requires: null,
+  },
+  {
+    id: 'marketinglearn',
+    label: 'Improve marketing every day',
+    description:
+      'Research the market (live trends, searches, competitors), judge every post against its prediction, learn what works for this audience, and change the posts nobody has approved yet: better hours, formats and topics, and a second take on a post that is behind. What it changes in an accepted plan is written for approval.',
+    // On by default although it spends (the user's decision, 2026-10-19: improving every day is what the agent is
+    // for), and a person may turn it off to save the cost. It skips a site with no channels on the Brand screen
+    startsOn: true,
+    recommended: 'daily',
+    frequencies: ['off', 'daily', 'weekly'],
+    // About $0.03 of trend research a day (reused by the weekly plan), a little planning when a topic is
+    // replaced, and about $0.01 per piece it writes (at most 10 a run)
+    why: 'On by default, because improving every day is what the agent is for. It spends about $1–2 a month on research plus $0.01 a piece it writes; turn it off to save that. Nothing is approved or published by it: every piece waits for a person.',
+    costPerRun: 0.06,
     requires: null,
   },
   {

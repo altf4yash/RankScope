@@ -14,13 +14,14 @@ import { generateDraft } from '../pipeline/index.js';
 import { checkAllPublications } from '../publish/liveCheck.js';
 import { agentActor, recordEvent } from '../audit/index.js';
 import { generatePlan, listPlans } from '../marketing/planning/index.js';
-import { runResearch } from '../marketing/research/index.js';
+import { freshResearch, runLearning } from '../marketing/learning/index.js';
 import { runPublishing } from '../marketing/publishing/index.js';
 import { catchUpMedia } from '../marketing/media/auto.js';
 import { runLinkChecks } from '../marketing/links/index.js';
 import { runRecommendedTools } from '../marketing/tools/index.js';
 import { runInbox } from '../marketing/inbox/index.js';
 import { runBacklinkTask, runMentionTask } from '../offpage/index.js';
+import { marketingStore } from '../../store/marketingStore.js';
 import { metricsStore } from '../../store/metricsStore.js';
 import { isTrendResearchConfigured } from '../marketing/research/trends.js';
 import { publicationStore } from '../../store/publicationStore.js';
@@ -198,9 +199,17 @@ const RUNNERS = {
     );
     if (covered) return skip('next week already has a plan');
     const actor = agentActor('planning-agent');
-    const run = await runResearch(site, { includeTrends: isTrendResearchConfigured(), actor });
+    // The daily learning loop may already have bought today's research; it is not bought twice
+    const { run } = await freshResearch(site, actor, { includeTrends: isTrendResearchConfigured() });
     const { plan, items } = await generatePlan(site, { weekStart: nextMonday, weeks: 1, researchRunId: run.id }, actor);
     return `planned ${items.length} posts for the week of ${plan.periodStart}, waiting for review`;
+  },
+  marketinglearn: async (site) => {
+    // Always on, so it must not spend on a site that does no marketing (a parked site, one added for SEO only)
+    const prefs = (await marketingStore.getProfile(site.id))?.contentPreferences ?? {};
+    if (!prefs.platforms?.length && !Object.keys(prefs.postsPerPlatform ?? {}).length) return skip('no channels chosen on the Brand screen yet');
+    const run = await runLearning(site, { actor: agentActor('learning-agent') });
+    return run.summary;
   },
   // Nothing new is a finished run, not a skip (a skip is re-checked every 15 minutes)
   inbox: (site) => runInbox(site, agentActor('marketing-inbox')),

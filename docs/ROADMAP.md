@@ -560,6 +560,19 @@ everything, it can act anywhere.
 3. **A3 Act:** run tools, crawls, plans and content with a confirmation card.
 4. **A4 Proactive:** opens with what needs attention (alerts, approvals waiting, missing facts) and offers to do it.
 
+## Phase M12: The learning loop (✅ built 2026-10-19)
+
+The marketing agent sets its own targets, checks them, and changes course. Spec and files: [MARKETING_AGENT.md](MARKETING_AGENT.md#phase-m12-the-learning-loop-what-exists).
+
+| Piece | Status | What |
+|---|---|---|
+| Predictions | ✅ | Every calendar item gets predicted views and engagement, by code, from the site's own results (targets until 3 measured posts per platform) |
+| Verdicts | ✅ | Day 2 (against 70% of the prediction) and day 7: ahead / on track / behind / unmeasured |
+| Lessons | ✅ | Format, evidence source, hour, hook and length against the platform's typical post; feed research ranking, the planner's prompt and posting times |
+| Acting on them | ✅ | Daily (`marketinglearn`): better hour, better format, stronger topic for posts nobody approved; a second take for a post that is behind; what changed in accepted plans is written for approval |
+| Posting rhythm per channel | ✅ | Brand → Channels: posts a week per platform, with a recommended cadence |
+| Later | — | Hooks and lengths that work passed to the writer as examples; more posts suggested on a platform that keeps beating its typical result; LinkedIn once its metrics are read |
+
 ## Open questions blocking specific phases
 
 1. **What are the three sites built on?** docboyz.in is React; the other two are unidentified and not WordPress.

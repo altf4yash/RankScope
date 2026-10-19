@@ -58,6 +58,8 @@ const toForm = (profile) => ({
   platforms: profile.contentPreferences?.platforms ?? [],
   formats: profile.contentPreferences?.formats ?? [],
   postsPerWeek: profile.contentPreferences?.postsPerWeek ?? '',
+  // Kept as text while typing; numbers on save
+  postsPerPlatform: Object.fromEntries(Object.entries(profile.contentPreferences?.postsPerPlatform ?? {}).map(([platform, count]) => [platform, String(count)])),
   ctas: toLines(profile.contentPreferences?.ctas),
   hashtags: toCommas(profile.contentPreferences?.hashtags),
   topicsToPrioritize: toLines(profile.contentPreferences?.topicsToPrioritize),
@@ -68,6 +70,63 @@ const toForm = (profile) => ({
   reviewNotes: profile.compliance?.reviewNotes ?? '',
   brandTerms: toCommas(profile.brandTerms),
 });
+
+/** Posts a week per chosen channel; a channel no longer chosen, or left empty, is dropped. */
+const cadenceOfForm = (form) =>
+  Object.fromEntries(
+    form.platforms
+      .map((platform) => [platform, Number(form.postsPerPlatform?.[platform])])
+      .filter(([, count]) => Number.isInteger(count) && count > 0),
+  );
+
+const cadenceTotal = (form) => {
+  const counts = Object.values(cadenceOfForm(form));
+  return counts.length ? counts.reduce((sum, count) => sum + count, 0) : null;
+};
+
+/** One number box per chosen channel, plus our recommendation in one click. */
+function CadenceFields({ form, options, onChange }) {
+  const recommended = options.recommendedCadence ?? {};
+  const total = cadenceTotal(form);
+  const setOne = (platform) => (event) => onChange({ ...form.postsPerPlatform, [platform]: event.target.value.replace(/\D/g, '').slice(0, 2) });
+  const useRecommended = () => onChange(Object.fromEntries(form.platforms.map((platform) => [platform, String(recommended[platform] ?? 1)])));
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[13px] font-medium">Posts a week, per platform</div>
+          <p className="text-xs text-muted-foreground">
+            The plan fills each platform to its own count. Reach on Instagram and Facebook comes from posting most days; one blog article a week is plenty.
+          </p>
+        </div>
+        <Button type="button" size="sm" variant="outline" className="h-8" onClick={useRecommended}>
+          Use recommended
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {form.platforms.map((platform) => (
+          <label key={platform} className="min-w-0 space-y-1">
+            <span className="block truncate text-xs text-muted-foreground">{humanize(platform)}</span>
+            <Input
+              inputMode="numeric"
+              aria-label={`Posts a week on ${humanize(platform)}`}
+              value={form.postsPerPlatform?.[platform] ?? ''}
+              onChange={setOne(platform)}
+              placeholder={recommended[platform] ? `e.g. ${recommended[platform]}` : ''}
+              className="h-8 tabular-nums"
+            />
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {total
+          ? `${total} posts a week in all. Each one is written for approval (about $0.01 to write), so a person approves ${total} a week.`
+          : `Empty: the plan spreads ${form.postsPerWeek || 3} posts a week across these platforms.`}
+      </p>
+    </div>
+  );
+}
 
 const toPatch = (form) => ({
   summary: form.summary || null,
@@ -88,7 +147,9 @@ const toPatch = (form) => ({
     timezone: form.timezone.trim() || null,
     platforms: form.platforms,
     formats: form.formats,
-    postsPerWeek: form.postsPerWeek === '' ? null : Number(form.postsPerWeek),
+    // With a rhythm per channel, the total is their sum (campaigns and the assistant still read the total)
+    postsPerWeek: cadenceTotal(form) ?? (form.postsPerWeek === '' ? null : Number(form.postsPerWeek)),
+    postsPerPlatform: cadenceOfForm(form),
     ctas: fromLines(form.ctas),
     hashtags: fromCommas(form.hashtags),
     topicsToPrioritize: fromLines(form.topicsToPrioritize),
@@ -397,10 +458,17 @@ export function ProfileForm({ profile, options, suggestion, onSave }) {
               hint="Posting times in the plan are in this zone."
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <TextField id="postsPerWeek" label="Posts per week" value={String(form.postsPerWeek ?? '')} onChange={set('postsPerWeek')} placeholder="5" />
-            <TextField id="hashtags" label="Brand hashtags" value={form.hashtags} onChange={set('hashtags')} placeholder="petinsurance, tommyandfurry" className="sm:col-span-2" />
-          </div>
+          {form.platforms.length > 0 ? (
+            <>
+              <CadenceFields form={form} options={options} onChange={set('postsPerPlatform')} />
+              <TextField id="hashtags" label="Brand hashtags" value={form.hashtags} onChange={set('hashtags')} placeholder="petinsurance, tommyandfurry" />
+            </>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <TextField id="postsPerWeek" label="Posts per week" value={String(form.postsPerWeek ?? '')} onChange={set('postsPerWeek')} placeholder="5" />
+              <TextField id="hashtags" label="Brand hashtags" value={form.hashtags} onChange={set('hashtags')} placeholder="petinsurance, tommyandfurry" className="sm:col-span-2" />
+            </div>
+          )}
           <AreaField id="ctas" label="Calls to action" value={form.ctas} onChange={set('ctas')} hint="One per line." rows={2} />
           <div className="grid gap-4 sm:grid-cols-2">
             <AreaField id="topicsToPrioritize" label="Topics to prioritise" value={form.topicsToPrioritize} onChange={set('topicsToPrioritize')} rows={3} />

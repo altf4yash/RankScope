@@ -660,6 +660,7 @@ export const DOCS = [
         title: 'What is on it',
         items: [
           ['Top row', 'Followers across platforms, views, likes and watch time over 28 days, and posts on target.'],
+          ['The agent’s targets', 'What the agent predicts the next seven days of posts will get, how the last four weeks did against their predictions, what works for this audience (formats, topics, hours), and what the agent changed and why.'],
           ['By platform', 'The latest numbers each platform reported.'],
           ['Monetisation readiness', 'How close each account is to the platform’s earning thresholds.'],
           ['Posts against target', 'Each published post against its targets (views, likes, watch minutes).'],
@@ -668,6 +669,14 @@ export const DOCS = [
       {
         title: 'Keeping it up to date',
         text: ['Numbers are collected once a day through n8n. Press **Collect now** to fetch them immediately, **Targets** to set your goals, or **Update numbers** to type them in by hand.'],
+      },
+      {
+        title: 'How the agent improves every day',
+        text: [
+          'Every planned post gets a prediction, worked out by code from your own results (from your **Targets** until a platform has three measured posts). Two days after a post goes out it is judged against 70% of its prediction, and after seven days against all of it.',
+          'It runs on its own once a day (press **Run now** to run it at once). It is on by default because improving every day is what the agent is for; it costs about $0.06 a run, so you can turn it off in Settings → Automation → **Improve marketing every day**. Each run reuses or refreshes the day’s research (live trends, searches, competitor gaps), learns which formats, topics and hours beat your typical post, and changes the posts nobody has approved yet: a better hour, a better format, a stronger topic, and a second take on a post that is behind. What it changes in an accepted plan is written and waits in the approval queue.',
+        ],
+        tip: 'The agent never approves or publishes anything, and never rewrites a piece already waiting for approval. Only its time can move, which keeps the approval.',
       },
     ],
   },

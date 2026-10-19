@@ -148,9 +148,10 @@ const mentions = (title, phrases) => {
  * @param {(text: string) => 'on'|'off'|'neutral'} [options.stanceOf] the focus category tilt
  * @param {string[]} [options.prioritize] brand topics to push up
  * @param {string[]} [options.avoid]      brand topics never to plan
+ * @param {object} [options.sourceLifts]  the learning loop's measured multiplier per source (`{ trend: { lift, raw, sample } }`)
  * @returns {{ opportunities: object[], excluded: object[] }}
  */
-export function rankOpportunities(signals, { stanceOf = () => 'neutral', prioritize = [], avoid = [] } = {}) {
+export function rankOpportunities(signals, { stanceOf = () => 'neutral', prioritize = [], avoid = [], sourceLifts = {} } = {}) {
   const raw = [
     ...fromSearch(signals.search),
     ...fromVisibility(signals.visibility),
@@ -182,6 +183,16 @@ export function rankOpportunities(signals, { stanceOf = () => 'neutral', priorit
     if (mentions(entry.title, prioritize)) {
       score += 10;
       reasons.push('a topic the brand prioritises');
+    }
+    // What our own posts from this kind of evidence actually got (the learning loop), when it clearly differs
+    const measured = sourceLifts[entry.source];
+    if (measured && Math.abs(measured.raw - 1) >= 0.2) {
+      score *= measured.lift;
+      reasons.push(
+        measured.raw > 1
+          ? `our posts from this kind of evidence got ${measured.raw}× our typical result`
+          : `our posts from this kind of evidence got ${Math.round(measured.raw * 100)}% of our typical result`,
+      );
     }
 
     const key = keyOf(entry.title);
