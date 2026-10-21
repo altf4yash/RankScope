@@ -28,6 +28,8 @@ const RULES = [
   ['admin', new RegExp(`^PUT ${S}/calling/profile$`)],
   // "Write with AI" for a call purpose: it only fills that form (admins save it), and it spends
   ['admin', new RegExp(`^POST ${S}/calling/purposes/draft$`)],
+  // Accepting a review suggestion saves a purpose's brief: the same level as saving the calling settings
+  ['admin', new RegExp(`^POST ${S}/calling/suggestions/[^/]+/accept$`)],
   // The site's n8n secret, for the panel's backend .env
   ['admin', new RegExp(`^GET ${S}/calling/backend-settings$`)],
   // How a site receives what it publishes: where articles go, and the secret that sends them

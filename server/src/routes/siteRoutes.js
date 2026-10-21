@@ -59,7 +59,14 @@ export function createSiteRouter() {
   router.get('/:id/calling/calls/:callId', callingController.call);
   router.post('/:id/calling/calls/:callId/call-now', callingController.callNow);
   router.post('/:id/calling/calls/:callId/cancel', callingController.cancel);
-  router.post('/:id/calling/calls/:callId/refresh', callingController.refresh);
+  router.post('/:id/calling/calls/:callId/sync', callingController.sync);
+  // The older name for the same action, kept for a screen still loaded from before the rename
+  router.post('/:id/calling/calls/:callId/refresh', callingController.sync);
+  router.post('/:id/calling/sync', callingController.syncAll);
+  router.get('/:id/calling/suggestions', callingController.suggestions);
+  router.post('/:id/calling/review', callingController.review);
+  // :action is accept | done | dismiss, checked in decideSuggestion (Express 5 routes take no inline patterns)
+  router.post('/:id/calling/suggestions/:suggestionId/:action', callingController.decide);
   router.post('/:id/calling/test', callingController.test);
   router.get('/:id/calling/knowledge', callingController.knowledge);
   router.post('/:id/calling/knowledge', callingController.addKnowledge);

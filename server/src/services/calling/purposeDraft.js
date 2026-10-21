@@ -8,10 +8,11 @@ import { PURPOSE_LIMITS } from './rules.js';
  * drafted from the purpose's name, who is called, what the person already typed, and the brand's verified
  * profile. A suggestion: nothing is saved until the person saves the settings.
  *
- * The agent repeats the brief to strangers on the phone, so the model may not supply the offer. Anything
- * specific that neither the brand profile nor the person gave (a fee, a commission, a discount, a partner
- * benefit) comes back as a [placeholder] the person must fill, and `parsePurposes` refuses to save one.
- * Figures the draft uses that appear in neither source are listed for the person to check.
+ * The agent repeats the brief to strangers on the phone, so the model may not supply the offer. Where a specific
+ * is unknown (a fee, a commission, what a partner gets) the draft stays general ("our team will share the
+ * details") and names the gap in `missing`, shown as "you may want to add": a fresh draft can always be saved.
+ * Until 2026-10-19 it left [placeholders], which `parsePurposes` refuses, so an AI draft could not be saved as
+ * it came. Figures the draft uses that appear in neither source are listed for the person to check.
  */
 
 const SCHEMA = {
@@ -19,8 +20,9 @@ const SCHEMA = {
   properties: {
     opening: { type: 'string' },
     brief: { type: 'string' },
+    missing: { type: 'array', items: { type: 'string' } },
   },
-  required: ['opening', 'brief'],
+  required: ['opening', 'brief', 'missing'],
 };
 
 const SYSTEM = [
@@ -37,9 +39,11 @@ const SYSTEM = [
   '  (thank them and end). At most 900 characters: short, no headings, no closing advice about tone.',
   '',
   'Facts: use only the business profile and the notes given. Never invent an offer, a fee, a commission, a discount,',
-  'a price, a figure, a partner name, a guarantee or a claim about results. Where the brief needs a specific the',
-  'profile and notes do not give, write a placeholder in square brackets saying what is needed, e.g.',
-  '[what we offer clinics for each referral]. Keep the person\'s own notes and their wording where they gave any.',
+  'a price, a figure, a partner name, a guarantee or a claim about results. Where the brief would need a specific the',
+  'profile and notes do not give (what a partner gets, a fee, the terms), keep that sentence general and have the',
+  'agent say our team will share the details on a follow-up call. Never write square brackets or blanks to fill.',
+  'List each such missing specific in `missing` as a short phrase (e.g. "what clinics get for each referral"),',
+  'or an empty list. Keep the person\'s own notes and their wording where they gave any.',
   'Do not tell the agent to hide that it is an AI.',
 ].join('\n');
 
@@ -69,8 +73,17 @@ export function clipAtSentence(text, max) {
 export const placeholdersIn = (text) => [...new Set(String(text ?? '').match(/\[[^\]\n]{2,120}\]/g) ?? [])];
 
 /**
+ * A [gap] the model left despite being told not to: the brackets go (the words inside read as a general phrase,
+ * "to discuss what the partnership would involve for the clinic") and the gap joins `missing`. Pure.
+ */
+export function unbracket(text) {
+  const gaps = placeholdersIn(text).map((gap) => gap.slice(1, -1).trim());
+  return { text: String(text ?? '').replace(/\[([^\]\n]{2,120})\]/g, '$1'), gaps };
+}
+
+/**
  * Drafts the opening line and brief. `input`: `{ name, audience, opening, brief }` as typed (opening and brief
- * may already hold the person's notes). Returns `{ opening, brief, placeholders, checkFigures }`.
+ * may already hold the person's notes). Returns `{ opening, brief, missing, checkFigures }`: always savable.
  */
 export async function draftPurpose(site, input = {}) {
   const name = String(input.name ?? '').trim().slice(0, PURPOSE_LIMITS.name);
@@ -98,14 +111,17 @@ export async function draftPurpose(site, input = {}) {
     spend: { siteId: site.id, feature: 'calling', entityType: 'calling_purpose', entityId: name },
   });
 
-  const opening = clipAtSentence(String(data?.opening ?? '').replace(/\s+/g, ' '), PURPOSE_LIMITS.opening);
-  const brief = clipAtSentence(data?.brief, PURPOSE_LIMITS.brief);
+  const openingDraft = unbracket(clipAtSentence(String(data?.opening ?? '').replace(/\s+/g, ' '), PURPOSE_LIMITS.opening));
+  const briefDraft = unbracket(clipAtSentence(data?.brief, PURPOSE_LIMITS.brief));
+  const opening = openingDraft.text;
+  const brief = briefDraft.text;
   if (!opening || brief.length < 30) throw new HttpError(502, 'The AI did not return a usable draft. Try again.');
   const sources = `${name}\n${audience}\n${notes}\n${digest}`;
+  const said = (Array.isArray(data?.missing) ? data.missing : []).map((item) => String(item).trim().slice(0, 120)).filter(Boolean);
   return {
     opening,
     brief,
-    placeholders: placeholdersIn(`${opening}\n${brief}`),
+    missing: [...new Set([...said, ...openingDraft.gaps, ...briefDraft.gaps])].slice(0, 6),
     checkFigures: unsupportedFigures(`${opening}\n${brief}`, sources),
   };
 }

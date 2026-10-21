@@ -665,16 +665,106 @@ async function finishCall(site, call, patch, { callbackTime = null } = {}) {
   const { outcome, flags } = updated;
   recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.result', entityType: 'calling_call', entityId: call.id, summary: `Call with ${maskPhone(call.phone)} ended: ${outcome ?? 'no outcome'}${flags.length ? `, ${flags.length} check(s) flagged` : ''}`, details: { engine: updated.engine, flags: flags.map((flag) => flag.code) } });
 
-  const remark = [
-    `AI call (${updated.engine ?? 'voice agent'}): ${outcome ?? 'no outcome'}.`,
-    updated.summary,
-    callbackTime ? `Callback: ${callbackTime}.` : null,
-    flags.length ? `${flags.length} line(s) need a check in RankScope.` : null,
-  ].filter(Boolean).join(' ');
-  const sent = await toN8n(site, { type: 'result', call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category }, phone: call.phone, name: call.name, outcome, summary: updated.summary, language: updated.language, remark });
-  const final = await callingStore.calls.update(site.id, call.id, { followups: [...(updated.followups ?? []), { channel: 'remark', at: now().toISOString(), status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error }] });
+  const final = await sendRemark(site, updated, { callbackTime });
   nextInLine(site);
   return { ok: true, callId: call.id, outcome, flags: final.flags.length };
+}
+
+/** The remark the panel gets for a finished call, from what the call holds now. Pure. */
+export function remarkFor(call, { callbackTime = null } = {}) {
+  const callback = callbackTime ?? [...(call.attempts ?? [])].reverse().find((attempt) => attempt.callbackTime)?.callbackTime ?? null;
+  const flags = call.flags ?? [];
+  return [
+    `AI call (${call.engine ?? 'voice agent'}): ${call.outcome ?? 'no outcome'}.`,
+    call.summary,
+    call.context?.purposeName ? `Purpose: ${call.context.purposeName}.` : null,
+    callback ? `Callback: ${callback}.` : null,
+    flags.length ? `${flags.length} line(s) need a check in RankScope.` : null,
+  ].filter(Boolean).join(' ');
+}
+
+/**
+ * Whether a finished call's remark has not reached the panel yet: an answered call from a panel enquiry
+ * whose last remark attempt was not `sent`. A remark that went through is never sent twice. Pure.
+ */
+export function remarkPending(call) {
+  if (call.status !== 'completed' || !call.enquiryRef) return false;
+  const last = [...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark');
+  return last?.status !== 'sent';
+}
+
+/** Writes the call's result to its enquiry in the panel, through n8n, and keeps the attempt on the call. */
+async function sendRemark(site, call, { callbackTime = null } = {}) {
+  const sent = await toN8n(site, {
+    type: 'result',
+    call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category },
+    phone: call.phone,
+    name: call.name,
+    outcome: call.outcome,
+    summary: call.summary,
+    language: call.language,
+    remark: remarkFor(call, { callbackTime }),
+  });
+  const entry = { channel: 'remark', at: now().toISOString(), status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error };
+  return callingStore.calls.update(site.id, call.id, { followups: [...(call.followups ?? []), entry] });
+}
+
+/** What a Muktam call is still missing that reading it again could fill. Pure. */
+const missingFromMuktam = (call) =>
+  call.engine === 'muktam' && call.status === 'completed' && (call.attempts ?? []).some((attempt) => attempt.transcriptUrl) && (!call.transcript?.length || !call.summary || !call.language);
+
+/**
+ * "Sync" on one call: reads a finished Muktam call again when something is still missing, then sends the
+ * panel remark if it never arrived. Returns the call and what was done, in words for the screen.
+ */
+export async function syncCall(site, id, actor) {
+  let call = await getCall(site, id);
+  const done = [];
+  if (missingFromMuktam(call)) {
+    call = await refreshMuktamCall(site, call.id, actor);
+    const error = [...(call.attempts ?? [])].reverse().find((attempt) => attempt.transcriptUrl)?.transcriptError;
+    done.push(error ? `Muktam: ${error}` : 'Read again from Muktam.');
+  }
+  if (remarkPending(call)) {
+    call = await sendRemark(site, call);
+    const last = call.followups.at(-1);
+    done.push(last.status === 'sent' ? 'Remark sent to the panel.' : `Remark not sent: ${last.error ?? 'n8n did not take it'}.`);
+  }
+  if (!done.length) done.push('Nothing to sync: this call is up to date.');
+  recordEvent({ actor, siteId: site.id, action: 'calling.call.sync', entityType: 'calling_call', entityId: call.id, summary: `Synced the call with ${maskPhone(call.phone)}: ${done.join(' ')}` });
+  return { call, done };
+}
+
+/** Calls whose remark is resent by one "Sync" on the page: recent, and a handful at a time. */
+const SYNC_DAYS = 30;
+const SYNC_MAX = 20;
+
+/**
+ * "Sync" for the whole page: sends every recent remark that has not reached the panel, oldest first, at most
+ * SYNC_MAX. When the first one is refused for a reason every other would share (n8n not set up, no remark
+ * address), it stops there and says why instead of failing twenty times.
+ */
+export async function syncPending(site, actor) {
+  const since = now().getTime() - SYNC_DAYS * 86_400_000;
+  const pending = (await callingStore.calls.find({ siteId: site.id, status: 'completed' }))
+    .filter((call) => remarkPending(call) && new Date(call.createdAt).getTime() >= since)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  let sent = 0;
+  let failed = 0;
+  let reason = null;
+  for (const call of pending.slice(0, SYNC_MAX)) {
+    const last = (await sendRemark(site, call)).followups.at(-1);
+    if (last.status === 'sent') {
+      sent += 1;
+      continue;
+    }
+    failed += 1;
+    reason = last.error ?? 'n8n did not take it';
+    if (last.status === 'skipped' || failed >= 3) break;
+  }
+  const left = pending.length - sent;
+  if (pending.length) recordEvent({ actor, siteId: site.id, action: 'calling.sync', entityType: 'site', entityId: site.id, summary: `Synced AI calling: ${sent} remark(s) sent, ${left} still waiting`, error: reason });
+  return { pending: pending.length, sent, failed, left, reason };
 }
 
 /**

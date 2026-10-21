@@ -207,6 +207,18 @@ export const TASKS = [
     requires: 'calling',
   },
   {
+    id: 'callingreview',
+    label: 'Review AI calls',
+    description: "Read the day's answered calls, find where the agent went wrong, and suggest fixes (a better brief to accept, a rule for Muktam's prompt) on AI calling → Suggestions.",
+    // Spends on AI, so off until someone turns it on; "Review now" on the Suggestions tab works either way
+    recommended: 'off',
+    advised: 'daily',
+    frequencies: ['off', 'daily'],
+    why: 'Off by default: it reads the day\'s new answered calls, up to 40, 8 to an AI call (about $0.02 each, so at most about $0.10 a day). Nothing changes until a person accepts a suggestion. A day with no new answered calls costs nothing.',
+    costPerRun: 0.05,
+    requires: null,
+  },
+  {
     id: 'linkcheck',
     label: 'Check tracked links',
     description: 'Open each live or submitted link in the link tracker and confirm it still points at the site.',

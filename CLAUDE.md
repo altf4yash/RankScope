@@ -324,6 +324,9 @@ client/src/
 - **Never `ORDER BY` a query that selects `crawl_pages.data` or `crawl_jobs.analysis`.** Both are multi-megabyte
   JSON and MySQL's sort buffer overflows (`ER_OUT_OF_SORTMEMORY`), which surfaces as a 500 on a screen that
   worked fine for smaller crawls. This has now bitten twice (the jobs list, then crawl detail). Sort in Node.
+- **The table store does not quote column names**, so a column named after a MySQL reserved word (`change`, `key`, `order`,
+  `lines`…) breaks its queries. And a running `npm run dev` applies a new migration on its next restart: write the migration
+  last, once its columns are final (028 had to be dropped and reapplied on the dev DB after a rename, 2026-10-19).
 
 - **Schema changes are migrations now.** Add `server/src/store/migrations/NNN_snake_case.sql`; never edit one that
   has run (its checksum is compared on boot) and never edit `schema.sql` for an existing table. MySQL DDL is not
