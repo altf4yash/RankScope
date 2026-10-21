@@ -106,6 +106,15 @@ export function musicArgs({ video, music, duration, voiced, out }) {
   return ['-i', video, '-stream_loop', '-1', '-i', music, '-filter_complex', graph, '-map', '0:v', '-map', '[a]', '-t', length, '-c:v', 'copy', ...AUDIO_OUT, '-movflags', '+faststart', out];
 }
 
+/**
+ * A silent sound track under a video that has none (a Motion render with no voice), so the music mix and the
+ * platforms get the audio stream they expect. The picture is copied, not re-encoded.
+ */
+export function silentTrackArgs({ video, duration, out }) {
+  const length = seconds(duration);
+  return ['-i', video, '-f', 'lavfi', '-t', length, '-i', 'anullsrc=r=48000:cl=stereo', '-map', '0:v', '-map', '1:a', '-t', length, '-c:v', 'copy', ...AUDIO_OUT, '-movflags', '+faststart', out];
+}
+
 /** The concat list for `joinArgs`: one `file '…'` line per scene (forward slashes; quotes escaped). Pure. */
 export const concatList = (files) => files.map((file) => `file '${String(file).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n');
 

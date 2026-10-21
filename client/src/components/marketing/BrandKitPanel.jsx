@@ -40,6 +40,7 @@ const editable = (kit) => ({
   videoVoice: kit.videoVoice !== false,
   videoCaptions: kit.videoCaptions !== false,
   videoCaptionStyle: kit.videoCaptionStyle ?? 'kinetic',
+  videoStyle: kit.videoStyle ?? 'standard',
   autoMedia: kit.autoMedia !== false,
   autoPhotoSource: kit.autoPhotoSource ?? 'stock',
   premiumMonthlyUsd: kit.premiumMonthlyUsd ?? 0,
@@ -522,6 +523,28 @@ export function BrandKitPanel({ siteId }) {
                 </div>
               </>
             )}
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="text-[13px] font-medium">Video style</h3>
+            <select
+              aria-label="Video style"
+              value={draft.videoStyle ?? 'standard'}
+              disabled={Boolean(blocked)}
+              onChange={(event) => setDraft((current) => ({ ...current, videoStyle: event.target.value }))}
+              className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px] sm:w-auto"
+            >
+              {(data.videoStyles ?? []).map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              {draft.videoStyle === 'motion'
+                ? 'Reels, Shorts and Stories: scenes slide in, headlines rise word by word, the end card builds itself. Free, but a minute of video takes several minutes to make. Long YouTube videos stay standard; if a motion video cannot be made, the standard one is.'
+                : 'Clips with a title box, word-by-word captions and an end card. Made in a minute or two.'}
+            </p>
           </section>
 
           <section className="space-y-3">

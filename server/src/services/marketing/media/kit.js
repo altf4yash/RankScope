@@ -50,6 +50,15 @@ export const SARVAM_SPEAKERS = {
 };
 /** How captions look: word by word with the spoken word highlighted, or a few words at a time in a box. */
 export const CAPTION_STYLES = { kinetic: 'Word by word (the spoken word highlighted)', box: 'A few words at a time, in a box' };
+/**
+ * How Reels, Shorts and Stories are put together: Standard (ffmpeg, a minute or two) or Motion (HyperFrames:
+ * designed scenes that slide in, animated headlines and an end card; several minutes to render). Long landscape
+ * videos are always Standard; a Motion render that fails is made in Standard (video/motion.js, index.js).
+ */
+export const VIDEO_STYLES = {
+  standard: 'Standard: clips with a title box and captions (quick to make)',
+  motion: 'Motion: designed and animated, like an agency edit (takes several minutes)',
+};
 /** Where the media agent's photos come from: free stock photos, or free AI photos (Cloudflare Workers AI). */
 export const PHOTO_SOURCES = {
   stock: 'Stock photos (Pixabay)',
@@ -101,6 +110,8 @@ export function defaultKit(site = {}) {
     videoCaptions: true,
     // Vertical videos show captions word by word (kinetic); long landscape videos always use the box
     videoCaptionStyle: 'kinetic',
+    // ...and put together in the standard style unless Motion is chosen (vertical videos only)
+    videoStyle: 'standard',
     footer: site.domain ? String(site.domain).replace(/^www\./, '') : '',
     handle: '',
     // Printed in the poster's footer strip beside the website
@@ -200,7 +211,12 @@ export function cleanKit(input = {}, current = defaultKit()) {
     if (!CAPTION_STYLES[input.videoCaptionStyle]) throw new HttpError(400, 'Choose word-by-word or boxed captions.');
     videoCaptionStyle = input.videoCaptionStyle;
   }
-  return { colors, fonts, voice, autoMedia, autoPhotoSource, videoVoice, videoCaptions, videoCaptionStyle, premiumMonthlyUsd, videoMusic, musicSource, music, videoHookClip, setting, footer, handle, phone, tagline, logo: input.logo === undefined ? current.logo ?? null : cleanLogo(input.logo) };
+  let videoStyle = VIDEO_STYLES[current.videoStyle] ? current.videoStyle : 'standard';
+  if (input.videoStyle !== undefined) {
+    if (!VIDEO_STYLES[input.videoStyle]) throw new HttpError(400, 'Choose the standard or the motion video style.');
+    videoStyle = input.videoStyle;
+  }
+  return { colors, fonts, voice, autoMedia, autoPhotoSource, videoVoice, videoCaptions, videoCaptionStyle, videoStyle, premiumMonthlyUsd, videoMusic, musicSource, music, videoHookClip, setting, footer, handle, phone, tagline, logo: input.logo === undefined ? current.logo ?? null : cleanLogo(input.logo) };
 }
 
 const MUSIC_FILE = /\/api\/public\/media\/[0-9a-f]{32}\.(mp3|m4a|wav|ogg)$/;
