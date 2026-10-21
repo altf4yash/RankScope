@@ -81,7 +81,7 @@ describe('the Cloudflare request (pure)', () => {
     assert.throws(() => parseValue(settingByKey('media.cloudflareImageModel'), 'https://evil.example.com'), /Workers AI model id/);
     assert.equal(cleanKit({}).autoPhotoSource, 'stock');
     assert.equal(cleanKit({ autoPhotoSource: 'free-ai' }).autoPhotoSource, 'free-ai');
-    assert.throws(() => cleanKit({ autoPhotoSource: 'bot' }), /stock photos or free AI photos/);
+    assert.throws(() => cleanKit({ autoPhotoSource: 'bot' }), /stock photos, free AI photos or AI-designed posts/);
   });
 });
 

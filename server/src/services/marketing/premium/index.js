@@ -16,7 +16,10 @@ import { cloudflareAccounts, freePhotosPerDay, isCloudflareConfigured } from '..
  * app's own guard against a surprise.
  */
 
-const PHOTO_USD = { 'fal-ai/bytedance/seedream/v5/lite/text-to-image': 0.035, 'fal-ai/nano-banana': 0.04, 'fal-ai/imagen4/preview/ultra': 0.06 };
+const PHOTO_USD = { 'fal-ai/bytedance/seedream/v5/lite/text-to-image': 0.035, 'fal-ai/nano-banana': 0.04, 'fal-ai/imagen4/preview/ultra': 0.06, 'fal-ai/nano-banana-pro': 0.15 };
+
+/** One AI-designed image's price with a model (an unknown model is priced at Nano Banana Pro's, the dearer). Pure. */
+export const designPrice = (model) => PHOTO_USD[model] ?? 0.15;
 const CLIP_USD_PER_SECOND = { 'fal-ai/veo3.1/fast': 0.15, 'fal-ai/veo3.1': 0.4 };
 
 /** What each premium item is expected to cost. Pure apart from the models chosen in settings. */
@@ -28,6 +31,8 @@ export function prices() {
     // Sarvam Bulbul v3: ₹30 per 10,000 characters, about $0.036 per thousand, rounded up
     sarvamPerThousandChars: 0.04,
     musicPerMinute: 0.15,
+    // fal.ai Lyria 2: $0.10 for its 30-second track, looped under a longer video
+    falMusicPerTrack: 0.1,
   };
 }
 
@@ -35,9 +40,10 @@ export function prices() {
 export const voicePrice = (provider, price = prices()) => (provider === 'elevenlabs' ? price.voicePerThousandChars : provider === 'sarvam' ? price.sarvamPerThousandChars : 0);
 
 /** The estimate for one video's premium parts. Pure. */
-export function estimateVideo({ hookSeconds = 0, musicSeconds = 0, voiceCharacters = 0 }, price = prices()) {
+export function estimateVideo({ hookSeconds = 0, musicSeconds = 0, falMusic = false, voiceCharacters = 0 }, price = prices()) {
   const clip = hookSeconds * price.clipPerSecond;
-  const music = musicSeconds ? (Math.max(10, musicSeconds) / 60) * price.musicPerMinute : 0;
+  // ElevenLabs is priced by the minute it composes; fal's Lyria by its one 30-second track, looped
+  const music = (musicSeconds ? (Math.max(10, musicSeconds) / 60) * price.musicPerMinute : 0) + (falMusic ? price.falMusicPerTrack : 0);
   const voice = (voiceCharacters / 1000) * price.voicePerThousandChars;
   return Number((clip + music + voice).toFixed(4));
 }

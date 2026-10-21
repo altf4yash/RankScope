@@ -99,9 +99,10 @@ export function VideoMaker({ siteId, content, onChanged }) {
   const plannedSeconds = (content.body?.scenes ?? []).reduce((sum, scene) => sum + (Number(scene.seconds) || 4), 0) + (content.body?.chapters?.length ?? 0) * 60 + 2.5;
   const hookCost = premium ? 4 * premium.prices.clipPerSecond : 0;
   const musicFrom = musicPlan?.source ?? 'elevenlabs';
-  const musicCost = premium && musicFrom === 'elevenlabs' ? (Math.max(10, plannedSeconds) / 60) * premium.prices.musicPerMinute : 0;
+  // ElevenLabs composes by the minute; fal's Lyria makes one 30-second track that is looped
+  const musicCost = !premium ? 0 : musicFrom === 'elevenlabs' ? (Math.max(10, plannedSeconds) / 60) * premium.prices.musicPerMinute : musicFrom === 'fal' ? (premium.prices.falMusicPerTrack ?? 0.1) : 0;
   const hookBlocked = premiumBlocker(premium, 'fal');
-  const musicBlocked = musicFrom === 'library' ? null : musicFrom === 'missing' ? 'Add tracks to the music library (Brand → Brand kit → Video)' : premiumBlocker(premium, 'elevenlabs');
+  const musicBlocked = musicFrom === 'library' ? null : musicFrom === 'missing' ? 'Add tracks to the music library (Brand → Brand kit → Video)' : premiumBlocker(premium, musicFrom === 'fal' ? 'fal' : 'elevenlabs');
   // A paid voice (Sarvam, ElevenLabs) is priced by the characters it says; Google's is free
   const voiceProvider = premium?.voiceProvider ?? 'google';
   const voiceRate = premium ? (voiceProvider === 'sarvam' ? premium.prices.sarvamPerThousandChars ?? 0.04 : voiceProvider === 'elevenlabs' ? premium.prices.voicePerThousandChars : 0) : 0;

@@ -107,6 +107,17 @@ export async function aiPhoto(subject, { aspect = '1:1', box = null, setting = '
 /** Clip lengths the video model takes; the shortest that covers the request. Pure. */
 export const clipDuration = (seconds) => (seconds <= 4 ? '4s' : seconds <= 6 ? '6s' : '8s');
 
+/**
+ * An original instrumental background track (Lyria 2 by default: 30 seconds of 48 kHz WAV, which the mix loops
+ * to the video's length). `prompt` from musicPrompt(); vocals are kept out. Returns the audio bytes.
+ */
+export async function falMusic(prompt, { negative = '' } = {}) {
+  const result = await falRun(config.media.falMusicModel, { prompt, ...(negative ? { negative_prompt: negative } : {}) });
+  const url = result.audio?.url;
+  if (!url) throw new HttpError(502, 'fal.ai made no music.');
+  return falDownload(url);
+}
+
 /** One AI video clip, written to `file`. Returns `{ file, seconds }`. Silent: the video brings its own sound. */
 export async function aiClip(description, file, { aspect = '9:16', seconds = 4, setting = '' } = {}) {
   const duration = clipDuration(seconds);

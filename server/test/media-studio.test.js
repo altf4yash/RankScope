@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { getBrowser } from '../src/services/crawler/renderer.js';
-import { cleanKit, defaultKit, inkOn, kitWarnings, normalizeHex, sizeFor } from '../src/services/marketing/media/kit.js';
+import { cleanKit, defaultKit, inkOn, kitWarnings, normalizeHex, placeOf, PLACES, sizeFor } from '../src/services/marketing/media/kit.js';
 import { drawCard, drawSlides, drawStory, getKit, jpegForUploads, orientationFor, saveKit, suggestPhotos, uploadLogo } from '../src/services/marketing/media/index.js';
 import { carouselDocument } from '../src/services/marketing/media/pdf.js';
 import { _clearPixabayCache, searchPhotos, toPhoto } from '../src/services/marketing/media/pixabay.js';
@@ -34,6 +34,17 @@ describe('brand kit (pure)', () => {
     assert.throws(() => cleanKit({ colors: { accent: 'red-ish' } }), /accent colour is not a colour/);
     assert.throws(() => cleanKit({ fonts: { body: 'Comic Sans' } }), /from the list/);
     assert.throws(() => cleanKit({ footer: 'x'.repeat(121) }), /120 characters/);
+  });
+
+  test('where photos are set is a place from the list; a misspelt one is dropped, never sent to the model', () => {
+    assert.equal(placeOf('india'), 'India');
+    assert.equal(placeOf('United States'), 'the United States');
+    assert.equal(placeOf('the united kingdom'), 'the United Kingdom');
+    assert.equal(placeOf('Indai'), '');
+    assert.equal(cleanKit({ setting: 'Indai' }).setting, '');
+    assert.equal(cleanKit({}, { ...defaultKit(), setting: 'Indai' }).setting, '');
+    assert.equal(defaultKit({ country: 'us' }).setting, 'the United States');
+    assert.ok(PLACES.every((place) => placeOf(place.value) === place.value));
   });
 
   test('text colour follows contrast, and a kit that cannot be read is flagged', () => {

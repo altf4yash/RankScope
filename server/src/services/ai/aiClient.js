@@ -71,6 +71,16 @@ export function nonSearchingProvider() {
 }
 
 /**
+ * For a job that reads an image (the check of an AI-drawn design): the default provider when it can see,
+ * else the first of these with a key, else null (the job cannot run). Perplexity reads no images.
+ */
+export const SEEING = ['gemini', 'anthropic', 'openai'];
+export function visionProvider() {
+  if (activeProvider()?.provider.vision) return config.ai.provider;
+  return SEEING.find((name) => isProviderConfigured(name)) ?? null;
+}
+
+/**
  * Which provider and model each kind of job uses right now, for the App settings screen. Worked out with
  * the same functions the jobs call, so the screen cannot describe a choice the code does not make.
  */
@@ -110,10 +120,12 @@ export function aiDescription() {
  * @param {string} [options.provider] a provider name to use instead of AI_PROVIDER, for this call only
  * @param {object} [options.spend]   `{ siteId, feature, entityType?, entityId? }` for the spend ledger; every
  *                                    charged attempt is recorded, a retried unusable answer included
+ * @param {object[]} [options.images] `[{ mediaType, data }]` (base64) sent with the prompt; needs a provider
+ *                                    that reads images (`visionProvider()`)
  * @returns {Promise<{ data: object, usage: object|null, model: string, provider: string }>}
  * @throws {AiProviderError} when unconfigured, out of retries, timed out, or the JSON is unusable
  */
-export async function generateJson({ system, prompt, schema, label = 'ai', provider = null, spend = null }) {
+export async function generateJson({ system, prompt, schema, label = 'ai', provider = null, spend = null, images = [] }) {
   const active = activeProvider(provider ?? config.ai.provider);
   if (!active) throw new AiProviderError(`No API key for AI provider "${provider ?? config.ai.provider}"`);
 
@@ -136,6 +148,7 @@ export async function generateJson({ system, prompt, schema, label = 'ai', provi
         prompt,
         schema,
         signal: controller.signal,
+        images,
       });
       // Charged once the provider answered, whether or not the answer is usable
       await recordAiSpend({ ...spend, label, provider: active.name, model: active.model }, costOf(usage));

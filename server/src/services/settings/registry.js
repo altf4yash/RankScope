@@ -87,6 +87,14 @@ const VISIBILITY_MODELS = [
   { value: 'sonar', label: 'Sonar: what most Perplexity users get · about $0.0055 a question (recommended)' },
   { value: 'sonar-pro', label: 'Sonar Pro: the paid Perplexity answer · about $0.02 a question' },
 ];
+// AI-designed posts: the model draws the whole design with its headline, which code then checks word by word
+// (media/designed.js). Tested side by side on 2026-10-21: both drew every word right; Nano Banana Pro kept the
+// logo and footer bands clear and drew the most agency-like layouts, Seedream once crowded the logo.
+const FAL_DESIGN_MODELS = [
+  { value: 'fal-ai/bytedance/seedream/v5/lite/text-to-image', label: 'Seedream 5.0 Lite: about $0.035 a design (recommended first try)' },
+  { value: 'fal-ai/nano-banana-pro', label: 'Nano Banana Pro: about $0.15 a design, the most polished layouts' },
+];
+const FAL_MUSIC_MODELS = [{ value: 'fal-ai/lyria2', label: 'Lyria 2 (Google): about $0.10 a video, instrumental (recommended)' }];
 const FAL_VIDEO_MODELS = [
   { value: 'fal-ai/veo3.1/fast', label: 'Veo 3.1 Fast: about $0.15 a second (recommended)' },
   { value: 'fal-ai/veo3.1', label: 'Veo 3.1: about $0.40 a second' },
@@ -152,6 +160,9 @@ export const SETTINGS = [
   { key: 'media.cloudflareImageModel', group: 'media', label: 'Cloudflare photo model', type: 'text', env: 'CLOUDFLARE_IMAGE_MODEL', choices: CLOUDFLARE_MODELS, pattern: /^@cf\/[a-z0-9][a-z0-9._/-]{2,120}$/i, patternHint: 'a Workers AI model id, e.g. @cf/black-forest-labs/flux-2-klein-4b.', hint: 'Free within each account\'s daily allowance; a heavier model makes fewer photos a day.' },
   { key: 'media.falApiKey', group: 'media', label: 'fal.ai API key', type: 'secret', env: 'FAL_KEY', hint: 'Premium AI photos and video clips. fal.ai → Dashboard → Keys. Pay as you go.' },
   { key: 'media.falImageModel', group: 'media', label: 'fal.ai photo model', type: 'model', env: 'FAL_IMAGE_MODEL', choices: FAL_PHOTO_MODELS, hint: 'Paid, within each site\'s monthly premium budget.' },
+  { key: 'media.falDesignModel', group: 'media', label: 'fal.ai design model', type: 'model', env: 'FAL_DESIGN_MODEL', choices: FAL_DESIGN_MODELS, hint: 'AI-designed posts and carousels (Brand kit → Automatic photos): tried first. Every word it draws is checked; a design that fails goes to the backup model.' },
+  { key: 'media.falDesignFallbackModel', group: 'media', label: 'fal.ai design backup model', type: 'model', env: 'FAL_DESIGN_FALLBACK_MODEL', choices: FAL_DESIGN_MODELS, hint: 'Tried when the first design fails its checks. When both fail, the post gets the brand poster instead.' },
+  { key: 'media.falMusicModel', group: 'media', label: 'fal.ai music model', type: 'model', env: 'FAL_MUSIC_MODEL', choices: FAL_MUSIC_MODELS, hint: 'Background music for videos when the brand kit chooses "An original track made by AI". Paid, within each site\'s monthly premium budget.' },
   { key: 'media.falVideoModel', group: 'media', label: 'fal.ai video model', type: 'model', env: 'FAL_VIDEO_MODEL', choices: FAL_VIDEO_MODELS, hint: 'The AI opening clip of a video. Paid, within each site\'s monthly premium budget.' },
   { key: 'media.sarvamApiKey', group: 'media', label: 'Sarvam AI API key', type: 'secret', env: 'SARVAM_API_KEY', hint: 'Indian voices for videos (English, Hindi, Marathi and more), about ₹2 a Reel. dashboard.sarvam.ai → API keys.' },
   { key: 'media.elevenLabsApiKey', group: 'media', label: 'ElevenLabs API key', type: 'secret', env: 'ELEVENLABS_API_KEY', hint: 'Premium voice and background music. elevenlabs.io → Developers → API keys.' },

@@ -66,6 +66,11 @@ export const config = {
     falApiKey: (process.env.FAL_KEY || '').trim(),
     falImageModel: 'fal-ai/bytedance/seedream/v5/lite/text-to-image',
     falVideoModel: 'fal-ai/veo3.1/fast',
+    // AI-designed posts (media/designed.js): the first model, then the backup when a design fails its checks
+    falDesignModel: 'fal-ai/bytedance/seedream/v5/lite/text-to-image',
+    falDesignFallbackModel: 'fal-ai/nano-banana-pro',
+    // Background music made by AI for a video (video/music.js): one 30-second instrumental, looped
+    falMusicModel: 'fal-ai/lyria2',
     elevenLabsApiKey: (process.env.ELEVENLABS_API_KEY || '').trim(),
     // Sarvam AI: Indian voices (English and ten Indian languages), paid per character in rupees
     sarvamApiKey: (process.env.SARVAM_API_KEY || '').trim(),

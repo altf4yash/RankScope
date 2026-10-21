@@ -1452,3 +1452,15 @@ proposed and not built.
   Community Management API review (the app requests `w_organization_social`; "Review in progress" since 2026-10-19), and the
   "Ashok Kumar · profile" Facebook destination is a personal profile, which no API can post to. 823 + 16 tests pass; a live
   rebuild against local n8n connected first time (7.6s).
+- **2026-10-21 (AI-designed posts and carousels):** Brand kit → Photos gets "AI-designed posts (premium)": fal draws the artwork
+  band with its headline, a short line and icon labels (Seedream 5.0 Lite, $0.035; Nano Banana Pro backup, $0.15), a vision model
+  (Gemini/Claude/OpenAI, new `images` in `generateJson`) transcribes it and code checks every word, the logo area, blades, blood
+  and malformed bodies; failures go to the backup, then the brand poster. Code stamps the logo and the new kit **tagline**, the
+  slide number, a carousel slide's body text and a white contact bar (agency references). Card maker gets "AI-designed
+  (premium)". Animal counting fixed in `animalsIn` (a beagle puppy is one animal; more breeds). Live tests: ~$0.88 of fal
+  credit in all (two final slides passed first time at $0.035 each). 839 tests pass; client builds. Not committed.
+- **2026-10-21 (AI-made background music):** Brand kit → Music gets "An original track made by AI (fal.ai Lyria, ~$0.10 a
+  video)": `musicPrompt(mood)` from the script's mood, vocals kept out (`MUSIC_NEGATIVE`), one 30-second 48 kHz WAV looped
+  and ducked by the existing mix, budget-checked up front (`estimateVideo` `falMusic`), recorded as paid and AI-made
+  (`drawn.music`). Asked for music with no library, fal comes before ElevenLabs. One live track checked ($0.10). Carousels
+  stay silent (no API can add music to them).

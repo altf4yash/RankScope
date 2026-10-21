@@ -17,6 +17,7 @@ import { inkOn } from './kit.js';
 
 export const CARD_TEMPLATES = {
   poster: 'Brand poster',
+  designed: 'AI-designed (premium)',
   photo: 'Photo with headline',
   bold: 'Bold colour',
   light: 'Light',
@@ -236,7 +237,8 @@ export function storyHtml({ kit, frame, index, total, cta = '', footnote = '', s
  * photo. `heading` and `body` are the words on the card (the piece's hook, as the person edits it).
  */
 export function cardHtml({ kit, template = 'bold', heading, body, badge = '', size, assets }) {
-  if (template === 'poster') return posterHtml({ kit, heading, body, badge, size, assets });
+  // An AI-designed card needs the model (designedHtml); a preview of one shows the brand poster
+  if (template === 'poster' || template === 'designed') return posterHtml({ kit, heading, body, badge, size, assets });
   const { width, height } = size;
   const u = unit(width);
   const { primary, accent, dark, light } = kit.colors;
@@ -319,6 +321,88 @@ function posterFooter(kit, u, height) {
 }
 
 const hasFooter = (kit) => Boolean(kit.phone || kit.footer || kit.handle);
+
+/**
+ * Where an AI-designed image keeps room for what code draws on it, in pixels: the logo band at the top, the
+ * footer strip at the bottom, and (a carousel slide with body text) a panel above the footer for that text.
+ * The prompt asks the model to leave these areas empty and the page draws into them, both from here. Pure.
+ */
+export function designLayout({ width, height }, { logo = false, footer = false, panel = false } = {}) {
+  const px = (n) => Math.round((n * width) / 1080);
+  const landscape = width > height;
+  const pad = px(landscape ? 36 : 44);
+  // The logo as an agency shows it: large in the corner, the tagline beside it (found 2026-10-21: a 56px chip
+  // read as an afterthought next to their crisp badge)
+  const logoH = logo ? px(landscape ? 84 : 112) : 0;
+  const top = logo ? pad + logoH + px(12) : px(24);
+  // The contact bar: a white rounded bar above the bottom edge
+  const footH = footer ? px(landscape ? 80 : 100) : 0;
+  const footGap = footer ? px(24) : 0;
+  const bottom = footer ? footH + footGap * 2 : px(24);
+  // The slide's text panel, between the artwork and the contact bar
+  const panelH = panel ? Math.round(height * (landscape ? 0.34 : 0.27)) : 0;
+  // The model draws only this band, at its own shape (found 2026-10-21: asked to leave the top and bottom free, a
+  // model put its icon behind the tagline anyway). Its edges fade into the background, so it reads as one design
+  const art = { top, height: height - top - bottom - panelH, width };
+  return { pad, logoH, top, footH, footGap, bottom, panelH, art };
+}
+
+/** The contact bar of a designed image: white and rounded, phone and website each in a circle of the primary colour. */
+function contactBar(kit, u, layout) {
+  const ink = inkOn(kit.colors.primary, kit.colors.dark);
+  const circle = (icon) => `<span style="display:inline-flex;align-items:center;justify-content:center;width:${u(62)};height:${u(62)};border-radius:50%;background:${kit.colors.primary};color:${ink};font-size:${u(30)};flex:none">${icon}</span>`;
+  const items = [
+    kit.phone ? `<span style="display:inline-flex;align-items:center;gap:${u(18)};min-width:0">${circle(PHONE_ICON)}<span>${escape(kit.phone)}</span></span>` : '',
+    kit.footer ? `<span style="display:inline-flex;align-items:center;gap:${u(18)};min-width:0">${circle(WEB_ICON)}<span style="overflow:hidden;text-overflow:ellipsis">${escape(kit.footer)}</span></span>` : '',
+    kit.handle && !(kit.phone && kit.footer) ? `<span>${escape(kit.handle)}</span>` : '',
+  ].filter(Boolean);
+  if (!items.length) return '';
+  const divider = `<span style="width:${u(2)};height:${u(52)};background:rgba(0,0,0,.18);flex:none"></span>`;
+  return `<div style="position:absolute;left:${layout.pad}px;right:${layout.pad}px;bottom:${layout.footGap}px;height:${layout.footH}px;background:rgba(255,255,255,.96);border-radius:${u(26)};box-shadow:0 ${u(10)} ${u(30)} rgba(0,0,0,.14);display:flex;align-items:center;justify-content:space-evenly;gap:${u(20)};padding:0 ${u(28)};color:${kit.colors.dark};font-size:${u(32)};font-weight:600;white-space:nowrap;overflow:hidden">${items.join(divider)}</div>`;
+}
+
+/**
+ * An AI-designed image: the model's whole design (artwork, headline, short labels) as the background, then the
+ * facts drawn by code exactly as they are: the logo and tagline, the contact bar (phone, website), a carousel
+ * slide's number ("2/4") and its body text on a panel. `art` is a data URI. Pure.
+ */
+export function designedHtml({ kit, size, assets, art, body = '', counter = '' }) {
+  const { width, height } = size;
+  const u = unit(width);
+  const px = (n) => Math.round((n * width) / 1080);
+  const layout = designLayout(size, { logo: Boolean(assets.logo), footer: hasFooter(kit), panel: Boolean(body) });
+  const { dark, light } = kit.colors;
+  // A transparent PNG sits straight on the design, as an agency places a badge; anything else (a JPEG has its own
+  // white box) gets a clean white card behind it
+  const clear = /^data:image\/(png|webp|svg)/.test(assets.logo ?? '');
+  const holder = clear
+    ? `filter:drop-shadow(0 ${u(4)} ${u(10)} rgba(0,0,0,.18))`
+    : `background:#fff;border-radius:${u(18)};padding:${u(8)} ${u(16)};box-shadow:0 ${u(6)} ${u(20)} rgba(0,0,0,.14)`;
+  const tagline = kit.tagline
+    ? `<span style="font-weight:600;font-size:${u(30)};line-height:1.2;color:${dark};max-width:${u(380)};text-shadow:0 0 ${u(12)} rgba(255,255,255,.85)">${escape(kit.tagline)}</span>`
+    : '';
+  const logo = assets.logo
+    ? `<div style="position:absolute;left:${layout.pad}px;top:${layout.pad}px;display:flex;align-items:center;gap:${u(20)};max-width:${width - layout.pad * 2 - (counter ? px(150) : 0)}px"><span style="display:inline-flex;flex:none;${holder}"><img src="${assets.logo}" style="display:block;height:${clear ? layout.logoH : layout.logoH - px(16)}px"></span>${tagline}</div>`
+    : '';
+  const number = counter
+    ? `<span style="position:absolute;right:${layout.pad}px;top:${layout.pad + Math.round((layout.logoH || px(64)) / 2) - px(30)}px;height:${u(60)};padding:0 ${u(24)};display:inline-flex;align-items:center;border-radius:999px;background:${light};color:${dark};font-weight:700;font-size:${u(30)};box-shadow:0 ${u(4)} ${u(14)} rgba(0,0,0,.12)">${escape(counter)}</span>`
+    : '';
+  const panel = body
+    ? `<div class="text" data-fit=".5" style="position:absolute;left:${layout.pad}px;right:${layout.pad}px;top:${layout.art.top + layout.art.height}px;height:${layout.panelH - px(8)}px;padding:${u(30)} ${u(36)};background:#fff;border-radius:${u(28)};box-shadow:0 ${u(10)} ${u(30)} rgba(0,0,0,.10);color:${dark};font-size:${u(40)};line-height:1.35;justify-content:center"><div class="inner"><div class="copy">${escape(body)}</div></div></div>`
+    : '';
+  // The model's artwork in its own band, its top and bottom edges fading into the background around it
+  // A short fade: at 9% it ate the top of the headline (found 2026-10-21, "What" half faded)
+  const fade = 'linear-gradient(to bottom, transparent 0, #000 4%, #000 96%, transparent 100%)';
+  const artwork = `<div style="position:absolute;left:0;right:0;top:${layout.art.top}px;height:${layout.art.height}px;background:url('${art}') center / cover no-repeat;-webkit-mask-image:${fade};mask-image:${fade}"></div>`;
+  return shell({
+    width,
+    height,
+    assets,
+    background: light,
+    ink: dark,
+    body: `<div class="canvas">${artwork}${logo}${number}${panel}${hasFooter(kit) ? contactBar(kit, u, layout) : ''}</div>`,
+  });
+}
 
 /**
  * Where the poster's text and photo go, in pixels (`frame` and the text's `bottom`/`right` are offsets
