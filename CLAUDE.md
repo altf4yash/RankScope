@@ -490,6 +490,12 @@ client/src/
   the brand poster. Logo, tagline, phone, website, slide number and body text are code's. Never name the brand in the
   prompt (a model lettered it and invented "Get a quote"), never name a frightening thing (image models draw what they
   read: code picks friendly icons, `iconFor`), and count animals exactly (`animalsIn`: "a beagle puppy" is one).
+  **The scene is written first** (`sceneBrief`, the "art director": a text model describes the hero photograph from the
+  headline, the piece's theme, its occasion and the setting; `sceneProblem` drops one with words to letter, anything
+  frightening, the brand's name or a silly length). Found live on 2026-10-21: "Diwali traffic is no joke." got the
+  writer's photo idea, a lone car key on a blank background; hand-written scenes had been what made the test designs
+  premium. Without a usable scene, an object idea sits inside a scene of the headline (`isScene`), and the occasion's
+  look is added (`occasionOf`). The check also fails a `plain` picture. Seedream is tried twice, then the backup.
 - **Pictures with words are drawn by code, never by an AI model** (`services/marketing/media`): the approved words and any
   disclaimer must come out exactly. A template is a pure function returning HTML whose fonts, logo and photo are data URIs;
   the renderer refuses every network request but data:. Text fits by shrinking until the text's own box (`.inner`) fits the

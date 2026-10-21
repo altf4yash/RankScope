@@ -168,7 +168,7 @@ export function VisualsPanel({ siteId, content, onChanged }) {
                       {template === 'designed'
                         ? heading.length > 80
                           ? `${heading.length} characters: an AI design letters at most 80. Shorten it, or choose the brand poster.`
-                          : 'The AI draws these words into the design and every one is checked. *Stars* colour words. About $0.04–0.19 from the monthly premium budget.'
+                          : 'The AI draws these words into the design and every one is checked. *Stars* colour words. About $0.04–0.22 from the monthly premium budget.'
                         : heading.length > 80
                           ? `${heading.length} characters: a picture reads best under 80; a long one is made smaller and may end with "…".`
                           : template === 'poster'
