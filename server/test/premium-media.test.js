@@ -141,7 +141,8 @@ describe('premium media in a piece (headless Chrome + ffmpeg)', async () => {
     const body = { hook: 'Is surgery covered?', scenes: [{ seconds: 3, visual: 'A family with their dog at the vet', voiceover: 'Is your dog’s surgery covered?', onScreenText: 'Is surgery covered?' }], cta: 'Compare plans', media };
     const row = await contentStore.items.insert({ siteId: site.id, platform: 'instagram', format: 'reel', title: 'Surgery', body, text: 'x', media, hashtags: [], quality: { passed: true }, status: 'pending_approval', approvalStatus: 'pending', version: 1 });
 
-    await saveKit(site, { premiumMonthlyUsd: 0.05 }, person);
+    // ElevenLabs chosen in the kit: asked for music with no library, fal (cheaper) would otherwise come first
+    await saveKit(site, { premiumMonthlyUsd: 0.05, musicSource: 'elevenlabs' }, person);
     await assert.rejects(startVideo(site, row.id, person, { hook: true, music: true }), /more than the \$/, 'refused before anything runs');
     await saveKit(site, { premiumMonthlyUsd: 5 }, person);
     const job = await startVideo(site, row.id, person, { hook: true, music: true });

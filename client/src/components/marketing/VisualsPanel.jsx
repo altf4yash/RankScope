@@ -15,6 +15,8 @@ import { cn } from '@/lib/utils';
 
 const TEMPLATES = [
   { id: 'poster', label: 'Brand poster', photo: true, optionalPhoto: true },
+  // Premium: the whole picture designed by AI (fal.ai), its words checked; no photo to pick
+  { id: 'designed', label: 'AI-designed (premium)' },
   { id: 'photo', label: 'Photo with headline', photo: true },
   { id: 'bold', label: 'Bold colour' },
   { id: 'light', label: 'Light' },
@@ -163,12 +165,20 @@ export function VisualsPanel({ siteId, content, onChanged }) {
                     <span className="text-xs font-medium">Headline</span>
                     <input value={heading} maxLength={160} onChange={(event) => setHeading(event.target.value)} className={field} />
                     <span className={cn('block text-[11px]', heading.length > 80 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
-                      {heading.length > 80 ? `${heading.length} characters: a picture reads best under 80; a long one is made smaller and may end with "…".` : template === 'poster' ? 'Put *stars* around the words to colour, e.g. Pet insurance: *4 questions answered*.' : 'Under 80 characters reads best.'}
+                      {template === 'designed'
+                        ? heading.length > 80
+                          ? `${heading.length} characters: an AI design letters at most 80. Shorten it, or choose the brand poster.`
+                          : 'The AI draws these words into the design and every one is checked. *Stars* colour words. About $0.04–0.19 from the monthly premium budget.'
+                        : heading.length > 80
+                          ? `${heading.length} characters: a picture reads best under 80; a long one is made smaller and may end with "…".`
+                          : template === 'poster'
+                            ? 'Put *stars* around the words to colour, e.g. Pet insurance: *4 questions answered*.'
+                            : 'Under 80 characters reads best.'}
                     </span>
                   </label>
                   <label className="min-w-0 space-y-1 sm:col-span-2">
                     <span className="text-xs font-medium">Line under it (optional)</span>
-                    <input value={text} maxLength={300} onChange={(event) => setText(event.target.value)} className={field} />
+                    <input value={text} maxLength={template === 'designed' ? 100 : 300} onChange={(event) => setText(event.target.value)} className={field} />
                   </label>
                   {template === 'poster' && (
                     <label className="min-w-0 space-y-1 sm:col-span-2">

@@ -6,12 +6,15 @@ import { startVideo, videoJob } from '../video/index.js';
 import { drawCard, drawSlides, drawStory, getKit, suggestPhotos } from './index.js';
 import { isPixabayConfigured } from './pixabay.js';
 import { isCloudflareConfigured } from './cloudflare.js';
+import { isDesignReady } from './designed.js';
 
 /**
  * The media agent: as soon as the content agent has written a piece that passed its review, it makes the
  * piece's pictures or video, so the piece reaches the approval queue ready to publish in one click.
- * Only the free paths (code-drawn images, stock photos and footage, free AI photos when the brand kit's
- * `autoPhotoSource` asks for them, the kit's voice when it can speak, else captions only); the brand kit's
+ * The free paths (code-drawn images, stock photos and footage, free AI photos when the brand kit's
+ * `autoPhotoSource` asks for them, the kit's voice when it can speak, else captions only), and the one premium
+ * path the kit can choose: AI-designed posts and carousels (`autoPhotoSource: 'designed'`, within the monthly
+ * budget, every word checked, falling back to the free paths); the brand kit's
  * "make media automatically" switch turns it off. Failures are never thrown: each attempt is recorded on
  * the piece (`mediaAgent`, shown with its media), and the scheduler's `media` task retries what a restart
  * or a passing failure left undone (`catchUpMedia`). The piece can always be finished by hand.
@@ -138,7 +141,17 @@ export async function autoMedia(site, contentId) {
     // A card with a free AI photo when the brand kit asks for one; any refusal (the day's allowance used up,
     // Cloudflare down) falls back to the stock photo, so a piece never waits on it
     const card = async (input) => {
-      if (kit.autoPhotoSource === 'free-ai' && isCloudflareConfigured()) {
+      // An AI-designed post when the brand kit asks for one (premium, checked word by word); one that fails its
+      // checks, or no budget left, falls back to the free AI photo and then the stock photo
+      if (kit.autoPhotoSource === 'designed' && isDesignReady() && input.template !== 'photo') {
+        try {
+          return await drawCard(site, contentId, { ...input, template: 'designed' }, ACTOR);
+        } catch (err) {
+          logger.warn(`media agent: AI design for ${contentId}: ${err.message}; using the brand poster`);
+          notes.push(`No AI design (${err.message.replace(/\.$/, '')}), so the brand poster was used`);
+        }
+      }
+      if (['free-ai', 'designed'].includes(kit.autoPhotoSource) && isCloudflareConfigured()) {
         try {
           return await drawCard(site, contentId, { ...input, template: input.template ?? 'poster', photoSource: 'free-ai' }, ACTOR);
         } catch (err) {
@@ -175,7 +188,10 @@ export async function autoMedia(site, contentId) {
       });
     }
     let made = null;
-    if (kind === 'slides') made = await drawSlides(site, contentId, {}, ACTOR);
+    if (kind === 'slides') {
+      made = await drawSlides(site, contentId, { designed: kit.autoPhotoSource === 'designed' && isDesignReady() }, ACTOR);
+      if (made?.notes?.length) notes.push(`Drawn by code instead of AI: ${made.notes.join('; ')}`);
+    }
     if (kind === 'story') made = await drawStory(site, contentId, { photoId: await firstPhoto(undefined) }, ACTOR);
     if (kind === 'card') {
       const index = row.media.findIndex((item) => !item.url && IMAGE_SLOT.test(item.type ?? ''));

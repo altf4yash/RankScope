@@ -481,6 +481,15 @@ client/src/
   never the browser's type) and served at `/api/public/media/<32 hex>.<ext>` before the public token check, because
   Meta and n8n fetch it by link. The link uses PUBLIC_BASE_URL, so Facebook/Instagram can only fetch uploads on the
   server; locally only n8n (YouTube, LinkedIn) can. `attachMedia` takes one past the end to add undescribed media.
+- **AI-designed posts are the one exception, and only because every word is checked** (`media/designed.js`, 2026-10-21, at
+  the user's direction: code-drawn text could not match an agency's posts). The model draws the artwork band only
+  (`designLayout.art`: code makes room for the header, text panel and contact bar; asked to "leave the top free", a model
+  ignored it), lettering just the headline, a short line and short labels (`DESIGN_LIMITS`). A vision model transcribes
+  the words and answers yes/no questions (`CHECK_SCHEMA`); **code decides** (`checkWords`, `judgeDesign`): a missing,
+  misspelt or extra word, a blade, blood, a malformed body or a crowded logo fails it; the backup model tries once; then
+  the brand poster. Logo, tagline, phone, website, slide number and body text are code's. Never name the brand in the
+  prompt (a model lettered it and invented "Get a quote"), never name a frightening thing (image models draw what they
+  read: code picks friendly icons, `iconFor`), and count animals exactly (`animalsIn`: "a beagle puppy" is one).
 - **Pictures with words are drawn by code, never by an AI model** (`services/marketing/media`): the approved words and any
   disclaimer must come out exactly. A template is a pure function returning HTML whose fonts, logo and photo are data URIs;
   the renderer refuses every network request but data:. Text fits by shrinking until the text's own box (`.inner`) fits the

@@ -88,7 +88,7 @@ export function fewerPeople(text) {
 
 const SINGULAR = { dogs: 'dog', puppies: 'puppy', cats: 'cat', kittens: 'kitten', pets: 'pet' };
 
-const ANIMAL = /\b(dogs?|pupp(y|ies)|beagles?|labradors?|retrievers?|pugs?|spaniels?|terriers?|poodles?|huskies|husky|cats?|kittens?|pets?|pet parents?|birds?|horses?|cows?|animals?)\b/i;
+const ANIMAL = /\b(dogs?|pupp(y|ies)|beagles?|labradors?|retrievers?|pugs?|spaniels?|terriers?|poodles?|huskies|husky|shih tzus?|dachshunds?|pomeranians?|bulldogs?|rottweilers?|shepherds?|cavaliers?|cats?|kittens?|pets?|pet parents?|birds?|horses?|cows?|animals?)\b/i;
 
 /** Whether a subject has an animal in it; the brief asks for one only then. Pure. */
 export const hasAnimal = (subject) => ANIMAL.test(String(subject ?? ''));
@@ -210,7 +210,10 @@ export function photoBrief(subject, { setting = '', width = 1080, height = 1080,
 
 /** The kinds of animal a subject names, at most two, each once ("a golden retriever and a tabby cat" → dog, cat). Pure. */
 export function animalsIn(subject) {
-  const words = [...String(subject ?? '').matchAll(new RegExp(ANIMAL.source, 'gi'))].map((match) => match[0].toLowerCase());
+  // A breed right before "puppy", "kitten", "dog" or "cat" names one animal: "a beagle puppy" is one puppy (found
+  // 2026-10-21: it was counted as a dog and a puppy, and "exactly one dog and one puppy" drew two)
+  const matches = [...String(subject ?? '').matchAll(new RegExp(ANIMAL.source, 'gi'))];
+  const words = matches.filter((match, i) => !(matches[i + 1] && /^\s+$/.test(String(subject).slice(match.index + match[0].length, matches[i + 1].index)) && /^(pupp|kitten|dogs?$|cats?$)/i.test(matches[i + 1][0]))).map((match) => match[0].toLowerCase());
   // "pet" or "animal" only when no kind is named ("a pet parent with their beagle" → dog)
   const named = words.filter((each) => !/^(pets?|pet parents?|animals?)$/.test(each));
   const kinds = (named.length ? named : words).map((word) => {

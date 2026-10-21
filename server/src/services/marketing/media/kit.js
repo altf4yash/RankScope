@@ -51,7 +51,12 @@ export const SARVAM_SPEAKERS = {
 /** How captions look: word by word with the spoken word highlighted, or a few words at a time in a box. */
 export const CAPTION_STYLES = { kinetic: 'Word by word (the spoken word highlighted)', box: 'A few words at a time, in a box' };
 /** Where the media agent's photos come from: free stock photos, or free AI photos (Cloudflare Workers AI). */
-export const PHOTO_SOURCES = { stock: 'Stock photos (Pixabay)', 'free-ai': 'Free AI photos (Cloudflare), stock when unavailable' };
+export const PHOTO_SOURCES = {
+  stock: 'Stock photos (Pixabay)',
+  'free-ai': 'Free AI photos (Cloudflare), stock when unavailable',
+  // Premium: the whole post designed by AI, every word it draws checked (designed.js); within the monthly budget
+  designed: 'AI-designed posts and carousels (premium, about $0.04–0.19 an image), every word checked; free AI or stock when a design fails',
+};
 const COUNTRY_NAMES ={ IN: 'India', US: 'the United States', GB: 'the United Kingdom', AE: 'the United Arab Emirates', SG: 'Singapore', AU: 'Australia', CA: 'Canada' };
 
 /**
@@ -100,6 +105,8 @@ export function defaultKit(site = {}) {
     handle: '',
     // Printed in the poster's footer strip beside the website
     phone: '',
+    // Beside the logo on AI-designed posts; only the business can say it
+    tagline: '',
     logo: null,
   };
 }
@@ -177,12 +184,15 @@ export function cleanKit(input = {}, current = defaultKit()) {
   if (handle.length > 60) throw new HttpError(400, 'The handle is at most 60 characters.');
   const phone = input.phone === undefined ? current.phone ?? '' : String(input.phone ?? '').replace(/\s+/g, ' ').trim();
   if (phone && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(phone)) throw new HttpError(400, 'The phone is digits, spaces and dashes, e.g. +91 84700 67555.');
+  // The brand's short line beside the logo on designed posts ("Because their tomorrow matters")
+  const tagline = input.tagline === undefined ? current.tagline ?? '' : String(input.tagline ?? '').replace(/\s+/g, ' ').trim();
+  if (tagline.length > 60) throw new HttpError(400, 'The tagline is at most 60 characters.');
   const autoMedia = input.autoMedia === undefined ? current.autoMedia !== false : Boolean(input.autoMedia);
   const videoVoice = input.videoVoice === undefined ? current.videoVoice !== false : Boolean(input.videoVoice);
   const videoCaptions = input.videoCaptions === undefined ? current.videoCaptions !== false : Boolean(input.videoCaptions);
   let autoPhotoSource = PHOTO_SOURCES[current.autoPhotoSource] ? current.autoPhotoSource : 'stock';
   if (input.autoPhotoSource !== undefined) {
-    if (!PHOTO_SOURCES[input.autoPhotoSource]) throw new HttpError(400, 'Choose stock photos or free AI photos.');
+    if (!PHOTO_SOURCES[input.autoPhotoSource]) throw new HttpError(400, 'Choose stock photos, free AI photos or AI-designed posts.');
     autoPhotoSource = input.autoPhotoSource;
   }
   let videoCaptionStyle = CAPTION_STYLES[current.videoCaptionStyle] ? current.videoCaptionStyle : 'kinetic';
@@ -190,7 +200,7 @@ export function cleanKit(input = {}, current = defaultKit()) {
     if (!CAPTION_STYLES[input.videoCaptionStyle]) throw new HttpError(400, 'Choose word-by-word or boxed captions.');
     videoCaptionStyle = input.videoCaptionStyle;
   }
-  return { colors, fonts, voice, autoMedia, autoPhotoSource, videoVoice, videoCaptions, videoCaptionStyle, premiumMonthlyUsd, videoMusic, musicSource, music, videoHookClip, setting, footer, handle, phone, logo: input.logo === undefined ? current.logo ?? null : cleanLogo(input.logo) };
+  return { colors, fonts, voice, autoMedia, autoPhotoSource, videoVoice, videoCaptions, videoCaptionStyle, premiumMonthlyUsd, videoMusic, musicSource, music, videoHookClip, setting, footer, handle, phone, tagline, logo: input.logo === undefined ? current.logo ?? null : cleanLogo(input.logo) };
 }
 
 const MUSIC_FILE = /\/api\/public\/media\/[0-9a-f]{32}\.(mp3|m4a|wav|ogg)$/;
@@ -253,6 +263,10 @@ export function kitWarnings(kit) {
   const { primary, dark, light } = kit.colors;
   if (contrast(primary, inkOn(primary, dark)) < 4.5) warnings.push('Text on the primary colour will be hard to read; choose a darker or lighter primary.');
   if (contrast(light, dark) < 4.5) warnings.push('The dark and light colours are too close; text on light slides will be hard to read.');
+  // Found 2026-10-21: the logo taken from the website was a 784×242 JPEG wordmark, soft beside an agency's crisp badge
+  const logo = kit.logo;
+  if (logo && /\.jpe?g$/i.test(String(logo.name ?? logo.url ?? ''))) warnings.push('The logo is a JPEG, so it has a box around it and soft edges. Upload a PNG with a transparent background (your round badge if you have one) for a sharp logo.');
+  if (logo?.width && logo?.height && Math.min(logo.width, logo.height) < 300) warnings.push(`The logo is only ${logo.width}×${logo.height} pixels. Upload one at least 600 pixels on its shorter side so it stays sharp.`);
   return warnings;
 }
 

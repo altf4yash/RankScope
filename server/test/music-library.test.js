@@ -12,7 +12,7 @@ import { cleanKit, defaultKit } from '../src/services/marketing/media/kit.js';
 import { audioInfo } from '../src/services/marketing/publishing/media.js';
 import { findFfmpeg } from '../src/services/marketing/video/ffmpeg.js';
 import { _useVideoServices, _videosSettled, startVideo, videoJob } from '../src/services/marketing/video/index.js';
-import { moodFor, musicSourceFor, pickTrack } from '../src/services/marketing/video/music.js';
+import { moodFor, MUSIC_NEGATIVE, musicPrompt, musicSourceFor, pickTrack } from '../src/services/marketing/video/music.js';
 import { SAMPLE_RATE, wavOf } from '../src/services/marketing/video/tts.js';
 import { _resetBrandKits } from '../src/store/brandKitStore.js';
 import { contentStore } from '../src/store/contentStore.js';
@@ -28,7 +28,8 @@ let dir;
 
 before(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'rankscope-music-'));
-  Object.assign(config.media, { dir, elevenLabsApiKey: '' });
+  // No paid music service unless a test turns one on (and stubs it)
+  Object.assign(config.media, { dir, elevenLabsApiKey: '', falApiKey: '' });
   config.publicBaseUrl = 'https://app.example.com';
   _resetBrandKits();
   _resetMediaSpend();
@@ -68,6 +69,21 @@ describe('choosing the music (pure)', () => {
     assert.equal(musicSourceFor({ musicSource: 'elevenlabs', music: [track('a', 'warm')] }, true, { eleven: false }), 'library');
     assert.equal(musicSourceFor({ musicSource: 'none', music: [] }, true), 'missing');
     assert.equal(musicSourceFor(library, false), null);
+  });
+
+  test('fal.ai music: the kit default when it can be used, the cheaper paid source when asked with no library', () => {
+    assert.equal(musicSourceFor({ musicSource: 'fal', music: [] }, undefined, { fal: true }), 'fal');
+    assert.equal(musicSourceFor({ musicSource: 'fal', music: [] }, undefined, { fal: false }), null, 'no key or no budget: no music, no error');
+    assert.equal(musicSourceFor({ musicSource: 'fal', music: [track('a', 'warm')] }, true, { fal: true }), 'fal', 'the kit’s paid choice wins when it can be used');
+    assert.equal(musicSourceFor({ musicSource: 'none', music: [] }, true, { fal: true, eleven: true }), 'fal', 'fal before ElevenLabs: about $0.10 against about $0.15 a minute');
+    assert.equal(musicSourceFor({ musicSource: 'none', music: [track('a', 'warm')] }, true, { fal: true }), 'library', 'the free library first');
+  });
+
+  test("an AI track is asked for in the script's mood, and never with a voice in it", () => {
+    assert.match(musicPrompt('upbeat'), /^Instrumental background music .*bright and upbeat/);
+    assert.match(musicPrompt('serious'), /steady and thoughtful/);
+    assert.equal(musicPrompt('unknown'), musicPrompt('warm'));
+    assert.match(MUSIC_NEGATIVE, /vocals.*singing.*lyrics.*speech/);
   });
 
   test('audio is known by its bytes; an MP4 video is not taken for an M4A', () => {
@@ -132,5 +148,39 @@ describe('the library in use', async () => {
     const other = { id: randomUUID(), domain: 'b.in', name: 'B' };
     const piece = await contentStore.items.insert({ ...row, id: undefined, siteId: other.id });
     await assert.rejects(startVideo(other, piece.id, person, { music: true }), /needs tracks in the music library/);
+  });
+
+  test('a Reel gets an AI-made track from fal.ai: in its mood, within the budget, recorded as paid and AI-made', { skip: !ffmpegFound && 'ffmpeg is not installed' }, async () => {
+    const asked = [];
+    _useVideoServices({
+      synthesize: async (text) => ({ wav: tone(text.length * 0.04), seconds: text.length * 0.04, characters: text.length, voice: { name: 'test' } }),
+      searchClips: async () => [],
+      falMusic: async (prompt, options) => {
+        asked.push([prompt, options.negative]);
+        return tone(30);
+      },
+    });
+    config.media.falApiKey = 'fal-test';
+    try {
+      const shop = { id: randomUUID(), domain: 'c.in', name: 'C' };
+      await saveKit(shop, { musicSource: 'fal', premiumMonthlyUsd: 2 }, person);
+      const media = [{ type: 'video', description: 'The Reel', aspectRatio: '9:16', altText: '' }];
+      const body = { hook: '3 quick tips', scenes: [{ seconds: 3, visual: 'A happy dog', voiceover: '3 quick tips to save on your plan.', onScreenText: 'Quick tips' }], cta: 'Compare plans', media };
+      const row = await contentStore.items.insert({ siteId: shop.id, platform: 'instagram', format: 'reel', title: 'Tips', body, text: 'x', media, hashtags: [], quality: { passed: true }, status: 'pending_approval', approvalStatus: 'pending', version: 1 });
+
+      const job = await startVideo(shop, row.id, person);
+      assert.deepEqual([job.music, job.musicSource, job.estimateUsd], [true, 'fal', 0.1], 'the kit default, priced up front');
+      await _videosSettled();
+      assert.equal(videoJob(row.id).status, 'done', videoJob(row.id).error ?? '');
+      assert.match(asked[0][0], /bright and upbeat/, '"3 quick tips" reads upbeat');
+      assert.equal(asked[0][1], MUSIC_NEGATIVE);
+      const video = (await contentStore.items.get(shop.id, row.id)).media[0];
+      assert.deepEqual([video.drawn.music.source, video.drawn.music.mood, video.drawn.music.aiGenerated], ['fal', 'upbeat', true]);
+      assert.deepEqual([video.drawn.premium.music, video.drawn.premium.costUsd], [true, 0.1], 'marked as paid music, like ElevenLabs');
+      const spent = await mediaSpendStore.find({ siteId: shop.id, contentId: row.id });
+      assert.deepEqual(spent.map((entry) => [entry.kind, entry.provider, entry.costUsd]), [['music', 'fal', 0.1]]);
+    } finally {
+      config.media.falApiKey = '';
+    }
   });
 });

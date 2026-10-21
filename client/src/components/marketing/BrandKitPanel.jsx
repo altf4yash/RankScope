@@ -50,6 +50,7 @@ const editable = (kit) => ({
   footer: kit.footer,
   handle: kit.handle,
   phone: kit.phone ?? '',
+  tagline: kit.tagline ?? '',
 });
 
 /** "#0a773c", "0A773C" or "#fff" as "#0a773c"; null while it is not a whole colour yet. */
@@ -182,6 +183,7 @@ export function BrandKitPanel({ siteId }) {
           // A handle and a phone number belong to the business: only what it gave
           { id: 'kit.handle', label: 'Brand kit: social handle', value: draft.handle ?? '', limit: 60, fact: true, apply: put('handle') },
           { id: 'kit.phone', label: 'Brand kit: phone on the poster', value: draft.phone ?? '', limit: 30, fact: true, apply: put('phone') },
+          { id: 'kit.tagline', label: 'Brand kit: tagline beside the logo on AI-designed posts', value: draft.tagline ?? '', limit: 60, fact: true, apply: put('tagline') },
         ]
       : [],
     { save, dirty: Boolean(dirty) },
@@ -360,6 +362,10 @@ export function BrandKitPanel({ siteId }) {
                   <span className="text-xs text-muted-foreground">Phone (on the poster)</span>
                   <input value={draft.phone ?? ''} maxLength={30} disabled={Boolean(blocked)} placeholder="+91 98765 43210" onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))} className={field} />
                 </label>
+                <label className="min-w-0 space-y-1 sm:col-span-3">
+                  <span className="text-xs text-muted-foreground">Tagline (beside the logo on AI-designed posts)</span>
+                  <input value={draft.tagline ?? ''} maxLength={60} disabled={Boolean(blocked)} placeholder="Your brand's short promise" onChange={(event) => setDraft((current) => ({ ...current, tagline: event.target.value }))} className={field} />
+                </label>
               </div>
               <p className="text-xs text-muted-foreground">Printed small. Disclaimers stay in the caption, where they are added word for word.</p>
             </section>
@@ -427,6 +433,16 @@ export function BrandKitPanel({ siteId }) {
                   {[
                     { id: 'stock', title: 'Stock photos', hint: 'The best match on Pixabay for what the piece shows. Free.', missing: data.pixabay ? null : 'Add the Pixabay key in Settings → Marketing → Media; until then the poster is drawn without a photo.' },
                     { id: 'free-ai', title: 'Free AI photos', hint: 'Made for the piece by Cloudflare (about 40 a day, free); a stock photo when the day’s allowance is used.', missing: data.cloudflare ? null : 'Add the Cloudflare account ID and token in Settings → Marketing → Media; until then stock photos are used.' },
+                    {
+                      id: 'designed',
+                      title: 'AI-designed posts (premium)',
+                      hint: 'Posts and carousel slides designed by AI with the headline drawn in, every word checked; your logo, tagline, phone and website added exactly. About $0.04–0.19 an image, within the monthly budget.',
+                      missing: !data.designReady
+                        ? 'Needs the fal.ai key (Settings → Marketing → Media) and a Gemini, Claude or OpenAI key to check the words (Settings → AI); until then free AI or stock photos are used.'
+                        : !(Number(draft.premiumMonthlyUsd) > 0)
+                          ? 'Set a monthly premium budget (Premium, below); until then free AI or stock photos are used.'
+                          : null,
+                    },
                   ].map((option) => (
                     <button
                       key={option.id}

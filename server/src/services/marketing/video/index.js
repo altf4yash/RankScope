@@ -9,14 +9,14 @@ import { downloadClip, downloadPhoto, searchClips, searchPhotos } from '../media
 import { renderJpeg, renderPng } from '../media/render.js';
 import { cardHtml } from '../media/templates.js';
 import { mediaDir, mediaFile, storeVideoFile } from '../publishing/uploads.js';
-import { moodFor, musicSourceFor, pickTrack } from './music.js';
+import { moodFor, MUSIC_NEGATIVE, musicPrompt, musicSourceFor, pickTrack } from './music.js';
 import { backgroundArgs, concatList, joinArgs, MOTIONS, motionArgs, musicArgs, sceneArgs } from './compose.js';
 import { pickScenes } from './scenes.js';
 import { ffmpeg } from './ffmpeg.js';
 import { backdropHtml, captionHtml, kineticCaptionHtml, sceneOverlayHtml } from './overlays.js';
 import { captionChunks, KINETIC_MAX_FRAMES, kineticFrames, readingSeconds, videoPlan } from './plan.js';
 import { synthesize, voiceFor } from './tts.js';
-import { aiClip, clipDuration, isFalConfigured } from '../premium/fal.js';
+import { aiClip, clipDuration, falMusic, isFalConfigured } from '../premium/fal.js';
 import { DEFAULT_ELEVEN_VOICE, elevenMusic, elevenSpeak, isElevenConfigured } from '../premium/eleven.js';
 import { assertBudget, estimateVideo, prices, recordSpend, voicePrice } from '../premium/index.js';
 import { SARVAM_MODEL, sarvamSpeak } from '../premium/sarvam.js';
@@ -48,11 +48,11 @@ const publicJob = (job) => (job ? { id: job.id, contentId: job.contentId, status
 export const videoJob = (contentId) => publicJob(jobs.get(contentId));
 
 /** For tests: replace the voice and the footage search (no network, no spend). */
-let services = { synthesize, voiceCheck: voiceFor, voiceReady: voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic };
+let services = { synthesize, voiceCheck: voiceFor, voiceReady: voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, falMusic };
 export function _useVideoServices(overrides) {
   // A test that stubs the voice never asks Google whether it can speak, and every voice is ready
   const stubbed = Boolean(overrides.synthesize);
-  services = { synthesize, voiceCheck: stubbed ? async () => null : voiceFor, voiceReady: stubbed ? () => ({ google: true, sarvam: true, elevenlabs: true }) : voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, ...overrides };
+  services = { synthesize, voiceCheck: stubbed ? async () => null : voiceFor, voiceReady: stubbed ? () => ({ google: true, sarvam: true, elevenlabs: true }) : voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, falMusic, ...overrides };
 }
 
 /**
@@ -80,8 +80,8 @@ export async function startVideo(site, contentId, actor, { voice, captions, hook
   if (voiceSkipped) withCaptions = true;
   const withHook = hook === undefined ? Boolean(kit.videoHookClip) && isFalConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(hook);
   // Music: a track from the site's own library (free), or an original one by ElevenLabs (paid)
-  const musicSource = musicSourceFor(kit, music, { eleven: isElevenConfigured() && kit.premiumMonthlyUsd > 0 });
-  if (musicSource === 'missing') throw new HttpError(409, 'Background music needs tracks in the music library (Brand → Brand kit → Video → Music for videos), or the ElevenLabs key and a premium budget.');
+  const musicSource = musicSourceFor(kit, music, { eleven: isElevenConfigured() && kit.premiumMonthlyUsd > 0, fal: isFalConfigured() && kit.premiumMonthlyUsd > 0 });
+  if (musicSource === 'missing') throw new HttpError(409, 'Background music needs tracks in the music library (Brand → Brand kit → Video → Music for videos), or the fal.ai or ElevenLabs key and a premium budget.');
   const withMusic = Boolean(musicSource);
   const paidMusic = musicSource === 'elevenlabs';
   const track = musicSource === 'library' ? pickTrack(kit.music, { mood: moodFor([row.title, ...plan.scenes.map((scene) => scene.narration)].join(' ')), key: contentId }) : null;
@@ -95,6 +95,7 @@ export async function startVideo(site, contentId, actor, { voice, captions, hook
     return estimateVideo({
       hookSeconds: withHook ? Number.parseInt(clipDuration(plan.scenes[0]?.seconds ?? 4), 10) : 0,
       musicSeconds: paidMusic ? plannedSeconds : 0,
+      falMusic: musicSource === 'fal',
       voiceCharacters: paidVoice ? plan.scenes.reduce((sum, scene) => sum + scene.narration.length, 0) : 0,
     }, { ...prices(), voicePerThousandChars: voicePrice(provider) });
   };
@@ -293,8 +294,8 @@ async function run(job, site, contentId, plan, actor) {
     let finished = path.join(work, 'video.mp4');
     await ffmpeg(joinArgs({ list, out: finished }));
 
-    // Music under the whole video: a library track (free; looped or trimmed to the length by the mix), or
-    // an original instrumental by ElevenLabs (premium)
+    // Music under the whole video: a library track (free; looped or trimmed to the length by the mix), an
+    // original instrumental made by AI on fal.ai (premium, one 30-second track, looped), or one by ElevenLabs
     if (job.music) {
       step(job, 'Background music', 96);
       let trackFile = null;
@@ -305,6 +306,13 @@ async function run(job, site, contentId, plan, actor) {
           logger.warn(`video ${contentId}: the music track "${job.track?.name}" is gone; made without music`);
           job.music = false;
         }
+      } else if (job.musicSource === 'fal') {
+        const cost = prices().falMusicPerTrack;
+        await assertBudget(site, cost, 'Background music');
+        job.mood = moodFor([plan.title, ...plan.scenes.map((scene) => scene.narration)].join(' '));
+        trackFile = path.join(work, 'music.wav');
+        await writeFile(trackFile, await services.falMusic(musicPrompt(job.mood), { negative: MUSIC_NEGATIVE }));
+        await spend(job, site, contentId, actor, { kind: 'music', provider: 'fal', model: config.media.falMusicModel, units: 1, costUsd: cost });
       } else {
         const cost = (Math.max(10, job.seconds) / 60) * prices().musicPerMinute;
         await assertBudget(site, cost, 'Background music');
@@ -337,7 +345,7 @@ async function run(job, site, contentId, plan, actor) {
           type: base.type || 'video',
           aspectRatio: frame.aspect,
           ...stored,
-          drawn: { template: 'video', scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, ...(job.voiceSkipped ? { voiceSkipped: job.voiceSkipped } : {}), captions: job.captions, characters, clips: clipIds, photos: stockPhotos, aiScenes, ...(job.music && job.musicSource === 'library' ? { music: { source: 'library', name: job.track.name, mood: job.track.mood, from: job.track.source || null, licenceUrl: job.track.licenceUrl || null } } : {}), ...(job.hook || (job.music && job.musicSource === 'elevenlabs') || job.spentUsd ? { premium: { hook: job.hook, music: job.music && job.musicSource === 'elevenlabs', costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
+          drawn: { template: 'video', scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, ...(job.voiceSkipped ? { voiceSkipped: job.voiceSkipped } : {}), captions: job.captions, characters, clips: clipIds, photos: stockPhotos, aiScenes, ...(job.music && job.musicSource === 'library' ? { music: { source: 'library', name: job.track.name, mood: job.track.mood, from: job.track.source || null, licenceUrl: job.track.licenceUrl || null } } : {}), ...(job.music && job.musicSource === 'fal' ? { music: { source: 'fal', model: config.media.falMusicModel, mood: job.mood, aiGenerated: true } } : {}), ...(job.hook || (job.music && ['elevenlabs', 'fal'].includes(job.musicSource)) || job.spentUsd ? { premium: { hook: job.hook, music: job.music && ['elevenlabs', 'fal'].includes(job.musicSource), costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
           // An AI-made clip is marked: Meta and YouTube ask for realistic AI media to be labelled
           ...(job.hook || aiScenes ? { aiGenerated: true } : {}),
           ...(clipIds.length || stockPhotos.length ? { credit: { source: 'Pixabay' } } : {}),

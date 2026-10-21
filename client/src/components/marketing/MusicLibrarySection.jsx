@@ -72,6 +72,11 @@ export function MusicLibrarySection({ siteId, data, draft, setDraft, onUploaded,
         </select>
       </div>
       {draft.musicSource === 'library' && !tracks.length && <p className="text-xs text-amber-700 dark:text-amber-400">Add at least one track; until then videos are made without music.</p>}
+      {draft.musicSource === 'fal' && (
+        <p className="text-xs text-muted-foreground">
+          Each video gets a new instrumental made for its mood (warm, calm, upbeat or serious), about $0.10 from the monthly premium budget. Needs the fal.ai key (Settings → Marketing → Media) and a budget on the Premium tab.
+        </p>
+      )}
 
       {tracks.length > 0 && (
         <ul className="divide-y rounded-md border">

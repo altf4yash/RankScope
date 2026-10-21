@@ -12,7 +12,7 @@ import { CAPTION_STYLES, MUSIC_MAX, PHOTO_SOURCES, cleanKit, defaultKit, FONTS, 
 import { config } from '../../../config/index.js';
 import { downloadPhoto, isPixabayConfigured, searchPhotos } from './pixabay.js';
 import { assertBudget, freePhotosToday, prices, recordSpend } from '../premium/index.js';
-import { aiPhoto } from '../premium/fal.js';
+import { aiPhoto, isFalConfigured } from '../premium/fal.js';
 import { isElevenConfigured } from '../premium/eleven.js';
 import { isSarvamConfigured } from '../premium/sarvam.js';
 import { loadServiceAccount } from '../../google/auth.js';
@@ -23,6 +23,16 @@ import { stockQueries, subjectFallbacks } from '../video/plan.js';
 import { convertToJpeg, renderJpeg } from './render.js';
 import { CARD_TEMPLATES, cardHtml, posterPhotoSize, slideHtml, storyHtml } from './templates.js';
 import { isConcrete, photoSubject, subjectOfText } from './photoPrompt.js';
+import { designImage, isDesignReady } from './designed.js';
+
+/**
+ * The shape an AI-designed image is made in: tall 4:5 whenever the format takes it (it fills a phone's feed,
+ * where a 1.91:1 image shows at half the height), else the format's own. Pure.
+ */
+export function designAspect(aspect) {
+  const options = String(aspect ?? '').split(/\s*or\s*/).map((option) => option.trim());
+  return options.includes('4:5') ? '4:5' : aspect;
+}
 
 /**
  * M8 Media studio: the images the marketing agent draws for a piece, in the site's brand kit.
@@ -93,6 +103,9 @@ export async function getKit(site) {
     templates: Object.entries(CARD_TEMPLATES).map(([id, label]) => ({ id, label })),
     pixabay: isPixabayConfigured(),
     cloudflare: isCloudflareConfigured(),
+    // AI-designed posts need fal.ai and a model that can read the result back (the word check)
+    fal: isFalConfigured(),
+    designReady: isDesignReady(),
     // Which video voices can speak now, and why the chosen one cannot (videos skip it until then)
     voiceServices: voiceServices(),
     voiceBlocked: voiceBlocker(kit, voiceServices()),
@@ -234,9 +247,12 @@ async function photoFor(photoId) {
 }
 
 /** The slides of a carousel, one drawn image each; they become the piece's media. */
-export async function drawSlides(site, contentId, { photoId = null } = {}, actor) {
+export async function drawSlides(site, contentId, { photoId = null, designed = false } = {}, actor) {
   const { kit } = await getKit(site);
   let count = 0;
+  let designedCount = 0;
+  let designing = designed;
+  const notes = [];
   return setMedia(
     site,
     contentId,
@@ -248,24 +264,46 @@ export async function drawSlides(site, contentId, { photoId = null } = {}, actor
       const assets = await assetsFor(kit, photo?.buffer);
       const media = [];
       for (const [index, slide] of slides.entries()) {
-        const html = slideHtml({ kit, slide: { heading: clean(slide.heading, 200, 'A slide heading'), body: clean(slide.body, 500, 'A slide') }, index, total: slides.length, size, assets: index === 0 ? assets : { ...assets, photo: null } });
-        const stored = await storeBuffer(await renderJpeg(html, size), { name: `slide-${index + 1}.jpg`, format: 'jpg', ...size });
+        const heading = clean(slide.heading, 200, 'A slide heading');
+        const body = clean(slide.body, 500, 'A slide');
+        // AI-designed (premium): the artwork and the heading by AI, checked word by word; the body on a panel by
+        // code, exactly as approved. A slide whose design fails is drawn by code, so the carousel is never short
+        let designedSlide = null;
+        if (designing) {
+          try {
+            designedSlide = await designImage(site, contentId, { kit, assets: { ...assets, photo: null }, heading, body, counter: `${index + 1}/${slides.length}`, subject: (index > 0 && slide.visual) || subjectOfText(`${row.title ?? ''} ${heading}`), size }, actor);
+          } catch (err) {
+            notes.push(`slide ${index + 1}: ${err.message.replace(/\.$/, '')}`);
+            // No budget left, or no key: the other slides would fail the same way
+            if ([402, 409].includes(err.status)) designing = false;
+          }
+        }
+        const buffer = designedSlide?.buffer ?? (await renderJpeg(slideHtml({ kit, slide: { heading, body }, index, total: slides.length, size, assets: index === 0 ? assets : { ...assets, photo: null } }), size));
+        const stored = await storeBuffer(buffer, { name: `slide-${index + 1}.jpg`, format: 'jpg', ...size });
+        if (designedSlide) designedCount += 1;
         media.push({
           type: 'slide',
           description: slide.heading ?? '',
           aspectRatio: size.aspect,
           altText: [slide.heading, slide.body].filter(Boolean).join('. ').slice(0, 300),
           ...stored,
-          drawn: { template: 'slide', index, ...(index === 0 && photo ? { photo: photo.photo.id } : {}) },
-          ...(index === 0 && photo ? { credit: { source: 'Pixabay', user: photo.photo.user, pageUrl: photo.photo.pageUrl } } : {}),
+          ...(designedSlide
+            ? { drawn: { template: 'designed', index, model: designedSlide.model, checked: true }, credit: { source: 'AI', model: designedSlide.model }, aiGenerated: true }
+            : {
+                drawn: { template: 'slide', index, ...(index === 0 && photo ? { photo: photo.photo.id } : {}) },
+                ...(index === 0 && photo ? { credit: { source: 'Pixabay', user: photo.photo.user, pageUrl: photo.photo.pageUrl } } : {}),
+              }),
         });
       }
       count = media.length;
       return media;
     },
     actor,
-    { action: 'marketing.content.visuals', describe: () => ({ summary: `Drew ${count} slides for`, details: { kind: 'slides', count, photo: photoId ?? null } }) },
-  );
+    {
+      action: 'marketing.content.visuals',
+      describe: () => ({ summary: `Drew ${count} slides${designed ? ` (${designedCount} AI-designed)` : ''} for`, details: { kind: 'slides', count, photo: photoId ?? null, ...(designed ? { designed: designedCount, notes } : {}) } }),
+    },
+  ).then((result) => (designed ? { ...result, designed: designedCount, notes } : result));
 }
 
 /**
@@ -399,7 +437,23 @@ export async function drawCard(site, contentId, input = {}, actor) {
       const media = row.media ?? [];
       position = mediaPosition(media, input.index);
       const slot = media[position] ?? { type: 'image', description: '', aspectRatio: '', altText: '' };
-      const size = sizeFor(SIZES[slot.aspectRatio] ? slot.aspectRatio : slot.type === 'thumbnail' ? '16:9' : spec.aspect);
+      const size = sizeFor(SIZES[slot.aspectRatio] ? slot.aspectRatio : slot.type === 'thumbnail' ? '16:9' : template === 'designed' ? designAspect(spec.aspect) : spec.aspect);
+      if (template === 'designed') {
+        // The whole design by AI, its words checked, the logo and footer stamped by code (designed.js)
+        const typed = clean(input.subject, 300, 'What the picture shows');
+        const designed = await designImage(site, contentId, { kit, assets: await assetsFor(kit), heading, sub: body, subject: photoSubjectFor(slot, heading, row, typed), size }, actor);
+        made = await storeBuffer(designed.buffer, { name: 'designed-card.jpg', format: 'jpg', ...size });
+        const item = {
+          ...stripAttachment(slot),
+          aspectRatio: slot.aspectRatio || size.aspect,
+          altText: slot.altText || [heading, body].filter(Boolean).join('. ').slice(0, 300),
+          ...made,
+          drawn: { template, heading, body, photo: 'ai', model: designed.model, checked: true },
+          credit: { source: 'AI', model: designed.model },
+          aiGenerated: true,
+        };
+        return position === media.length ? [...media, item] : media.map((entry, i) => (i === position ? item : entry));
+      }
       let photo;
       if (chosen) {
         // One of the free AI options made for this piece, picked by a person (already made and logged)
@@ -455,7 +509,7 @@ export async function drawCard(site, contentId, input = {}, actor) {
     actor,
     {
       action: 'marketing.content.visuals',
-      describe: () => ({ summary: `Drew a ${made.width}×${made.height} ${template === 'plain' ? (aiPhotoWanted ? 'AI photo' : 'stock photo') : `${template} card`}${aiPhotoWanted ? (freeAi ? ' (free AI photo)' : ' (AI photo, premium)') : ''} for`, details: { kind: 'card', template, index: position, photo: aiPhotoWanted ? (freeAi ? 'free-ai' : 'ai') : input.photoId ?? null } }),
+      describe: () => ({ summary: `Drew a ${made.width}×${made.height} ${template === 'designed' ? 'AI-designed card (premium, checked)' : template === 'plain' ? (aiPhotoWanted ? 'AI photo' : 'stock photo') : `${template} card`}${aiPhotoWanted ? (freeAi ? ' (free AI photo)' : ' (AI photo, premium)') : ''} for`, details: { kind: 'card', template, index: position, photo: aiPhotoWanted ? (freeAi ? 'free-ai' : 'ai') : input.photoId ?? null } }),
     },
   );
 }

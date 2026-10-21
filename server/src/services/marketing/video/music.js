@@ -22,8 +22,25 @@ export const MUSIC_MOODS = {
 export const MUSIC_SOURCES = {
   none: 'No background music',
   library: 'From the music library (free)',
+  fal: 'An original track made by AI (fal.ai Lyria, ~$0.10 a video)',
   elevenlabs: 'An original track by ElevenLabs (paid, ~$0.08 a video)',
 };
+
+// How each mood sounds, for a model that makes the track (fal.ai Lyria). Instrumental only: it sits under a voice
+const MOOD_STYLE = {
+  warm: 'warm and hopeful, light acoustic guitar and soft piano',
+  calm: 'calm and gentle, soft piano and airy pads',
+  upbeat: 'bright and upbeat, light percussion and plucked strings',
+  serious: 'steady and thoughtful, understated piano and low strings',
+};
+
+/** The prompt for an AI-made background track in a mood. Pure. */
+export function musicPrompt(mood = 'warm') {
+  return `Instrumental background music for a short social media video: ${MOOD_STYLE[mood] ?? MOOD_STYLE.warm}, modern, a steady gentle rhythm, clean mix, nothing distracting under a voice.`;
+}
+
+/** What an AI-made track must not have: it plays under the voiceover. */
+export const MUSIC_NEGATIVE = 'vocals, singing, lyrics, speech, voice, choir, low quality, distortion';
 
 const MOOD_WORDS = {
   upbeat: /\b(tips?|quick|easy|simple|fun|celebrat\w*|festival|festive|diwali|holi|happy|joy\w*|new|smart|hacks?|win\w*|bonus|offer|exciting|ready)\b/gi,
@@ -67,21 +84,25 @@ export function pickTrack(tracks, { mood = 'warm', key = '' } = {}) {
 }
 
 /**
- * Where a video's music comes from: 'library', 'elevenlabs' or null. `requested` is the person's choice for
- * this video (true, false, or undefined for the kit's default); `eleven` whether ElevenLabs can be used (its
- * key and a premium budget). Asked for music with no library, ElevenLabs is used when it can be. Pure.
+ * Where a video's music comes from: 'library', 'fal', 'elevenlabs' or null. `requested` is the person's choice
+ * for this video (true, false, or undefined for the kit's default); `fal` and `eleven` whether each paid source
+ * can be used (its key and a premium budget). Asked for music with no library, the cheaper paid source that can
+ * be used is (fal before ElevenLabs). Pure.
  */
-export function musicSourceFor(kit, requested, { eleven = false } = {}) {
+export function musicSourceFor(kit, requested, { eleven = false, fal = false } = {}) {
   if (requested === false) return null;
   const library = (kit?.music ?? []).length > 0;
   const preferred = kit?.musicSource ?? 'none';
   if (requested === undefined) {
     if (preferred === 'library') return library ? 'library' : null;
+    if (preferred === 'fal') return fal ? 'fal' : null;
     if (preferred === 'elevenlabs') return eleven ? 'elevenlabs' : null;
     return null;
   }
-  // Asked for music: the kit's paid choice when it is set up, else the free library, else ElevenLabs
+  // Asked for music: the kit's paid choice when it is set up, else the free library, else a paid source
+  if (preferred === 'fal' && fal) return 'fal';
   if (preferred === 'elevenlabs' && eleven) return 'elevenlabs';
   if (library) return 'library';
+  if (fal) return 'fal';
   return eleven ? 'elevenlabs' : 'missing';
 }

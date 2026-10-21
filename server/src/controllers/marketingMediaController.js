@@ -100,13 +100,14 @@ export const marketingMediaController = {
     const { kit, voiceBlocked } = await getKit(site);
     const premium = await premiumStatus(site);
     const eleven = premium.elevenlabs && premium.budgetUsd > 0;
+    const fal = premium.fal && premium.budgetUsd > 0;
     res.json({
       job: videoJob(req.params.contentId),
       // Why the kit's voice cannot speak (null when it can): the voiceover is off until it is set up
       voiceBlocked,
-      defaults: { voice: kit.videoVoice !== false && !voiceBlocked, captions: kit.videoCaptions !== false || Boolean(voiceBlocked && kit.videoVoice !== false), hook: Boolean(kit.videoHookClip) && premium.fal && premium.budgetUsd > 0, music: Boolean(musicSourceFor(kit, undefined, { eleven })) },
-      // What ticking "Background music" would use: the free library, ElevenLabs (paid), or nothing yet ('missing')
-      music: { source: musicSourceFor(kit, true, { eleven }), tracks: (kit.music ?? []).length },
+      defaults: { voice: kit.videoVoice !== false && !voiceBlocked, captions: kit.videoCaptions !== false || Boolean(voiceBlocked && kit.videoVoice !== false), hook: Boolean(kit.videoHookClip) && premium.fal && premium.budgetUsd > 0, music: Boolean(musicSourceFor(kit, undefined, { eleven, fal })) },
+      // What ticking "Background music" would use: the free library, fal.ai or ElevenLabs (paid), or nothing yet ('missing')
+      music: { source: musicSourceFor(kit, true, { eleven, fal }), tracks: (kit.music ?? []).length },
       premium: { ...premium, voiceProvider: kit.voice?.provider ?? 'google' },
     });
   },

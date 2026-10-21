@@ -123,18 +123,29 @@ const forGemini = (schema) => mapSchema(schema, { strip: ['additionalProperties'
 const forOpenai = (schema) => mapSchema(schema, { strip: ['$schema'], strict: true });
 
 /**
+ * Pictures sent with the prompt (`images`: `[{ mediaType, data }]`, base64), for a job that reads an image,
+ * like checking the words an image model drew. Gemini, Claude and OpenAI take them; each wants its own shape.
+ */
+const geminiParts = (prompt, images = []) => [...images.map((image) => ({ inline_data: { mime_type: image.mediaType, data: image.data } })), { text: prompt }];
+const anthropicContent = (prompt, images = []) =>
+  images.length ? [...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } })), { type: 'text', text: prompt }] : prompt;
+const openaiContent = (prompt, images = []) =>
+  images.length ? [{ type: 'text', text: prompt }, ...images.map((image) => ({ type: 'image_url', image_url: { url: `data:${image.mediaType};base64,${image.data}` } }))] : prompt;
+
+/**
  * Gemini. `thinkingLevel: 'low'` is deliberate: the input is an already-distilled rule digest, so
  * extended reasoning triples token use and latency for no measurable gain in output quality.
  */
 const gemini = {
   name: 'gemini',
-  async generate({ apiKey, model, system, prompt, schema, signal }) {
+  vision: true,
+  async generate({ apiKey, model, system, prompt, schema, signal, images = [] }) {
     const data = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       headers: { 'x-goog-api-key': apiKey },
       signal,
       body: {
         systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        contents: [{ role: 'user', parts: geminiParts(prompt, images) }],
         generationConfig: {
           responseMimeType: 'application/json',
           responseSchema: forGemini(schema),
@@ -160,7 +171,8 @@ const gemini = {
 /** Anthropic. JSON is constrained with a single forced tool call, which is its structured-output path. */
 const anthropic = {
   name: 'anthropic',
-  async generate({ apiKey, model, system, prompt, schema, signal }) {
+  vision: true,
+  async generate({ apiKey, model, system, prompt, schema, signal, images = [] }) {
     const toolName = 'emit_result';
     const data = await postJson('https://api.anthropic.com/v1/messages', {
       headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
@@ -169,7 +181,7 @@ const anthropic = {
         model,
         max_tokens: 4096,
         system,
-        messages: [{ role: 'user', content: prompt }],
+        messages: [{ role: 'user', content: anthropicContent(prompt, images) }],
         tools: [{ name: toolName, description: 'Return the result.', input_schema: schema }],
         tool_choice: { type: 'tool', name: toolName },
       },
@@ -184,7 +196,8 @@ const anthropic = {
 /** OpenAI, via chat completions with a strict JSON schema response format. */
 const openai = {
   name: 'openai',
-  async generate({ apiKey, model, system, prompt, schema, signal }) {
+  vision: true,
+  async generate({ apiKey, model, system, prompt, schema, signal, images = [] }) {
     const data = await postJson('https://api.openai.com/v1/chat/completions', {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal,
@@ -192,7 +205,7 @@ const openai = {
         model,
         messages: [
           { role: 'system', content: system },
-          { role: 'user', content: prompt },
+          { role: 'user', content: openaiContent(prompt, images) },
         ],
         response_format: { type: 'json_schema', json_schema: { name: 'result', schema: forOpenai(schema), strict: true } },
       },
@@ -221,7 +234,8 @@ const perplexity = {
   name: 'perplexity',
   // Answers are backed by live web search, which `prompts.js` checks before asking for cited figures
   grounded: true,
-  async generate({ apiKey, model, system, prompt, schema, signal }) {
+  async generate({ apiKey, model, system, prompt, schema, signal, images = [] }) {
+    if (images.length) throw new AiProviderError('Perplexity does not read images; use Gemini, Claude or OpenAI for this job');
     const data = await postJson('https://api.perplexity.ai/chat/completions', {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal,
