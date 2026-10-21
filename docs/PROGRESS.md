@@ -1472,3 +1472,10 @@ proposed and not built.
   refuses a configured ffmpeg/ffprobe that is not a real file path, and also searches PATH (winget's ffmpeg is not on it), so
   only absolute paths are passed and their folder goes first on PATH. A real 3-scene Reel: 24.6 s rendered in 5 min 15 s on the
   dev laptop, sound track present. 848 tests pass; client builds.
+- **2026-10-21 (AI designs show the headline's scene):** on production "Diwali traffic is no joke." came out as a lone car
+  key on a pale background: the writer's photo idea was the hero, and hand-written scenes had been what made the test
+  designs premium. Now an art director step (`sceneBrief`, a text model, well under a cent) describes the hero photograph
+  from the headline, the piece's theme, its occasion and the setting; code checks it (`sceneProblem`) and otherwise builds a
+  scene of the headline around an object idea (`isScene`), with the occasion's look (`occasionOf`: Diwali → diyas, marigolds,
+  warm lights). The check fails a `plain` picture; Seedream is tried twice before the backup. No live test (the user's
+  call: credits). 851 tests pass; client builds.

@@ -23,7 +23,7 @@ import { stockQueries, subjectFallbacks } from '../video/plan.js';
 import { convertToJpeg, renderJpeg } from './render.js';
 import { CARD_TEMPLATES, cardHtml, posterPhotoSize, slideHtml, storyHtml } from './templates.js';
 import { isConcrete, photoSubject, subjectOfText } from './photoPrompt.js';
-import { designImage, isDesignReady } from './designed.js';
+import { designImage, isDesignReady, pieceTheme } from './designed.js';
 
 /**
  * The shape an AI-designed image is made in: tall 4:5 whenever the format takes it (it fills a phone's feed,
@@ -272,7 +272,7 @@ export async function drawSlides(site, contentId, { photoId = null, designed = f
         let designedSlide = null;
         if (designing) {
           try {
-            designedSlide = await designImage(site, contentId, { kit, assets: { ...assets, photo: null }, heading, body, counter: `${index + 1}/${slides.length}`, subject: (index > 0 && slide.visual) || subjectOfText(`${row.title ?? ''} ${heading}`), size }, actor);
+            designedSlide = await designImage(site, contentId, { kit, assets: { ...assets, photo: null }, heading, body, counter: `${index + 1}/${slides.length}`, theme: pieceTheme(row), subject: (index > 0 && slide.visual) || subjectOfText(`${row.title ?? ''} ${heading}`), size }, actor);
           } catch (err) {
             notes.push(`slide ${index + 1}: ${err.message.replace(/\.$/, '')}`);
             // No budget left, or no key: the other slides would fail the same way
@@ -442,7 +442,7 @@ export async function drawCard(site, contentId, input = {}, actor) {
       if (template === 'designed') {
         // The whole design by AI, its words checked, the logo and footer stamped by code (designed.js)
         const typed = clean(input.subject, 300, 'What the picture shows');
-        const designed = await designImage(site, contentId, { kit, assets: await assetsFor(kit), heading, sub: body, subject: photoSubjectFor(slot, heading, row, typed), size }, actor);
+        const designed = await designImage(site, contentId, { kit, assets: await assetsFor(kit), heading, sub: body, subject: photoSubjectFor(slot, heading, row, typed), theme: pieceTheme(row), size }, actor);
         made = await storeBuffer(designed.buffer, { name: 'designed-card.jpg', format: 'jpg', ...size });
         const item = {
           ...stripAttachment(slot),

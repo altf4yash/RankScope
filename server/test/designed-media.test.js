@@ -7,7 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { getBrowser } from '../src/services/crawler/renderer.js';
 import { autoMedia } from '../src/services/marketing/media/auto.js';
-import { checkWords, designInput, designPrompt, designProblem, designWords, iconFor, judgeDesign, nearestRatio } from '../src/services/marketing/media/designed.js';
+import { checkWords, designInput, designModels, designPrompt, designProblem, designWords, iconFor, isScene, judgeDesign, nearestRatio, occasionOf, pieceTheme, sceneProblem } from '../src/services/marketing/media/designed.js';
 import { designAspect, drawCard, drawSlides, saveKit } from '../src/services/marketing/media/index.js';
 import { cleanKit, defaultKit, sizeFor } from '../src/services/marketing/media/kit.js';
 import { renderJpeg } from '../src/services/marketing/media/render.js';
@@ -128,6 +128,33 @@ describe('the design prompt and its checks (pure)', () => {
     assert.equal(judgeDesign(['Plans compared'], null).ok, false, 'no report is a failed check');
   });
 
+  test('found 2026-10-21: "Diwali traffic is no joke." got a lone car key; an object idea now sits inside a scene of the headline, with its occasion', () => {
+    assert.equal(isScene('a car key'), false);
+    assert.equal(isScene('A happy golden retriever at home'), true);
+    assert.equal(isScene('A driver in Mumbai traffic'), true);
+    assert.equal(isScene(''), false);
+    assert.deepEqual(occasionOf('Before the Diwali Drive: A Motor Insurance Checklist')?.name, 'Diwali');
+    assert.equal(occasionOf('Monsoon car care tips')?.name, 'the monsoon');
+    assert.equal(occasionOf('What a broker does'), null);
+    const size = sizeFor('4:5');
+    const prompt = designPrompt({ kit, heading: 'Diwali traffic is *no joke.*', subject: 'a car key', theme: 'Before the Diwali Drive: A Motor Insurance Checklist', size, setting: 'India', layout: designLayout(size, { logo: true, footer: true }) });
+    assert.match(prompt, /a real, lived-in, photorealistic scene that shows what the headline says \("Diwali traffic is no joke\."\), in India, .*with a car key as a small detail inside the scene/);
+    assert.match(prompt, /It is Diwali: glowing diyas, marigold garlands and warm string lights/);
+    assert.equal(pieceTheme({ title: 'Diwali drive', body: { hook: 'Traffic!', caption: 'x'.repeat(400) } }).length, 'Diwali drive. Traffic!. '.length + 300);
+  });
+
+  test("the art director's scene is checked by code: no words to letter, nothing frightening, no brand, a sensible length", () => {
+    const good = 'A bustling Indian city street at dusk during Diwali, cars in slow traffic under strings of warm lights.';
+    assert.equal(sceneProblem(good), null);
+    assert.equal(sceneProblem('A car.'), 'too short');
+    assert.equal(sceneProblem('x '.repeat(300)), 'too long');
+    assert.match(sceneProblem('A street with a big sign reading SALE above the shops at dusk in the city'), /"sign"/);
+    assert.match(sceneProblem('A car crash on a busy road at night under the orange street lights'), /"crash"/);
+    assert.equal(sceneProblem('An Acme Insurance advisor smiling at a customer in a bright modern office', { brand: 'Acme Insurance' }), 'it names the brand');
+    assert.deepEqual(designModels('seed', 'nano'), ['seed', 'seed', 'nano'], 'Seedream twice (a quarter of the price), then the backup');
+    assert.deepEqual(designModels('seed', 'seed'), ['seed', 'seed']);
+  });
+
   test('a designed image is tall 4:5 whenever the format takes it; a slide keeps a text panel only when it has body text', () => {
     assert.equal(designAspect('1.91:1 or 4:5'), '4:5');
     assert.equal(designAspect('1:1'), '1:1');
@@ -145,14 +172,15 @@ describe('the design prompt and its checks (pure)', () => {
  * fal and Gemini, stubbed. fal remembers the words each design was asked for; the "vision model" reads back
  * those words, unless `read` says otherwise for that try (a misspelling, a blade).
  */
-function stubServices({ reads = [] } = {}) {
-  const calls = { designs: [], checks: 0 };
+function stubServices({ reads = [], scene = 'A busy city street at dusk in warm festive light, cars moving slowly under strings of lights, a calm driver smiling behind the wheel.' } = {}) {
+  const calls = { designs: [], checks: 0, scenes: 0, prompts: [] };
   let words = [];
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     if (u.startsWith('https://queue.fal.run/') && init.method === 'POST') {
       const body = JSON.parse(init.body);
       calls.designs.push(u.replace('https://queue.fal.run/', ''));
+      calls.prompts.push(body.prompt);
       // The prompt's last sentence lists the allowed words
       words = [...new Set(body.prompt.split('These are the only words in the image, each spelled exactly: ')[1].split('. No other words')[0].match(/"([^"]+)"/g).map((quoted) => quoted.slice(1, -1)))];
       return Response.json({ request_id: 'r1', status_url: 'https://queue.fal.run/x/requests/r1/status', response_url: 'https://queue.fal.run/x/requests/r1' });
@@ -162,10 +190,16 @@ function stubServices({ reads = [] } = {}) {
     if (u === 'https://v3.fal.media/files/design.jpg') return new Response(jpeg);
     if (u.includes('generativelanguage.googleapis.com')) {
       const body = JSON.parse(init.body);
-      assert.equal(body.contents[0].parts.filter((part) => part.inline_data).length, 2, 'the check sees the design and the stamped image');
+      const pictures = body.contents[0].parts.filter((part) => part.inline_data).length;
+      // The art director (text only): the scene for the design
+      if (pictures === 0) {
+        calls.scenes += 1;
+        return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ scene }) }] }, finishReason: 'STOP' }], usageMetadata: {} });
+      }
+      assert.equal(pictures, 2, 'the check sees the design and the stamped image');
       const override = reads[calls.checks] ?? {};
       calls.checks += 1;
-      const report = { text: words, coversBrandAreas: false, sharpTools: false, bloodOrInjury: false, frightening: false, malformed: false, garbled: false, ...override };
+      const report = { text: words, coversBrandAreas: false, sharpTools: false, bloodOrInjury: false, frightening: false, malformed: false, garbled: false, plain: false, ...override };
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(report) }] }, finishReason: 'STOP' }], usageMetadata: {} });
     }
     throw new Error(`unexpected fetch ${u}`);
@@ -192,18 +226,40 @@ describe('AI-designed posts in a piece (headless Chrome, stubbed fal and check)'
     assert.deepEqual(spent.map((entry) => [entry.provider, entry.costUsd]), [['fal', 0.035]]);
   });
 
-  test('a misspelt design goes to the backup model; both failing is refused with what went wrong', async () => {
-    const backup = stubServices({ reads: [{ text: ['Their helth deserves a safety net.'] }] });
+  test('a failed design is tried again on Seedream, then the backup model; all failing is refused with what went wrong', async () => {
+    const seed = 'fal-ai/bytedance/seedream/v5/lite/text-to-image';
+    const again = stubServices({ reads: [{ text: ['Their helth deserves a safety net.'] }] });
     const row = await post();
     const updated = await drawCard(site, row.id, { template: 'designed', heading: 'Their *health* deserves a safety net.' }, person);
-    assert.equal(updated.media[0].drawn.model, 'fal-ai/nano-banana-pro');
-    assert.deepEqual(backup.designs, ['fal-ai/bytedance/seedream/v5/lite/text-to-image', 'fal-ai/nano-banana-pro']);
-    assert.deepEqual((await mediaSpendStore.find({ siteId: site.id, contentId: row.id })).map((entry) => entry.costUsd), [0.035, 0.15], 'both tries were paid for and recorded');
+    assert.equal(updated.media[0].drawn.model, seed, 'a second Seedream try fixes most misspellings, at a quarter of the backup’s price');
+    assert.deepEqual(again.designs, [seed, seed]);
+    assert.deepEqual((await mediaSpendStore.find({ siteId: site.id, contentId: row.id })).map((entry) => entry.costUsd), [0.035, 0.035], 'both tries were paid for and recorded');
 
-    stubServices({ reads: [{ sharpTools: true }, { frightening: true }] });
+    const backup = stubServices({ reads: [{ plain: true }, { plain: true }] });
+    const plainRow = await post();
+    assert.equal((await drawCard(site, plainRow.id, { template: 'designed', heading: 'Diwali traffic is *no joke.*' }, person)).media[0].drawn.model, 'fal-ai/nano-banana-pro', 'plain twice: the backup model');
+    assert.deepEqual(backup.designs, [seed, seed, 'fal-ai/nano-banana-pro']);
+    assert.equal(backup.scenes, 1, 'the art director writes the scene once per design, not once per try');
+
+    stubServices({ reads: [{ sharpTools: true }, { plain: true }, { frightening: true }] });
     const other = await post();
-    await assert.rejects(drawCard(site, other.id, { template: 'designed', heading: 'What pet insurance covers' }, person), (err) => err.status === 422 && /blade or needle/.test(err.message) && /frighten/.test(err.message));
+    await assert.rejects(drawCard(site, other.id, { template: 'designed', heading: 'What pet insurance covers' }, person), (err) => err.status === 422 && /blade or needle/.test(err.message) && /looks plain/.test(err.message) && /frighten/.test(err.message));
     assert.equal((await contentStore.items.get(site.id, other.id)).media[0].url, undefined, 'nothing unchecked is kept');
+  });
+
+  test("the art director's scene drives the picture; one that breaks a rule is dropped for the code-built scene", async () => {
+    const calls = stubServices({ scene: 'A bustling Indian city street at dusk during Diwali, cars and scooters in slow traffic under strings of warm lights, a calm driver smiling behind the wheel of a hatchback.' });
+    const row = await post();
+    await drawCard(site, row.id, { template: 'designed', heading: 'Diwali traffic is *no joke.*' }, person);
+    assert.match(calls.prompts[0], /The hero of the image, photorealistic, .*: A bustling Indian city street at dusk during Diwali/);
+    assert.match(calls.prompts[0], /It is Diwali: glowing diyas, marigold garlands/);
+
+    const unsafe = stubServices({ scene: 'A car crash on a busy road at night with a shattered windscreen and the driver bleeding.' });
+    const second = await post();
+    // The writer's idea was an object ("a car key"): the code-built hero is a scene of the headline around it
+    await drawCard(site, second.id, { template: 'designed', heading: 'Diwali traffic is *no joke.*', subject: 'a car key' }, person);
+    assert.doesNotMatch(unsafe.prompts[0], /crash|bleeding/, 'a frightening scene never reaches the image model');
+    assert.match(unsafe.prompts[0], /a real, lived-in, photorealistic scene that shows what the headline says \("Diwali traffic is no joke\."\)/);
   });
 
   test('the media agent designs when the kit asks, and falls back to the brand poster when a design cannot be made', async () => {
@@ -226,8 +282,8 @@ describe('AI-designed posts in a piece (headless Chrome, stubbed fal and check)'
 
   test('a carousel: each slide designed with its body on a code-drawn panel; a slide that fails is drawn by code', async () => {
     await saveKit(site, { premiumMonthlyUsd: 5 }, person);
-    // Slide 2's first and backup designs both fail; slides 1 and 3 pass first time
-    stubServices({ reads: [{}, { garbled: true }, { garbled: true }, {}] });
+    // Slide 2's two Seedream tries and its backup design all fail; slides 1 and 3 pass first time
+    stubServices({ reads: [{}, { garbled: true }, { garbled: true }, { garbled: true }, {}] });
     const slides = [
       { heading: 'Which cover fits your car?', body: '' },
       { heading: 'Third-party', body: 'Covers your legal liability to others. It does not cover your own vehicle.' },
