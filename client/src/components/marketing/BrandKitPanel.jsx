@@ -251,7 +251,7 @@ export function BrandKitPanel({ siteId }) {
         }
       />
       <Tabs value={section} onValueChange={setSection} className="gap-0">
-        <div className="overflow-x-auto border-b px-4 pt-3">
+        <div className="overflow-x-auto overflow-y-hidden border-b px-4 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <TabsList variant="line" className="h-9">
             {SECTIONS.map((entry) => (
               <TabsTrigger key={entry.id} value={entry.id} className="text-[13px]">
@@ -446,7 +446,14 @@ export function BrandKitPanel({ siteId }) {
               </section>
               <label className="block max-w-sm space-y-1">
                 <span className="text-[13px] font-medium">Where photos and clips are set</span>
-                <input value={draft.setting ?? ''} maxLength={60} disabled={Boolean(blocked)} placeholder="e.g. India" onChange={(event) => setDraft((current) => ({ ...current, setting: event.target.value }))} className={field} />
+                <select value={draft.setting ?? ''} disabled={Boolean(blocked)} onChange={(event) => setDraft((current) => ({ ...current, setting: event.target.value }))} className={field}>
+                  <option value="">Anywhere (no particular country)</option>
+                  {(data.places ?? []).map((place) => (
+                    <option key={place.value} value={place.value}>
+                      {place.label}
+                    </option>
+                  ))}
+                </select>
                 <span className="block text-xs text-muted-foreground">So the people and places in AI photos look like your market.</span>
               </label>
             </>

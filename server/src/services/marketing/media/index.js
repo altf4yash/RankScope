@@ -8,7 +8,7 @@ import { imageInfo } from '../publishing/media.js';
 import { readStored, storeAudio, storeBuffer, storeUpload } from '../publishing/uploads.js';
 import { mediaSeconds } from '../video/ffmpeg.js';
 import { MUSIC_MOODS, MUSIC_SOURCES } from '../video/music.js';
-import { CAPTION_STYLES, MUSIC_MAX, PHOTO_SOURCES, cleanKit, defaultKit, FONTS, kitWarnings, SARVAM_SPEAKERS, sizeFor, SIZES, voiceBlocker, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
+import { CAPTION_STYLES, MUSIC_MAX, PHOTO_SOURCES, cleanKit, defaultKit, FONTS, kitWarnings, PLACES, SARVAM_SPEAKERS, sizeFor, SIZES, voiceBlocker, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
 import { config } from '../../../config/index.js';
 import { downloadPhoto, isPixabayConfigured, searchPhotos } from './pixabay.js';
 import { assertBudget, freePhotosToday, prices, recordSpend } from '../premium/index.js';
@@ -86,6 +86,7 @@ export async function getKit(site) {
     },
     captionStyles: Object.entries(CAPTION_STYLES).map(([id, label]) => ({ id, label })),
     photoSources: Object.entries(PHOTO_SOURCES).map(([id, label]) => ({ id, label })),
+    places: PLACES,
     musicMoods: Object.entries(MUSIC_MOODS).map(([id, label]) => ({ id, label })),
     musicSources: Object.entries(MUSIC_SOURCES).map(([id, label]) => ({ id, label })),
     musicMax: MUSIC_MAX,

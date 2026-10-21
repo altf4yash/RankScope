@@ -54,6 +54,24 @@ export const CAPTION_STYLES = { kinetic: 'Word by word (the spoken word highligh
 export const PHOTO_SOURCES = { stock: 'Stock photos (Pixabay)', 'free-ai': 'Free AI photos (Cloudflare), stock when unavailable' };
 const COUNTRY_NAMES ={ IN: 'India', US: 'the United States', GB: 'the United Kingdom', AE: 'the United Arab Emirates', SG: 'Singapore', AU: 'Australia', CA: 'Canada' };
 
+/**
+ * Where AI photos and clips are set: a choice from this list, never typed, since the value goes into every photo
+ * prompt word for word ("Set in India.") and a misspelt place gave the model nothing to go on. The value is the
+ * phrase the prompt uses ("the United States"); the label is what the screen shows.
+ */
+export const PLACES = [
+  'India', 'the United States', 'the United Kingdom', 'the United Arab Emirates', 'Singapore', 'Australia', 'Canada',
+  'Bangladesh', 'Brazil', 'China', 'Egypt', 'France', 'Germany', 'Hong Kong', 'Indonesia', 'Ireland', 'Italy', 'Japan',
+  'Kenya', 'Malaysia', 'Mexico', 'Nepal', 'the Netherlands', 'New Zealand', 'Nigeria', 'Pakistan', 'the Philippines',
+  'Qatar', 'Saudi Arabia', 'South Africa', 'South Korea', 'Spain', 'Sri Lanka', 'Thailand', 'Turkey', 'Vietnam',
+].map((value) => ({ value, label: value.replace(/^the /, '') })).sort((a, b) => a.label.localeCompare(b.label));
+
+/** A place from `PLACES` as its prompt phrase, matched without case or a leading "the"; anything else is ''. Pure. */
+export function placeOf(value) {
+  const wanted = String(value ?? '').trim().replace(/^the\s+/i, '').toLowerCase();
+  return PLACES.find((place) => place.label.toLowerCase() === wanted)?.value ?? '';
+}
+
 export function defaultKit(site = {}) {
   return {
     colors: { primary: '#4f46e5', accent: '#f59e0b', dark: '#111827', light: '#f5f7fb' },
@@ -143,7 +161,7 @@ export function cleanKit(input = {}, current = defaultKit()) {
     if (!Number.isFinite(premiumMonthlyUsd) || premiumMonthlyUsd < 0 || premiumMonthlyUsd > 1000) throw new HttpError(400, 'The premium budget is a number of dollars a month, from 0 to 1000.');
     premiumMonthlyUsd = Number(premiumMonthlyUsd.toFixed(2));
   }
-  const setting = input.setting === undefined ? current.setting ?? '' : String(input.setting ?? '').trim().slice(0, 60);
+  const setting = placeOf(input.setting === undefined ? current.setting : input.setting);
   // A kit saved before the library had only ElevenLabs music (`videoMusic`): that choice carries over
   // (`videoMusic` is kept equal to "ElevenLabs is the source" on every save, so it is safe to read first)
   let musicSource = current.videoMusic ? 'elevenlabs' : MUSIC_SOURCES[current.musicSource] ? current.musicSource : 'none';
