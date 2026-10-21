@@ -24,7 +24,9 @@ import { starterWorkflow } from './workflow.js';
  * sign-ins a person chose on those nodes (`keepSignIns`).
  */
 
-const TIMEOUT_MS = 20_000;
+// n8n can take over 20s to answer the first calls after it has been idle (measured 2026-10-19: an activate
+// timed out at 20s, the same call 0.2s once warm), which failed the first click of a rebuild
+const TIMEOUT_MS = 45_000;
 
 export const isAutoSetupAvailable = () => Boolean(config.n8n.url && config.n8n.apiKey);
 
@@ -76,6 +78,18 @@ const quietly = (promise, what) =>
 async function undo(workflowId, credentialIds) {
   if (workflowId) await quietly(n8nApi('DELETE', `/workflows/${workflowId}`), `remove workflow ${workflowId}`);
   for (const id of credentialIds) await quietly(n8nApi('DELETE', `/credentials/${id}`), `remove credential ${id}`);
+}
+
+/** Puts a rebuilt workflow's previous version back, active as it was. False when n8n would not take it. */
+async function restore(workflowId, previous) {
+  try {
+    await n8nApi('PUT', `/workflows/${workflowId}`, workflowBody(previous));
+    if (previous.active) await publish(workflowId);
+    return true;
+  } catch (err) {
+    logger.warn(`n8n setup: could not put workflow ${workflowId} back as it was: ${err.message}`);
+    return false;
+  }
 }
 
 /** n8n accepts only these keys when a workflow is created or replaced. Pure. */
@@ -134,30 +148,61 @@ export function keepSignIns(nodes, previousNodes = []) {
 /** A webhook path no other site's workflow uses. Pure apart from randomness. */
 export const webhookPathFor = (site) => `/webhook/rankscope-${String(site.domain ?? 'site').replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40)}-${randomBytes(3).toString('hex')}`;
 
-/** Activates (publishes) a workflow; an already-active one is re-published so the new version runs. */
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** How often publishing is tried, and the pause between tries. */
+export const PUBLISH_RETRY = { attempts: 3, everyMs: 1500 };
+
+/**
+ * Activates (publishes) a workflow; an already-active one is re-published so the new version runs.
+ * Updating an active workflow makes n8n re-activate it by itself, and an activate sent while that is
+ * under way can be refused (the first click of a rebuild failed and the second worked): a refusal is
+ * tried again after a pause, unless n8n says the workflow is active by then.
+ */
 async function publish(workflowId) {
-  try {
-    await n8nApi('POST', `/workflows/${workflowId}/activate`);
-  } catch (err) {
-    if (!/active/i.test(err.message)) throw err;
-    await n8nApi('POST', `/workflows/${workflowId}/deactivate`);
-    await n8nApi('POST', `/workflows/${workflowId}/activate`);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      try {
+        await n8nApi('POST', `/workflows/${workflowId}/activate`);
+      } catch (err) {
+        if (!/active/i.test(err.message)) throw err;
+        await n8nApi('POST', `/workflows/${workflowId}/deactivate`);
+        await n8nApi('POST', `/workflows/${workflowId}/activate`);
+      }
+      return;
+    } catch (err) {
+      if (err.n8nStatus === 401 || err.n8nStatus === 404 || attempt >= PUBLISH_RETRY.attempts) throw err;
+      logger.warn(`n8n setup: publishing ${workflowId} was refused (${err.message}); trying again`);
+      await pause(PUBLISH_RETRY.everyMs);
+      const state = await n8nApi('GET', `/workflows/${workflowId}`).catch(() => null);
+      if (state?.active) return;
+    }
   }
 }
 
-/** How long n8n may take to start listening on a workflow it has just activated. */
-export const LISTEN_WAIT = { attempts: 20, everyMs: 500 };
+/** How long n8n may take to answer the first ping on a workflow it has just activated. */
+export const LISTEN_WAIT = { attempts: 30, everyMs: 500 };
 
 /**
- * Waits until n8n listens on the webhook. Activation returns before the webhook is registered, so a ping
- * sent at once got a 404 (seen live: the workflow was active and answered a second later). Any answer
- * but 404 means it is listening; the request carries no secret, so n8n refuses it without running anything.
+ * Waits until the workflow answers a real ping (with the secret) with `{ ok: true }`. Activation returns
+ * before the webhook is registered, and while a re-activated workflow comes back the address can answer
+ * 404 or a 5xx: waiting only for "not 404" let the connect check run too early and fail. A definite
+ * refusal (403: wrong secret) ends the wait at once, and the connect check then says what went wrong.
  */
-async function untilListening(webhookPath) {
+async function untilListening(webhookPath, secret) {
   for (let attempt = 1; attempt <= LISTEN_WAIT.attempts; attempt += 1) {
-    const res = await fetch(`${config.n8n.url}${webhookPath}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000) }).catch(() => null);
-    if (res && res.status !== 404) return;
-    await new Promise((resolve) => setTimeout(resolve, LISTEN_WAIT.everyMs));
+    const res = await fetch(`${config.n8n.url}${webhookPath}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', [SECRET_HEADER]: secret },
+      body: JSON.stringify({ version: 1, event: 'ping' }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    if (res) {
+      const answer = await res.json().catch(() => null);
+      if (res.ok && (Array.isArray(answer) ? answer[0]?.ok : answer?.ok) === true) return;
+      if (res.status !== 404 && res.status < 500) return;
+    }
+    await pause(LISTEN_WAIT.everyMs);
   }
 }
 
@@ -206,11 +251,19 @@ export async function setupN8n(site, body = {}, actor) {
 
   let workflowId = managed.workflowId ?? null;
   let madeWorkflow = false;
+  // The version a rebuild replaced: a failed rebuild puts it back before removing the credentials it made,
+  // or the live workflow would point at a deleted Meta credential (seen 2026-10-17)
+  let replaced = null;
+  const rollBack = async () => {
+    if (replaced && !(await restore(workflowId, replaced))) created.length = 0;
+    await undo(madeWorkflow ? workflowId : null, created);
+  };
   try {
     if (workflowId) {
       try {
         const previous = await n8nApi('GET', `/workflows/${workflowId}`);
         await n8nApi('PUT', `/workflows/${workflowId}`, workflowBody({ ...workflow, nodes: keepSignIns(workflow.nodes, previous?.nodes ?? []) }));
+        replaced = previous;
       } catch (err) {
         // Deleted in n8n since: make a new one
         if (err.n8nStatus !== 404) throw err;
@@ -223,17 +276,17 @@ export async function setupN8n(site, body = {}, actor) {
     }
     await publish(workflowId);
   } catch (err) {
-    await undo(madeWorkflow ? workflowId : null, created);
+    await rollBack();
     throw err;
   }
 
   // Connect exactly as a manual setup would: the ping must answer before anything is saved
   let connection;
   try {
-    await untilListening(webhookPath);
+    await untilListening(webhookPath, finalSecret);
     connection = await connectWithToken(site, 'n8n', { webhookPath, secret: finalSecret, accounts }, actor);
   } catch (err) {
-    await undo(madeWorkflow ? workflowId : null, created);
+    await rollBack();
     throw err;
   }
   const ids = {

@@ -10,7 +10,7 @@ import { queueCompetitorCrawl } from '../competitors/index.js';
 import { startCrawlJob } from '../crawlJobService.js';
 import { isGscConfigured, syncSite } from '../gsc/sync.js';
 import { enqueue as enqueuePageSpeed, isPageSpeedConfigured } from '../pagespeed/index.js';
-import { generateDraft } from '../pipeline/index.js';
+import { generateDraft, nextUp } from '../pipeline/index.js';
 import { checkAllPublications } from '../publish/liveCheck.js';
 import { agentActor, recordEvent } from '../audit/index.js';
 import { generatePlan, listPlans } from '../marketing/planning/index.js';
@@ -251,6 +251,10 @@ const RUNNERS = {
     return result?.skip ? skip(result.skip) : result;
   },
   drafts: async (site) => {
+    // Nothing to write is a skip, not a failure: generateDraft throws for it, which is right for a person
+    const up = await nextUp(site);
+    if (!up.queueSize) return skip('no gaps to write for yet: discover competitors and crawl at least two of them');
+    if (!up.next) return skip('every gap in the queue already has a draft: review those first');
     const draft = await generateDraft(site);
     return `drafted "${draft.title}" ($${(draft.costUsd ?? 0).toFixed(4)})`;
   },
