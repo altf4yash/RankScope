@@ -510,6 +510,16 @@ client/src/
   switch. Metrics reads use `continueRegularOutput` so one deleted post never loses the run; the Code nodes are
   `String.raw` because their regexes must reach n8n with their backslashes. Accounts are summed per platform (the
   dashboard keeps one row per platform and day). LinkedIn waits for the Community Management API.
+- **Two video styles share one gather** (`video/index.js`, 2026-10-21): the job first gathers every scene (voice, length,
+  footage, still or backdrop, the fal opening clip), then assembles it: `assembleStandard` (ffmpeg, as below) or, when the
+  kit's `videoStyle` is 'motion' and the video is vertical (`videoStyleFor`), `assembleMotion`: one HyperFrames composition
+  (`video/motion.js`, pure) rendered by `video/hyperframes.js` as a child process with `HYPERFRAMES_NO_TELEMETRY`, our
+  ffmpeg and the crawler's Chrome. Any Motion failure falls back to Standard from the same scenes (`styleFallback` on the
+  job and the video), so nothing is fetched or paid twice. HyperFrames rules learned in the trial: every `<video>`/`<audio>`
+  a direct child of `#root` with its own id (inside a timed section a video shows wrong frames; without an id it renders
+  frozen); GSAP is served from the project folder (`gsap` package), never a CDN; a silent render has no audio stream, so
+  `silentTrackArgs` adds one before the music mix. Pinned exact (`hyperframes` is pre-1.0). Motion is several times slower
+  than real time (13 min for 75 s on the dev laptop); long landscape videos stay Standard.
 - **Videos are made by our own engine, not a paid service**: Google voice (the service account's project needs the Cloud
   Text-to-Speech API on), Pixabay footage, overlays drawn in Chrome as transparent PNGs, ffmpeg to encode (every scene with the
   same settings so the join is a copy). A landscape clip in a vertical video sits over a blurred copy of itself: a cropped

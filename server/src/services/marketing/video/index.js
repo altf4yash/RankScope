@@ -10,9 +10,11 @@ import { renderJpeg, renderPng } from '../media/render.js';
 import { cardHtml } from '../media/templates.js';
 import { mediaDir, mediaFile, storeVideoFile } from '../publishing/uploads.js';
 import { moodFor, MUSIC_NEGATIVE, musicPrompt, musicSourceFor, pickTrack } from './music.js';
-import { backgroundArgs, concatList, joinArgs, MOTIONS, motionArgs, musicArgs, sceneArgs } from './compose.js';
+import { backgroundArgs, concatList, joinArgs, MOTIONS, motionArgs, musicArgs, sceneArgs, silentTrackArgs } from './compose.js';
 import { pickScenes } from './scenes.js';
-import { ffmpeg } from './ffmpeg.js';
+import { ffmpeg, mediaSeconds } from './ffmpeg.js';
+import { placeFile, renderMotion, writeProject } from './hyperframes.js';
+import { fillParts, MOTION_END_SECONDS, motionHtml, videoStyleFor } from './motion.js';
 import { backdropHtml, captionHtml, kineticCaptionHtml, sceneOverlayHtml } from './overlays.js';
 import { captionChunks, KINETIC_MAX_FRAMES, kineticFrames, readingSeconds, videoPlan } from './plan.js';
 import { synthesize, voiceFor } from './tts.js';
@@ -42,17 +44,17 @@ let queue = Promise.resolve();
 const CLIP_SECONDS = 7;
 const END_CARD_SECONDS = 2.5;
 
-const publicJob = (job) => (job ? { id: job.id, contentId: job.contentId, status: job.status, step: job.step, progress: job.progress, error: job.error, startedAt: job.startedAt, finishedAt: job.finishedAt, seconds: job.seconds ?? null, voice: job.voice, voiceSkipped: job.voiceSkipped ?? null, captions: job.captions, hook: job.hook, music: job.music, musicSource: job.musicSource ?? null, track: job.track ? { name: job.track.name, mood: job.track.mood } : null, estimateUsd: job.estimateUsd ?? 0, spentUsd: job.spentUsd ?? 0 } : null);
+const publicJob = (job) => (job ? { id: job.id, contentId: job.contentId, status: job.status, step: job.step, progress: job.progress, error: job.error, startedAt: job.startedAt, finishedAt: job.finishedAt, seconds: job.seconds ?? null, voice: job.voice, voiceSkipped: job.voiceSkipped ?? null, captions: job.captions, hook: job.hook, music: job.music, musicSource: job.musicSource ?? null, track: job.track ? { name: job.track.name, mood: job.track.mood } : null, estimateUsd: job.estimateUsd ?? 0, spentUsd: job.spentUsd ?? 0, style: job.style ?? null, styleFallback: job.styleFallback ?? null } : null);
 
 /** The latest video job for a piece, or null. */
 export const videoJob = (contentId) => publicJob(jobs.get(contentId));
 
 /** For tests: replace the voice and the footage search (no network, no spend). */
-let services = { synthesize, voiceCheck: voiceFor, voiceReady: voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, falMusic };
+let services = { synthesize, voiceCheck: voiceFor, voiceReady: voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, falMusic, renderMotion };
 export function _useVideoServices(overrides) {
   // A test that stubs the voice never asks Google whether it can speak, and every voice is ready
   const stubbed = Boolean(overrides.synthesize);
-  services = { synthesize, voiceCheck: stubbed ? async () => null : voiceFor, voiceReady: stubbed ? () => ({ google: true, sarvam: true, elevenlabs: true }) : voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, falMusic, ...overrides };
+  services = { synthesize, voiceCheck: stubbed ? async () => null : voiceFor, voiceReady: stubbed ? () => ({ google: true, sarvam: true, elevenlabs: true }) : voiceServices, searchClips, downloadClip, searchPhotos, downloadPhoto, elevenSpeak, sarvamSpeak, aiClip, elevenMusic, falMusic, renderMotion, ...overrides };
 }
 
 /**
@@ -137,6 +139,121 @@ function step(job, text, progress) {
   job.progress = Math.max(job.progress, Math.min(99, Math.round(progress)));
 }
 
+/**
+ * The Standard style (ffmpeg): each gathered scene framed, drawn over (logo, on-screen line, captions as
+ * pictures) and encoded, then the end card, all joined. Returns `{ file, endSeconds }`.
+ */
+async function assembleStandard(job, work, gathered, { kit, assets, frame, plan }) {
+  const total = gathered.length;
+  const sceneFiles = [];
+  for (const { index, scene, duration, audio, source } of gathered) {
+    const share = (part) => 45 + ((index + part) / total) * 45;
+    // The picture: footage as it is, a photo with a slow zoom or pan made the scene's exact length, or the backdrop
+    let clips;
+    if (source.kind === 'clips') clips = source.clips;
+    else if (source.kind === 'still') {
+      const moving = path.join(work, `motion-${index}.mp4`);
+      await ffmpeg(motionArgs({ image: source.file, frame, seconds: duration, motion: source.motion, out: moving }));
+      clips = [{ file: moving, width: frame.width, height: frame.height, seconds: duration }];
+    } else {
+      const file = path.join(work, `backdrop-${index}.png`);
+      await writeFile(file, await renderPng(backdropHtml({ kit, frame, assets }), frame));
+      clips = [{ file, still: true, seconds: duration }];
+    }
+    const background = path.join(work, `bg-${index}.mp4`);
+    step(job, `Scene ${index + 1} of ${total}: framing`, share(0));
+    await ffmpeg(backgroundArgs({ clips, frame, out: background }));
+
+    // What is drawn over it
+    step(job, `Scene ${index + 1} of ${total}: ${job.captions ? 'captions' : 'overlay'}`, share(0.35));
+    const overlay = path.join(work, `overlay-${index}.png`);
+    await writeFile(overlay, await renderPng(sceneOverlayHtml({ kit, frame, assets, onScreen: scene.onScreen, kind: scene.kind }), { ...frame, transparent: true }));
+    const captions = [];
+    const spokenFor = duration - (job.voice ? 0.4 : 0.3);
+    // Vertical videos: word by word with the spoken word highlighted (kinetic), unless the kit chose the
+    // box. Long landscape chapters keep the box: hundreds of word pictures per scene would be slow to encode
+    const kinetic = job.captions && kit.videoCaptionStyle !== 'box' && frame.height > frame.width;
+    const chunks = job.captions ? captionChunks(scene.narration, spokenFor, kinetic ? { maxWords: 4, maxChars: 26 } : {}) : [];
+    const frames = kinetic ? kineticFrames(chunks) : [];
+    if (kinetic && frames.length <= KINETIC_MAX_FRAMES) {
+      for (const [n, word] of frames.entries()) {
+        const file = path.join(work, `caption-${index}-${n}.png`);
+        await writeFile(file, await renderPng(kineticCaptionHtml({ kit, frame, assets, words: word.words, active: word.active }), { ...frame, transparent: true }));
+        captions.push({ file, start: word.start, end: word.end });
+      }
+    } else {
+      for (const [n, chunk] of chunks.entries()) {
+        const file = path.join(work, `caption-${index}-${n}.png`);
+        await writeFile(file, await renderPng(captionHtml({ frame, assets, text: chunk.text }), { ...frame, transparent: true }));
+        captions.push({ file, start: chunk.start, end: chunk.end });
+      }
+    }
+
+    // The scene
+    step(job, `Scene ${index + 1} of ${total}: encoding`, share(0.7));
+    const out = path.join(work, `scene-${index}.mp4`);
+    await ffmpeg(sceneArgs({ background, audio, overlays: [overlay], captions, duration, out }));
+    sceneFiles.push(out);
+  }
+
+  // The end card: the call to action in the brand kit, silent
+  step(job, 'End card', 92);
+  const card = path.join(work, 'end.jpg');
+  await writeFile(card, await renderJpeg(cardHtml({ kit, template: 'bold', heading: plan.cta || plan.title, body: '', size: frame, assets }), frame));
+  const endBackground = path.join(work, 'bg-end.mp4');
+  await ffmpeg(backgroundArgs({ clips: [{ file: card, still: true, seconds: END_CARD_SECONDS }], frame, out: endBackground }));
+  const end = path.join(work, 'scene-end.mp4');
+  await ffmpeg(sceneArgs({ background: endBackground, audio: null, duration: END_CARD_SECONDS, out: end }));
+  sceneFiles.push(end);
+
+  step(job, 'Joining the scenes', 95);
+  const list = path.join(work, 'scenes.txt');
+  await writeFile(list, concatList(sceneFiles));
+  const file = path.join(work, 'video.mp4');
+  await ffmpeg(joinArgs({ list, out: file }));
+  return { file, endSeconds: END_CARD_SECONDS };
+}
+
+/**
+ * The Motion style (HyperFrames): the gathered scenes laid out as one composition (motion.js) with their footage,
+ * photos and voices placed in a project folder, rendered frame by frame in Chrome (hyperframes.js), given a
+ * silent sound track when no voice gave it one. Returns `{ file, endSeconds }`; throws on any failure, and the
+ * caller then assembles the Standard style from the same scenes.
+ */
+async function assembleMotion(job, work, gathered, { kit, assets, frame, plan }) {
+  const dir = path.join(work, 'motion');
+  await mkdir(path.join(dir, 'assets'), { recursive: true });
+  step(job, 'Motion: laying out the scenes', 46);
+  const scenes = [];
+  let at = 0;
+  for (const { index, scene, duration, audio, source } of gathered) {
+    let media = { kind: 'backdrop' };
+    if (source.kind === 'clips') {
+      const placed = [];
+      for (const [n, clip] of source.clips.entries()) {
+        placed.push({ src: await placeFile(clip.file, dir, `s${index}-${n}${path.extname(clip.file)}`), length: clip.length || clip.seconds, landscape: clip.width > clip.height });
+      }
+      media = { kind: 'video', parts: fillParts(placed, duration) };
+    } else if (source.kind === 'still') {
+      media = { kind: 'image', src: await placeFile(source.file, dir, `s${index}${path.extname(source.file)}`), motion: source.motion };
+    }
+    // Captions word by word in Motion, always: they are animated, not drawn one picture per word
+    const chunks = job.captions ? captionChunks(scene.narration, duration - (job.voice ? 0.4 : 0.3), { maxWords: 4, maxChars: 26 }) : [];
+    const voice = audio ? await placeFile(audio, dir, `voice-${index}.wav`) : null;
+    scenes.push({ start: at, duration, media, onScreen: scene.onScreen, chunks, voice });
+    at += duration;
+  }
+  await writeProject(dir, motionHtml({ frame, kit, assets, scenes, end: { start: at, duration: MOTION_END_SECONDS, cta: plan.cta || plan.title } }));
+  const rendered = path.join(work, 'motion.mp4');
+  step(job, 'Motion: drawing the frames (takes several minutes)', 50);
+  await services.renderMotion(dir, rendered, { onProgress: (pct) => step(job, `Motion: drawing the frames (${Math.round(pct)}%)`, 50 + pct * 0.44) });
+  // A render with no voice has no sound track; the music mix and the platforms expect one
+  if ((await mediaSeconds(rendered))?.audio) return { file: rendered, endSeconds: MOTION_END_SECONDS };
+  const file = path.join(work, 'video.mp4');
+  await ffmpeg(silentTrackArgs({ video: rendered, duration: at + MOTION_END_SECONDS, out: file }));
+  return { file, endSeconds: MOTION_END_SECONDS };
+}
+
 async function run(job, site, contentId, plan, actor) {
   const work = path.join(mediaDir(), '.work', job.id);
   job.status = 'running';
@@ -147,7 +264,6 @@ async function run(job, site, contentId, plan, actor) {
     const frame = plan.frame;
     const total = plan.scenes.length;
     const usedClips = new Set();
-    const sceneFiles = [];
     let characters = 0;
     const clipIds = [];
     let aiScenes = 0;
@@ -169,9 +285,14 @@ async function run(job, site, contentId, plan, actor) {
       }
     }
     const chosen = await pickScenes(site, contentId, plan, kit, actor, { search: services.searchClips, photoSearch: services.searchPhotos, photoDownload: services.downloadPhoto });
+    // Motion (HyperFrames) for a vertical video when the kit chose it; Standard (ffmpeg) otherwise, and whenever a
+    // Motion render fails: both assemble the same gathered scenes, so nothing is fetched or paid for twice
+    job.style = videoStyleFor(kit, frame);
 
+    // 1. Gather each scene: its words spoken (and so its length) and its picture
+    const gathered = [];
     for (const [index, scene] of plan.scenes.entries()) {
-      const share = (part) => 5 + ((index + part) / (total + 1)) * 85;
+      const share = (part) => 5 + ((index + part) / total) * 40;
       // 1. The words, and so the scene's length: as long as they take to say, or to read without a voice
       step(job, `Scene ${index + 1} of ${total}: ${job.voice ? 'voiceover' : 'timing'}`, share(0));
       let audio = null;
@@ -196,7 +317,7 @@ async function run(job, site, contentId, plan, actor) {
 
       // 2. The picture chosen for the scene: a stock clip that matches it (more matching ones for a long
       // scene, a fresh one about every CLIP_SECONDS), a photo with a slow camera move, or the backdrop
-      step(job, `Scene ${index + 1} of ${total}: footage`, share(0.25));
+      step(job, `Scene ${index + 1} of ${total}: footage`, share(0.5));
       const entry = chosen.find((item) => item.index === scene.index) ?? { pick: { kind: 'backdrop' }, clips: [] };
       const pick = entry.pick ?? { kind: 'backdrop' };
       const wanted = Math.max(1, Math.ceil(duration / CLIP_SECONDS));
@@ -210,89 +331,53 @@ async function run(job, site, contentId, plan, actor) {
         for (const clip of picked) usedClips.add(clip.id);
       }
       const stillFile = pick.image ? await mediaFile(String(pick.image.url).split('/').pop()) : null;
-      let clips;
+      // What the scene shows: footage (stock, or the AI opening clip), a still the camera moves over, or the backdrop
+      let source;
       if (job.hook && index === 0) {
         // Premium: the opening scene's footage made by AI from what the scene says is filmed
-        step(job, 'Scene 1: the AI opening clip (can take a few minutes)', share(0.3));
+        step(job, 'Scene 1: the AI opening clip (can take a few minutes)', share(0.6));
         const clipSeconds = Number.parseInt(clipDuration(duration), 10);
         const cost = clipSeconds * prices().clipPerSecond;
         await assertBudget(site, cost, 'The AI opening clip');
         const made = await services.aiClip(scene.photo || scene.visual || scene.onScreen || plan.title, path.join(work, 'clip-ai.mp4'), { aspect: frame.aspect, seconds: duration, setting: kit.setting });
         await spend(job, site, contentId, actor, { kind: 'clip', provider: 'fal', model: config.media.falVideoModel, units: made.seconds, costUsd: made.seconds * prices().clipPerSecond });
-        clips = [{ file: made.file, width: frame.width, height: frame.height, seconds: duration }];
+        source = { kind: 'clips', clips: [{ file: made.file, width: frame.width, height: frame.height, seconds: duration, length: made.seconds }] };
       } else if (picked.length) {
-        clips = [];
+        const clips = [];
         for (const [n, clip] of picked.entries()) {
           const file = path.join(work, `clip-${index}-${n}.mp4`);
           await services.downloadClip(clip, file);
-          clips.push({ file, width: clip.width, height: clip.height, seconds: duration / picked.length });
+          // `seconds` is its share of the scene; `length` how long the clip itself runs
+          clips.push({ file, width: clip.width, height: clip.height, seconds: duration / picked.length, length: clip.seconds });
           clipIds.push(clip.id);
         }
+        source = { kind: 'clips', clips };
       } else if (stillFile) {
-        // A photo (stock or free AI) with a slow zoom or pan, made the scene's exact length
-        const moving = path.join(work, `motion-${index}.mp4`);
-        await ffmpeg(motionArgs({ image: stillFile, frame, seconds: duration, motion: entry.motion ?? MOTIONS[index % MOTIONS.length], out: moving }));
-        clips = [{ file: moving, width: frame.width, height: frame.height, seconds: duration }];
+        source = { kind: 'still', file: stillFile, motion: entry.motion ?? MOTIONS[index % MOTIONS.length] };
         if (pick.kind === 'photo') aiScenes += 1;
         else if (pick.kind === 'stockPhoto' && pick.photoId) stockPhotos.push(pick.photoId);
       } else {
-        const file = path.join(work, `backdrop-${index}.png`);
-        await writeFile(file, await renderPng(backdropHtml({ kit, frame, assets }), frame));
-        clips = [{ file, still: true, seconds: duration }];
+        source = { kind: 'backdrop' };
       }
-      const background = path.join(work, `bg-${index}.mp4`);
-      step(job, `Scene ${index + 1} of ${total}: framing`, share(0.45));
-      await ffmpeg(backgroundArgs({ clips, frame, out: background }));
-
-      // 3. What is drawn over it
-      step(job, `Scene ${index + 1} of ${total}: ${job.captions ? 'captions' : 'overlay'}`, share(0.6));
-      const overlay = path.join(work, `overlay-${index}.png`);
-      await writeFile(overlay, await renderPng(sceneOverlayHtml({ kit, frame, assets, onScreen: scene.onScreen, kind: scene.kind }), { ...frame, transparent: true }));
-      const captions = [];
-      const spokenFor = duration - (job.voice ? 0.4 : 0.3);
-      // Vertical videos: word by word with the spoken word highlighted (kinetic), unless the kit chose the
-      // box. Long landscape chapters keep the box: hundreds of word pictures per scene would be slow to encode
-      const kinetic = job.captions && kit.videoCaptionStyle !== 'box' && frame.height > frame.width;
-      const chunks = job.captions ? captionChunks(scene.narration, spokenFor, kinetic ? { maxWords: 4, maxChars: 26 } : {}) : [];
-      const frames = kinetic ? kineticFrames(chunks) : [];
-      if (kinetic && frames.length <= KINETIC_MAX_FRAMES) {
-        for (const [n, word] of frames.entries()) {
-          const file = path.join(work, `caption-${index}-${n}.png`);
-          await writeFile(file, await renderPng(kineticCaptionHtml({ kit, frame, assets, words: word.words, active: word.active }), { ...frame, transparent: true }));
-          captions.push({ file, start: word.start, end: word.end });
-        }
-      } else {
-        for (const [n, chunk] of chunks.entries()) {
-          const file = path.join(work, `caption-${index}-${n}.png`);
-          await writeFile(file, await renderPng(captionHtml({ frame, assets, text: chunk.text }), { ...frame, transparent: true }));
-          captions.push({ file, start: chunk.start, end: chunk.end });
-        }
-      }
-
-      // 4. The scene
-      step(job, `Scene ${index + 1} of ${total}: encoding`, share(0.75));
-      const out = path.join(work, `scene-${index}.mp4`);
-      await ffmpeg(sceneArgs({ background, audio, overlays: [overlay], captions, duration, out }));
-      sceneFiles.push(out);
+      gathered.push({ index, scene, duration, audio, source });
       job.seconds = (job.seconds ?? 0) + duration;
     }
 
-    // The end card: the call to action in the brand kit, silent
-    step(job, 'End card', 92);
-    const card = path.join(work, 'end.jpg');
-    await writeFile(card, await renderJpeg(cardHtml({ kit, template: 'bold', heading: plan.cta || plan.title, body: '', size: frame, assets }), frame));
-    const endBackground = path.join(work, 'bg-end.mp4');
-    await ffmpeg(backgroundArgs({ clips: [{ file: card, still: true, seconds: END_CARD_SECONDS }], frame, out: endBackground }));
-    const end = path.join(work, 'scene-end.mp4');
-    await ffmpeg(sceneArgs({ background: endBackground, audio: null, duration: END_CARD_SECONDS, out: end }));
-    sceneFiles.push(end);
-    job.seconds = (job.seconds ?? 0) + END_CARD_SECONDS;
-
-    step(job, 'Joining the scenes', 95);
-    const list = path.join(work, 'scenes.txt');
-    await writeFile(list, concatList(sceneFiles));
-    let finished = path.join(work, 'video.mp4');
-    await ffmpeg(joinArgs({ list, out: finished }));
+    // 2. Assemble: Motion when chosen, Standard otherwise or when Motion fails (the video is still made)
+    const context = { kit, assets, frame, plan };
+    let assembled = null;
+    if (job.style === 'motion') {
+      try {
+        assembled = await assembleMotion(job, work, gathered, context);
+      } catch (err) {
+        logger.warn(`video ${contentId}: the Motion render failed, so it was made in the standard style: ${err.message}`);
+        job.styleFallback = String(err.message).slice(0, 300);
+        job.style = 'standard';
+      }
+    }
+    if (!assembled) assembled = await assembleStandard(job, work, gathered, context);
+    job.seconds = (job.seconds ?? 0) + assembled.endSeconds;
+    let finished = assembled.file;
 
     // Music under the whole video: a library track (free; looped or trimmed to the length by the mix), an
     // original instrumental made by AI on fal.ai (premium, one 30-second track, looped), or one by ElevenLabs
@@ -345,7 +430,7 @@ async function run(job, site, contentId, plan, actor) {
           type: base.type || 'video',
           aspectRatio: frame.aspect,
           ...stored,
-          drawn: { template: 'video', scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, ...(job.voiceSkipped ? { voiceSkipped: job.voiceSkipped } : {}), captions: job.captions, characters, clips: clipIds, photos: stockPhotos, aiScenes, ...(job.music && job.musicSource === 'library' ? { music: { source: 'library', name: job.track.name, mood: job.track.mood, from: job.track.source || null, licenceUrl: job.track.licenceUrl || null } } : {}), ...(job.music && job.musicSource === 'fal' ? { music: { source: 'fal', model: config.media.falMusicModel, mood: job.mood, aiGenerated: true } } : {}), ...(job.hook || (job.music && ['elevenlabs', 'fal'].includes(job.musicSource)) || job.spentUsd ? { premium: { hook: job.hook, music: job.music && ['elevenlabs', 'fal'].includes(job.musicSource), costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
+          drawn: { template: 'video', style: job.style, ...(job.styleFallback ? { styleFallback: job.styleFallback } : {}), scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, ...(job.voiceSkipped ? { voiceSkipped: job.voiceSkipped } : {}), captions: job.captions, characters, clips: clipIds, photos: stockPhotos, aiScenes, ...(job.music && job.musicSource === 'library' ? { music: { source: 'library', name: job.track.name, mood: job.track.mood, from: job.track.source || null, licenceUrl: job.track.licenceUrl || null } } : {}), ...(job.music && job.musicSource === 'fal' ? { music: { source: 'fal', model: config.media.falMusicModel, mood: job.mood, aiGenerated: true } } : {}), ...(job.hook || (job.music && ['elevenlabs', 'fal'].includes(job.musicSource)) || job.spentUsd ? { premium: { hook: job.hook, music: job.music && ['elevenlabs', 'fal'].includes(job.musicSource), costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
           // An AI-made clip is marked: Meta and YouTube ask for realistic AI media to be labelled
           ...(job.hook || aiScenes ? { aiGenerated: true } : {}),
           ...(clipIds.length || stockPhotos.length ? { credit: { source: 'Pixabay' } } : {}),

@@ -73,7 +73,7 @@ export function VideoMaker({ siteId, content, onChanged }) {
     if (job && ['queued', 'running'].includes(job.status)) watched.current = job.id;
     if (job && watched.current === job.id && job.status === 'done') {
       watched.current = null;
-      toast.success(job.voiceSkipped ? 'The video is ready, without a voice' : 'The video is ready');
+      toast.success(job.voiceSkipped ? 'The video is ready, without a voice' : 'The video is ready', job.styleFallback ? { description: 'Made in the standard style: the motion version could not be made this time.' } : undefined);
       onChanged();
     }
     if (job && watched.current === job.id && job.status === 'failed') {

@@ -1464,3 +1464,11 @@ proposed and not built.
   and ducked by the existing mix, budget-checked up front (`estimateVideo` `falMusic`), recorded as paid and AI-made
   (`drawn.music`). Asked for music with no library, fal comes before ElevenLabs. One live track checked ($0.10). Carousels
   stay silent (no API can add music to them).
+- **2026-10-21 (Motion video style):** Brand kit → Video style: Standard | Motion. The video job now gathers every scene first
+  (voice, length, footage/still/backdrop, the fal opening clip), then assembles it: `assembleStandard` (the ffmpeg route, moved
+  unchanged) or, for vertical videos with Motion chosen, `assembleMotion`: one HyperFrames composition (`video/motion.js`)
+  rendered by `video/hyperframes.js` (hyperframes 0.8.164 and gsap 3.14.2 pinned; telemetry and update checks off; GSAP from
+  the project folder). Any Motion failure is made in Standard from the same scenes (`styleFallback`). Found live: HyperFrames
+  refuses a configured ffmpeg/ffprobe that is not a real file path, and also searches PATH (winget's ffmpeg is not on it), so
+  only absolute paths are passed and their folder goes first on PATH. A real 3-scene Reel: 24.6 s rendered in 5 min 15 s on the
+  dev laptop, sound track present. 848 tests pass; client builds.
