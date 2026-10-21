@@ -981,7 +981,8 @@ function SuggestionsTab({ siteId, suggestions, purposes, onChange }) {
           }
         />
         <p className="px-4 py-3 text-xs text-muted-foreground">
-          Review now reads the answered calls not read yet (up to 8, about a cent). To review every day,{' '}
+          Review now reads the answered calls not read yet: up to 40, 8 to an AI call (about 2 cents each). Each call is read once. To review
+          every day,{' '}
           <Link to={`/settings/${siteId}`} className="underline underline-offset-2">
             turn on "Review AI calls" in Settings → Automation
           </Link>
@@ -1021,9 +1022,12 @@ function SuggestionCard({ item, purposes, busy, onDecide }) {
     <Panel>
       <div className="space-y-3 p-4 text-[13px]">
         <div className="space-y-1">
-          <div className="text-xs font-medium text-primary">
-            {SUGGESTION_KIND[item.kind]}
-            {purpose ? `: ${purpose.name}` : ''}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-medium text-primary">
+              {SUGGESTION_KIND[item.kind]}
+              {purpose ? `: ${purpose.name}` : ''}
+            </span>
+            {(item.change?.seen ?? 0) > 1 && <span className="rounded-full bg-amber-100 px-2 font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">Seen in {item.change.seen} calls</span>}
           </div>
           <div className="font-medium [overflow-wrap:anywhere]">{item.title}</div>
           {item.problem && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.problem}</p>}
@@ -1031,10 +1035,16 @@ function SuggestionCard({ item, purposes, busy, onDecide }) {
 
         {item.change?.recurring && (
           <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 [overflow-wrap:anywhere] dark:bg-amber-950/40 dark:text-amber-300">
-            Still happening after the fix of {formatDay(item.change.recurring.since)} (&quot;{item.change.recurring.title}&quot;).{' '}
-            {item.kind === 'muktam' || item.change.recurring.status === 'done'
-              ? 'Check the rule was pasted into Muktam and the workflow published.'
-              : 'The accepted fix was not enough on these later calls.'}
+            {item.change.recurring.status === 'dismissed' ? (
+              <>Dismissed on {formatDay(item.change.recurring.since)}, but still happening in later calls.</>
+            ) : (
+              <>
+                Still happening after the fix of {formatDay(item.change.recurring.since)} (&quot;{item.change.recurring.title}&quot;).{' '}
+                {item.kind === 'muktam' || item.change.recurring.status === 'done'
+                  ? 'Check the rule was pasted into Muktam and the workflow published.'
+                  : 'The accepted fix was not enough on these later calls.'}
+              </>
+            )}
           </p>
         )}
 

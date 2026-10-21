@@ -24,24 +24,31 @@ import { parsePurposes, resolveProfile } from './rules.js';
  */
 
 export const SUGGESTION_KINDS = ['brief', 'muktam', 'hint'];
-/** Calls read per run, newest answered first: a run stays one AI call of a few thousand tokens. */
-const MAX_CALLS = 8;
+/** Calls per AI call (a few thousand tokens each), and AI calls per run: calls come every hour, so a daily run
+ * reads up to 40 (at most about $0.10), and a quiet day costs one call or none. */
+export const BATCH_CALLS = 8;
+const MAX_BATCHES = 5;
 const MAX_FINDINGS = 5;
 /** Only recent calls: the agent's setup changes, and old calls would raise what is already fixed. */
 const REVIEW_DAYS = 14;
-/** How far back a suggestion counts as "already raised", whatever became of it. */
-const REMEMBER_DAYS = 60;
+/** How far back a suggestion counts as raised. Calls come every hour, so a month is plenty. */
+const REMEMBER_DAYS = 30;
+/** A dismissed suggestion stays quiet this long; after it, a problem still happening is raised again. */
+const DISMISS_QUIET_DAYS = 7;
 const BRIEF_MAX = 1400;
 
-/** Answered calls the agent has not read yet: the newest MAX_CALLS, in the order they happened. Pure. */
+/** Answered calls the agent has not read yet: the newest BATCH_CALLS × MAX_BATCHES, in the order they happened. Pure. */
 export function callsToReview(calls, now = new Date()) {
   const since = new Date(now).getTime() - REVIEW_DAYS * 86_400_000;
   return calls
     .filter((call) => call.status === 'completed' && !call.reviewedAt && new Date(call.createdAt).getTime() >= since)
     .filter((call) => (call.transcript ?? []).length >= 3 && call.transcript.some((turn) => turn.role === 'customer'))
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
-    .slice(-MAX_CALLS);
+    .slice(-BATCH_CALLS * MAX_BATCHES);
 }
+
+/** How many distinct calls a list of evidence comes from. Pure. */
+const callsIn = (evidence) => new Set((evidence ?? []).map((item) => item.callId)).size;
 
 const words = (text) => new Set(String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
 /** Two titles or problems that say the same thing (most of the shorter one's words in the longer). Pure. */
@@ -57,13 +64,18 @@ const clip = (value, max) => String(value ?? '').trim().slice(0, max);
 
 /**
  * The model's findings, checked: evidence lines copied from the calls, a brief that passes the purpose
- * checks and adds no figure, no repeat of what was already raised. Returns `[{ kind, target, title,
- * problem, evidence, change }]`. Pure.
+ * checks and adds no figure, and what was said before handled (below). Returns `[{ kind, target, title,
+ * problem, evidence, change, mergeInto? }]`: `mergeInto` names an open suggestion that this one adds proof
+ * to. Pure.
  *
- * @param {{ calls: Map<string, object>, profile: object, digest: string, existing: object[] }} context
+ * Said before: still open → its new proof is added to the open one ("seen in 14 calls"); fixed (accepted or
+ * done) → raised again only with proof from calls made after the fix; dismissed → quiet for
+ * DISMISS_QUIET_DAYS, then raised again only with proof from calls made after the dismissal.
+ *
+ * @param {{ calls: Map<string, object>, profile: object, digest: string, existing: object[], now?: Date }} context
  *   `calls` by the key the model saw (c1, c2…); `existing` the suggestions raised in the last REMEMBER_DAYS.
  */
-export function cleanFindings(findings, { calls, profile, digest = '', existing = [] }) {
+export function cleanFindings(findings, { calls, profile, digest = '', existing = [], now = new Date() }) {
   const purposes = resolveProfile(profile).purposes ?? [];
   const out = [];
   for (const finding of Array.isArray(findings) ? findings : []) {
@@ -110,25 +122,35 @@ export function cleanFindings(findings, { calls, profile, digest = '', existing 
       change = { text };
     }
 
-    // Said before? Open: not doubled (an open brief for the purpose is updated in place by runReview). Dismissed:
-    // a person said no. Accepted or done: raised again only when a call made AFTER the fix shows it, because then
-    // the fix did not work (or a Muktam rule marked done was never published), with only that later proof
+    // Said before? An open one (or, for a brief, the purpose's open brief) gets this proof added
     const similar = existing.filter(
       (item) => item.kind === kind && (kind !== 'brief' || item.target === target) && (sameProblem(item.title, title) || sameProblem(item.problem, problem)),
     );
-    if (kind !== 'brief' && similar.some((item) => item.status === 'open')) continue;
-    if (similar.some((item) => item.status === 'dismissed')) continue;
-    const fixes = similar.filter((item) => ['accepted', 'done'].includes(item.status) && item.decidedAt).sort((a, b) => String(b.decidedAt).localeCompare(String(a.decidedAt)));
-    let proof = evidence;
-    if (fixes.length) {
-      const fixedAt = new Date(fixes[0].decidedAt).getTime();
-      proof = evidence.filter((item) => item.at && new Date(item.at).getTime() > fixedAt);
-      if (!proof.length) continue;
-      change = { ...change, recurring: { since: fixes[0].decidedAt, title: fixes[0].title, status: fixes[0].status } };
+    // A Muktam rule or hint for a problem an open brief already fixes goes onto the brief (one click beats a paste)
+    const openBrief = kind !== 'brief' ? existing.find((item) => item.kind === 'brief' && item.status === 'open' && (sameProblem(item.title, title) || sameProblem(item.problem, problem))) : null;
+    const open = kind === 'brief' ? existing.find((item) => item.kind === 'brief' && item.target === target && item.status === 'open') : openBrief ?? similar.find((item) => item.status === 'open');
+    if (open) {
+      out.push({ kind, target, title, problem, evidence, change, mergeInto: open.id });
+      continue;
     }
-    out.push({ kind, target, title, problem, evidence: proof, change });
+    // Decided before: the latest decision says whether it may come back, and from which calls on
+    const decided = similar.filter((item) => ['accepted', 'done', 'dismissed'].includes(item.status) && item.decidedAt).sort((a, b) => String(b.decidedAt).localeCompare(String(a.decidedAt)));
+    let proof = evidence;
+    if (decided.length) {
+      const last = decided[0];
+      const decidedAt = new Date(last.decidedAt).getTime();
+      if (last.status === 'dismissed' && new Date(now).getTime() - decidedAt < DISMISS_QUIET_DAYS * 86_400_000) continue;
+      // Only calls made after the decision count: then the fix did not work (or a Muktam rule marked done was
+      // never published), or a problem a person turned down keeps happening
+      proof = evidence.filter((item) => item.at && new Date(item.at).getTime() > decidedAt);
+      if (!proof.length) continue;
+      change = { ...change, recurring: { since: last.decidedAt, title: last.title, status: last.status } };
+    }
+    out.push({ kind, target, title, problem, evidence: proof, change: { ...change, seen: callsIn(proof) } });
   }
-  return out;
+  // The same problem raised in one answer as both a brief and a Muktam rule (found live): the brief alone
+  const briefs = out.filter((item) => item.kind === 'brief');
+  return out.filter((item) => item.kind === 'brief' || item.mergeInto || !briefs.some((brief) => sameProblem(brief.title, item.title) || sameProblem(brief.problem, item.problem)));
 }
 
 const SCHEMA = {
@@ -185,9 +207,10 @@ const SYSTEM = [
   '- hint: something a person should consider that is neither (a setting, the speech recognition). text: what and why.',
   '',
   'evidence: the call key (c1, c2…) and the line numbers that show the problem. Report only real problems you can',
-  'point to; if the calls went well, return no findings. At most 5 findings, the most important first. Never raise',
-  'anything under "Open or turned down". Raise something under "Fixed" only if a call made after its fix date shows the',
-  'same problem again (then the fix did not work: say so in problem). Leave fields that do not apply as empty strings.',
+  'point to; if the calls went well, return no findings. At most 5 findings, the most important first. When a call',
+  'shows a problem listed under "Already raised", report it again with that call as evidence and the same title: its',
+  'proof is counted (and a fixed one that comes back after its fix date means the fix did not work: say so in',
+  'problem). Leave fields that do not apply to the kind as empty strings.',
   'Write title (under 12 words) and problem (one or two sentences) in English, whatever language the call was in.',
 ].join('\n');
 
@@ -207,56 +230,84 @@ function promptFor({ picked, profile, existing }) {
       ].join('\n');
     }),
     '',
-    'OPEN OR TURNED DOWN (never raise again)',
-    existing.filter((item) => ['open', 'dismissed'].includes(item.status)).map((item) => `- ${item.title}`).join('\n') || '(none)',
-    '',
-    'FIXED (raise again only if a call made after the fix shows the same problem)',
+    'ALREADY RAISED (report again, same title, when a call shows it)',
     existing
-      .filter((item) => ['accepted', 'done'].includes(item.status))
-      .map((item) => `- ${item.title} (fixed ${String(item.decidedAt ?? item.updatedAt ?? '').slice(0, 16).replace('T', ' ')} UTC)`)
-      .join('\n') || '(none)',
+      .map((item) => {
+        const when = String(item.decidedAt ?? '').slice(0, 16).replace('T', ' ');
+        const state = item.status === 'open' ? 'open' : item.status === 'dismissed' ? `dismissed ${when} UTC` : `fixed ${when} UTC`;
+        return `- ${item.title} (${state})`;
+      })
+      .join('\n') || '(nothing yet)',
   ].join('\n\n');
 }
 
 /**
- * One review: the unread answered calls, one AI call, the checked findings saved as open suggestions. Returns
- * `{ reviewed, created, updated }`; `reviewed: 0` when there is nothing new to read (no AI call is made).
+ * New proof for an open suggestion: the newest evidence first (6 kept to show), the count of calls that showed
+ * it, and for a brief the newer rewrite. Pure.
+ */
+export function mergeProof(open, finding) {
+  const seenBefore = open.change?.seen ?? callsIn(open.evidence);
+  // A newer brief rewrite replaces the open one's; anything else (a rule onto a brief, a rule onto the same
+  // rule) only adds its proof and keeps the open one's own wording
+  const rewrite = finding.kind === 'brief' && open.kind === 'brief';
+  const change = rewrite ? { ...finding.change } : { ...open.change };
+  return {
+    ...(rewrite ? { title: finding.title, problem: finding.problem } : {}),
+    evidence: [...finding.evidence, ...(open.evidence ?? [])].slice(0, 6),
+    change: { ...change, seen: seenBefore + callsIn(finding.evidence) },
+  };
+}
+
+/**
+ * One review: the unread answered calls (up to 40), read 8 to an AI call, the checked findings saved as open
+ * suggestions or added to the open ones. Each batch is marked read when it is done, so a failure part way
+ * loses nothing already read. Returns `{ reviewed, created, updated }`; `reviewed: 0` when there is nothing
+ * new to read (no AI call is made).
  */
 export async function runReview(site, { actor = null } = {}) {
   if (!isAiConfigured()) throw new HttpError(503, 'No AI provider is set up (Settings → AI).');
   const [profile, calls] = await Promise.all([getProfile(site), callingStore.calls.find({ siteId: site.id, status: 'completed' })]);
-  const picked = callsToReview(calls).map((call, index) => ({ key: `c${index + 1}`, call }));
-  if (!picked.length) return { reviewed: 0, created: 0, updated: 0 };
+  const unread = callsToReview(calls);
+  if (!unread.length) return { reviewed: 0, created: 0, updated: 0 };
 
   const since = Date.now() - REMEMBER_DAYS * 86_400_000;
   const existing = (await callingStore.suggestions.find({ siteId: site.id })).filter((item) => new Date(item.createdAt).getTime() >= since);
   const digest = brandDigest(await buildBrandContext(site));
-  const { data } = await generateJson({
-    label: 'calling:review',
-    system: SYSTEM,
-    prompt: `${promptFor({ picked, profile, existing })}\n\nBUSINESS PROFILE (verified facts only)\n${digest}`,
-    schema: SCHEMA,
-    provider: nonSearchingProvider(),
-    spend: { siteId: site.id, feature: 'calling', entityType: 'calling_review', entityId: site.id },
-  });
-
-  const findings = cleanFindings(data?.findings, { calls: new Map(picked.map(({ key, call }) => [key, call])), profile, digest, existing });
+  let reviewed = 0;
   let created = 0;
   let updated = 0;
-  for (const finding of findings) {
-    const open = finding.kind === 'brief' ? existing.find((item) => item.kind === 'brief' && item.target === finding.target && item.status === 'open') : null;
-    if (open) {
-      await callingStore.suggestions.update(site.id, open.id, { title: finding.title, problem: finding.problem, evidence: [...finding.evidence, ...(open.evidence ?? [])].slice(0, 6), change: finding.change });
-      updated += 1;
-    } else {
-      await callingStore.suggestions.insert({ siteId: site.id, ...finding, status: 'open' });
-      created += 1;
+
+  for (let start = 0; start < unread.length; start += BATCH_CALLS) {
+    const picked = unread.slice(start, start + BATCH_CALLS).map((call, index) => ({ key: `c${index + 1}`, call }));
+    const { data } = await generateJson({
+      label: 'calling:review',
+      system: SYSTEM,
+      prompt: `${promptFor({ picked, profile, existing })}\n\nBUSINESS PROFILE (verified facts only)\n${digest}`,
+      schema: SCHEMA,
+      provider: nonSearchingProvider(),
+      spend: { siteId: site.id, feature: 'calling', entityType: 'calling_review', entityId: site.id },
+    });
+
+    const findings = cleanFindings(data?.findings, { calls: new Map(picked.map(({ key, call }) => [key, call])), profile, digest, existing });
+    for (const finding of findings) {
+      const open = finding.mergeInto ? existing.find((item) => item.id === finding.mergeInto) : null;
+      if (open) {
+        const saved = await callingStore.suggestions.update(site.id, open.id, mergeProof(open, finding));
+        // The next batch sees the merged one, so a problem in every batch keeps counting on one card
+        existing.splice(existing.indexOf(open), 1, saved ?? { ...open, ...mergeProof(open, finding) });
+        updated += 1;
+      } else {
+        const { mergeInto, ...row } = finding;
+        existing.push(await callingStore.suggestions.insert({ siteId: site.id, ...row, status: 'open' }));
+        created += 1;
+      }
     }
+    const at = new Date().toISOString();
+    for (const { call } of picked) await callingStore.calls.update(site.id, call.id, { reviewedAt: at });
+    reviewed += picked.length;
   }
-  const at = new Date().toISOString();
-  for (const { call } of picked) await callingStore.calls.update(site.id, call.id, { reviewedAt: at });
-  recordEvent({ actor, siteId: site.id, action: 'calling.review', entityType: 'site', entityId: site.id, summary: `Reviewed ${picked.length} call(s): ${created} new suggestion(s), ${updated} updated` });
-  return { reviewed: picked.length, created, updated };
+  recordEvent({ actor, siteId: site.id, action: 'calling.review', entityType: 'site', entityId: site.id, summary: `Reviewed ${reviewed} call(s): ${created} new suggestion(s), ${updated} updated` });
+  return { reviewed, created, updated };
 }
 
 /** The suggestions, open ones first, then the most recently decided. */

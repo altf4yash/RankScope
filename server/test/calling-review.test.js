@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { getProfile, saveProfile } from '../src/services/calling/index.js';
-import { callsToReview, cleanFindings, decideSuggestion, listSuggestions, runReview, sameProblem } from '../src/services/calling/review.js';
+import { callsToReview, cleanFindings, decideSuggestion, listSuggestions, mergeProof, runReview, sameProblem } from '../src/services/calling/review.js';
 import { _resetCalling, callingStore } from '../src/store/callingStore.js';
 import { siteStore } from '../src/store/siteStore.js';
 
@@ -35,9 +35,11 @@ describe('calling review: which calls are read', () => {
       { ...call, id: 'silent', transcript: [{ role: 'agent', text: 'Hello?' }, { role: 'agent', text: 'Hello?' }, { role: 'agent', text: 'Bye.' }] },
     ];
     assert.deepEqual(callsToReview(calls, NOW).map((c) => c.id), ['call-1']);
-    const many = Array.from({ length: 12 }, (_, i) => ({ ...call, id: `c${i}`, createdAt: `2026-10-19T${String(i).padStart(2, '0')}:00:00Z` }));
+    // Calls every hour: two days' worth (48) is more than one run reads
+    const many = Array.from({ length: 48 }, (_, i) => ({ ...call, id: `c${i}`, createdAt: new Date(Date.parse('2026-10-17T12:00:00Z') + i * 3_600_000).toISOString() }));
     const picked = callsToReview(many, NOW).map((c) => c.id);
-    assert.deepEqual(picked, ['c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11'], 'the newest 8, in the order they happened');
+    assert.equal(picked.length, 40, 'up to 40 a run, 8 to an AI call');
+    assert.deepEqual([picked[0], picked.at(-1)], ['c8', 'c47'], 'the newest, in the order they happened');
   });
 
   test('the same problem said twice is recognised', () => {
@@ -54,7 +56,7 @@ describe('calling review: every finding is checked by code', () => {
   test('evidence is copied from the stored transcript; a finding with no real line is dropped', () => {
     const [kept] = cleanFindings([finding({})], { calls, profile });
     assert.deepEqual(kept.evidence, [{ callId: 'call-1', name: 'Dr Yash', at: call.createdAt, lines: [{ n: 2, role: 'customer', text: transcript[1].text }, { n: 3, role: 'agent', text: transcript[2].text }] }]);
-    assert.deepEqual(kept.change, { where: 'section B (purpose calls)', text: 'When asked to explain more, explain the brief again in simple words.' });
+    assert.deepEqual(kept.change, { where: 'section B (purpose calls)', text: 'When asked to explain more, explain the brief again in simple words.', seen: 1 });
     assert.equal(cleanFindings([finding({ evidence: [{ call: 'c9', lines: [2] }] })], { calls, profile }).length, 0, 'a call it never saw');
     assert.equal(cleanFindings([finding({ evidence: [{ call: 'c1', lines: [40] }] })], { calls, profile }).length, 0, 'a line that does not exist');
   });
@@ -62,18 +64,46 @@ describe('calling review: every finding is checked by code', () => {
   test('a new brief must pass the purpose checks and may not add a figure', () => {
     const better = `${VET.brief} If they ask what pet insurance is, say it pays a pet owner's vet bills; speak of "your clients' pets".`;
     const [ok] = cleanFindings([finding({ kind: 'brief', purposeId: VET.id, newBrief: better })], { calls, profile });
-    assert.deepEqual(ok.change, { before: VET.brief, after: better });
+    assert.deepEqual(ok.change, { before: VET.brief, after: better, seen: 1 });
     assert.equal(ok.target, VET.id);
     assert.equal(cleanFindings([finding({ kind: 'brief', purposeId: VET.id, newBrief: `${VET.brief} Clinics get 10% of each policy.` })], { calls, profile }).length, 0, 'an invented commission');
     assert.equal(cleanFindings([finding({ kind: 'brief', purposeId: 'gone', newBrief: better })], { calls, profile }).length, 0, 'a purpose that does not exist');
     assert.equal(cleanFindings([finding({ kind: 'brief', purposeId: VET.id, newBrief: VET.brief })], { calls, profile }).length, 0, 'no change at all');
   });
 
-  test('open or turned down: never raised again', () => {
-    for (const status of ['open', 'dismissed']) {
-      const existing = [{ kind: 'muktam', title: 'Used the fallback line although the brief had an answer', problem: '', status }];
-      assert.equal(cleanFindings([finding({})], { calls, profile, existing }).length, 0, status);
-    }
+  test('still open: the new proof is added to the open one, which counts the calls', () => {
+    const open = { id: 'open-1', kind: 'muktam', title: 'Used the fallback line although the brief had an answer', problem: '', status: 'open', evidence: [{ callId: 'old-1', lines: [] }, { callId: 'old-2', lines: [] }], change: { where: 'section B', text: 'Explain again.', seen: 2 } };
+    const [merged] = cleanFindings([finding({})], { calls, profile, existing: [open] });
+    assert.equal(merged.mergeInto, 'open-1');
+    const patch = mergeProof(open, merged);
+    assert.equal(patch.change.seen, 3, 'seen in 3 calls now');
+    assert.equal(patch.change.text, 'Explain again.', "the open rule's own wording is kept");
+    assert.equal(patch.evidence[0].callId, 'call-1', 'the newest proof first');
+  });
+
+  test('one problem raised as both a brief and a Muktam rule keeps only the brief, and a rule goes onto an open brief', () => {
+    const better = `${VET.brief} If asked what pet insurance is, speak of "your clients' pets", not the vet's own.`;
+    const both = [
+      finding({ kind: 'muktam', title: 'Talks to the vet clinic as if a pet owner', problem: 'Explained cover as if the vet owned the dog.' }),
+      finding({ kind: 'brief', purposeId: VET.id, newBrief: better, title: 'Talks to the vet clinic as if pet owner', problem: 'Explained cover as if the vet owned the dog.' }),
+    ];
+    assert.deepEqual(cleanFindings(both, { calls, profile }).map((item) => item.kind), ['brief']);
+    const openBrief = { id: 'brief-1', kind: 'brief', target: VET.id, title: 'Talks to the vet clinic as if pet owner', problem: '', status: 'open', evidence: [], change: { before: VET.brief, after: better, seen: 1 } };
+    const [onto] = cleanFindings([both[0]], { calls, profile, existing: [openBrief] });
+    assert.equal(onto.mergeInto, 'brief-1');
+    assert.equal(mergeProof(openBrief, onto).change.after, better, "the brief's own rewrite is kept");
+  });
+
+  test('dismissed: quiet for a week, then raised again only from calls made after the dismissal', () => {
+    const dismissed = (decidedAt) => [{ kind: 'muktam', title: 'Used the fallback line although the brief had an answer', problem: '', status: 'dismissed', decidedAt }];
+    // Dismissed yesterday: quiet, whatever the calls show
+    assert.equal(cleanFindings([finding({})], { calls, profile, existing: dismissed('2026-10-18T09:00:00Z'), now: NOW }).length, 0);
+    // Dismissed 9 days ago and still happening in a call since: it comes back, marked as dismissed before
+    const [back] = cleanFindings([finding({})], { calls, profile, existing: dismissed('2026-10-10T09:00:00Z'), now: NOW });
+    assert.equal(back.change.recurring.status, 'dismissed');
+    // Dismissed 9 days ago, but the only proof is older than that: nothing
+    const oldCall = { ...call, id: 'old', createdAt: '2026-10-05T10:00:00Z' };
+    assert.equal(cleanFindings([finding({})], { calls: new Map([['c1', oldCall]]), profile, existing: dismissed('2026-10-10T09:00:00Z'), now: NOW }).length, 0);
   });
 
   test('fixed: raised again only when a call made after the fix shows it, with only that later proof', () => {

@@ -214,8 +214,8 @@ export const TASKS = [
     recommended: 'off',
     advised: 'daily',
     frequencies: ['off', 'daily'],
-    why: 'Off by default: one AI call a day reads up to 8 answered calls (about $0.01–0.03). Nothing changes until a person accepts a suggestion. A day with no new answered calls costs nothing.',
-    costPerRun: 0.02,
+    why: 'Off by default: it reads the day\'s new answered calls, up to 40, 8 to an AI call (about $0.02 each, so at most about $0.10 a day). Nothing changes until a person accepts a suggestion. A day with no new answered calls costs nothing.',
+    costPerRun: 0.05,
     requires: null,
   },
   {
