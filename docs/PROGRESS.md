@@ -1443,3 +1443,12 @@ proposed and not built.
   - Migration 028 first ran on the dev DB with a column named `change` (reserved in MySQL; the table store does not quote
     column names) and was then edited, so the dev DB's table, column and `schema_migrations` row were dropped and it reapplied
     as `change_data`. It had run nowhere else. 821 + 16 tests pass.
+- **2026-10-19 (publishing and setup fixes)**: the Automation task "Write a draft" threw "No gaps to write for yet" on "Run what
+  is due" (and would log a failure every 15 minutes); it now checks `nextUp()` and returns `skip()`, and the screen names the
+  skipped tasks. One-click n8n: the first click of a rebuild failed and the second worked (the local n8n event log showed an
+  update and re-activation with no ping run). `untilListening()` now waits for a real ping to answer `{ ok: true }`, `publish()`
+  retries a refused activate, `TIMEOUT_MS` is 45s (idle n8n took 20s+ for its first call), and a failed rebuild restores the
+  previous version before deleting the new Meta credential (`restore`). Diagnosed, not code: LinkedIn page posts wait for the
+  Community Management API review (the app requests `w_organization_social`; "Review in progress" since 2026-10-19), and the
+  "Ashok Kumar · profile" Facebook destination is a personal profile, which no API can post to. 823 + 16 tests pass; a live
+  rebuild against local n8n connected first time (7.6s).

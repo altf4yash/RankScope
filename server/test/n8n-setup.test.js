@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
-import { keepSignIns, setupN8n, workflowBody } from '../src/integrations/n8n/setup.js';
+import { keepSignIns, PUBLISH_RETRY, setupN8n, workflowBody } from '../src/integrations/n8n/setup.js';
 import { _resetVaultKey } from '../src/services/vault/index.js';
 import { publishingStore } from '../src/store/publishingStore.js';
 
@@ -17,7 +17,9 @@ const API_KEY = 'n8n-api-key-test';
 
 function fakeN8n() {
   // Like the real n8n, a webhook listens a moment after activation returns (listenDelayMs)
-  const state = { credentials: new Map(), workflows: new Map(), calls: [], listenDelayMs: 600, refuseAll: false };
+  // busyActivations: activates refused while n8n is still re-activating after an update; unavailableMs: the
+  // webhook answers 503 for a while after activation (both seen on the first click of a live rebuild)
+  const state = { credentials: new Map(), workflows: new Map(), calls: [], listenDelayMs: 600, refuseAll: false, busyActivations: 0, unavailableMs: 0 };
   let next = 1;
   const server = http.createServer(async (req, res) => {
     let raw = '';
@@ -50,9 +52,14 @@ function fakeN8n() {
       }
       if (kind === 'workflows' && action === 'activate') {
         const workflow = state.workflows.get(id);
+        if (state.busyActivations > 0) {
+          state.busyActivations -= 1;
+          return send(409, { message: 'The workflow is being updated, try again' });
+        }
         if (workflow.active) return send(400, { message: 'Workflow is already active' });
         workflow.active = true;
         workflow.listensAt = Date.now() + state.listenDelayMs;
+        workflow.unavailableUntil = Date.now() + state.listenDelayMs + state.unavailableMs;
         return send(200, workflow);
       }
       if (kind === 'workflows' && action === 'deactivate') {
@@ -65,6 +72,7 @@ function fakeN8n() {
     // The production webhook of an active workflow, checked against its Header Auth credential
     const workflow = [...state.workflows.values()].find((entry) => entry.active && Date.now() >= entry.listensAt && `/webhook/${entry.nodes.find((n) => n.type === 'n8n-nodes-base.webhook').parameters.path}` === req.url);
     if (!workflow) return send(404, { message: 'not registered' });
+    if (Date.now() < workflow.unavailableUntil) return send(503, { message: 'Workflow could not be started' });
     const hook = workflow.nodes.find((n) => n.type === 'n8n-nodes-base.webhook');
     const secret = state.credentials.get(hook.credentials?.httpHeaderAuth?.id)?.data?.value;
     if (state.refuseAll || !secret || req.headers['x-rankscope-secret'] !== secret) return res.writeHead(403).end('Authorization data is wrong!');
@@ -185,6 +193,36 @@ describe('one-click n8n setup (stand-in n8n, memory stores)', () => {
     const signedIn = { googleBusinessProfileOAuth2Api: { id: 'g1', name: 'Google Business · TF' } };
     assert.deepEqual(keepSignIns([gbp()], [gbp(signedIn)])[0].credentials, signedIn);
     assert.equal(keepSignIns([gbp()], [])[0].credentials, undefined, 'nothing to carry before anyone signs in');
+  });
+
+  test('a rebuild survives n8n refusing the first activate and the webhook answering 503 while it comes back', async () => {
+    const savedPause = PUBLISH_RETRY.everyMs;
+    PUBLISH_RETRY.everyMs = 50;
+    Object.assign(fake.state, { busyActivations: 1, unavailableMs: 1200 });
+    try {
+      const result = await setupN8n(site, { accounts }, person);
+      assert.equal(result.connection.status, 'connected');
+    } finally {
+      PUBLISH_RETRY.everyMs = savedPause;
+      Object.assign(fake.state, { busyActivations: 0, unavailableMs: 0 });
+    }
+  });
+
+  test('a failed rebuild puts the previous workflow back and keeps the Meta credential it uses', async () => {
+    const before = (await publishingStore.connections.find({ siteId: site.id, connector: 'n8n' }))[0].settings.n8n;
+    const previous = structuredClone(fake.state.workflows.get(before.workflowId).nodes);
+    const credentials = new Set(fake.state.credentials.keys());
+    fake.state.refuseAll = true;
+    try {
+      await assert.rejects(setupN8n(site, { accounts: [...accounts, { platform: 'facebook', name: 'Third', targetId: '333' }], metaToken: `EAA${'w'.repeat(40)}` }, person));
+    } finally {
+      fake.state.refuseAll = false;
+    }
+    const restored = fake.state.workflows.get(before.workflowId);
+    assert.deepEqual(restored.nodes, previous, 'the version that worked is back');
+    assert.equal(restored.active, true);
+    assert.deepEqual(new Set(fake.state.credentials.keys()), credentials, 'the new Meta credential is removed, the one in use is kept');
+    assert.equal((await publishingStore.connections.find({ siteId: site.id, connector: 'n8n' }))[0].settings.n8n.metaCredentialId, before.metaCredentialId);
   });
 
   test('a failed connect leaves nothing behind in n8n', async () => {

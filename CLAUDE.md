@@ -471,7 +471,12 @@ client/src/
 - **n8n 2.x refuses to publish a workflow whose built-in service node lacks its credential** ("Missing required credential:
   youTubeOAuth2Api"); an HTTP Request node with a predefined credential type does not block it. Build sign-in steps as HTTP
   requests (YouTube: resumable upload, start → download → PUT) so a workflow can go live before a person signs in.
-  Activation also returns before the webhook listens: `untilListening()` waits; a failed setup removes what it made (`undo`).
+  Activation also returns before the webhook listens: `untilListening()` waits for a real ping (with the secret) to answer
+  `{ ok: true }`, since a re-activated webhook answers 404 or 5xx for a moment; `publish()` retries a refused activate (n8n
+  re-activates an updated active workflow by itself, and an activate sent meanwhile can be refused); n8n idle can take 20s+ to
+  answer its first API call (`TIMEOUT_MS` 45s). These made the first click of a rebuild fail and the second work (2026-10-19).
+  A failed setup removes what it made (`undo`); a failed **rebuild** first puts the previous version back (`restore`), or the
+  live workflow would point at the new Meta credential `undo` deletes.
 - **Uploads** (`publishing/uploads.js`): a file from the computer is streamed to `MEDIA_DIR` (byte cap, identified from its bytes,
   never the browser's type) and served at `/api/public/media/<32 hex>.<ext>` before the public token check, because
   Meta and n8n fetch it by link. The link uses PUBLIC_BASE_URL, so Facebook/Instagram can only fetch uploads on the

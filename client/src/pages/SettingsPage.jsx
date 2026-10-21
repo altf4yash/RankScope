@@ -134,8 +134,10 @@ function SiteSettings({ siteId, sites }) {
       setPlan(next);
       const done = ran.filter((entry) => entry.detail);
       const failed = ran.filter((entry) => entry.error);
+      const skipped = ran.filter((entry) => entry.skipped);
       if (failed.length) toast.error(`${failed[0].task}: ${failed[0].error}`);
       else if (done.length) toast.success(`Ran ${done.map((entry) => entry.task).join(', ')}`);
+      else if (skipped.length) toast.info(`Nothing to do yet: ${skipped.map((entry) => `${entry.task} (${entry.skipped})`).join('; ')}`);
       else toast.info('Nothing was due');
     } catch (err) {
       toast.error(err.message);
