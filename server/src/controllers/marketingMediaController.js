@@ -1,4 +1,4 @@
-import { aiPhotoOptions, uploadMusic, drawCard, drawSlides, drawStory, getKit, previewKit, saveKit, suggestPhotos, uploadLogo } from '../services/marketing/media/index.js';
+import { aiPhotoOptions, uploadMusic, drawCard, drawSlides, drawStory, getKit, previewKit, saveKit, suggestPhotos, uploadLogo, useDesignOption } from '../services/marketing/media/index.js';
 import { photoPreview, searchPhotos } from '../services/marketing/media/pixabay.js';
 import { startVideo, videoJob } from '../services/marketing/video/index.js';
 import { premiumStatus } from '../services/marketing/premium/index.js';
@@ -116,6 +116,12 @@ export const marketingMediaController = {
   async aiPhotoOptions(req, res) {
     const site = await findSite(req.params.id);
     res.json(await aiPhotoOptions(site, req.params.contentId, req.body ?? {}, req.actor));
+  },
+
+  /** POST /content/:contentId/design-options/:optionId/use: a kept AI design (paid for, passed or not) goes on the piece */
+  async useDesignOption(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ content: await useDesignOption(site, req.params.contentId, { optionId: req.params.optionId }, req.actor) });
   },
 
   /** POST /content/:contentId/visuals `{ kind: 'slides' | 'story', photoId? }` or `{ kind: 'card', index?, template, heading, body, photoId? }` */

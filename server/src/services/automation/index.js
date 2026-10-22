@@ -17,6 +17,8 @@ import { generatePlan, listPlans } from '../marketing/planning/index.js';
 import { freshResearch, runLearning } from '../marketing/learning/index.js';
 import { runPublishing } from '../marketing/publishing/index.js';
 import { catchUpMedia } from '../marketing/media/auto.js';
+import { runDesignLearning } from '../marketing/media/lessons.js';
+import { runDesignTrends } from '../marketing/media/designTrends.js';
 import { runLinkChecks } from '../marketing/links/index.js';
 import { runRecommendedTools } from '../marketing/tools/index.js';
 import { runInbox } from '../marketing/inbox/index.js';
@@ -226,6 +228,16 @@ const RUNNERS = {
   // Pictures and videos the media agent never finished (a restart lost the job, a passing failure)
   media: async (site) => {
     const result = await catchUpMedia(site);
+    return result.skip ? skip(result.skip) : result.text;
+  },
+  // What the brand's own designs teach the art director (free: no AI call)
+  designlearn: async (site) => {
+    const result = await runDesignLearning(site, { actor: agentActor('design-agent') });
+    return result.skip ? skip(result.skip) : result.text;
+  },
+  // How posts in the market are designed now (about a cent: one grounded search)
+  designtrends: async (site) => {
+    const result = await runDesignTrends(site, { actor: agentActor('design-agent') });
     return result.skip ? skip(result.skip) : result.text;
   },
   // Retries that are due, and calls Smartflo never reported on. New enquiries are called as they arrive

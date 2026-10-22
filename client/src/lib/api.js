@@ -296,6 +296,8 @@ export const api = {
   premiumVoices: (id) => request(`/sites/${id}/marketing/premium/voices`),
   // The media agent again, now, for a piece it could not finish: { mediaAgent, media }
   retryAutoMedia: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/auto-media`, { method: 'POST', body: '{}' }),
+  /** A kept AI design (paid for, passed or refused by the check) goes on the piece */
+  useDesignOption: (id, contentId, optionId) => request(`/sites/${id}/marketing/content/${contentId}/design-options/${optionId}/use`, { method: 'POST', body: '{}' }),
   startVideo: (id, contentId, body = {}) => request(`/sites/${id}/marketing/content/${contentId}/video`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.job),
   /** `{ job, defaults: { voice } }` */
   videoJob: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/video`),

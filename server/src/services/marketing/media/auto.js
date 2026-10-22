@@ -1,6 +1,7 @@
 import { agentActor, recordEvent } from '../../audit/index.js';
 import { logger } from '../../../utils/logger.js';
 import { contentStore } from '../../../store/contentStore.js';
+import { marketingStore } from '../../../store/marketingStore.js';
 import { hasVideoScript } from '../video/plan.js';
 import { startVideo, videoJob } from '../video/index.js';
 import { drawCard, drawSlides, drawStory, getKit, suggestPhotos } from './index.js';
@@ -48,6 +49,36 @@ export function shortHeadline(text, max = 80) {
   const breakAt = Math.max(...['—', '–', ':', ';', ','].map((mark) => window.lastIndexOf(mark)));
   if (breakAt >= 30) return sentence.slice(0, breakAt).trim();
   return `${sentence.slice(0, max - 1).replace(/\s+\S*$/, '')}…`;
+}
+
+/**
+ * A short line for under a designed card's headline ("Pet insurance for happier, healthier tomorrows." on the agency
+ * posts), taken from the piece's own approved copy, never written here: the first sentence of 25–90 characters
+ * after the headline's that has no hashtag, link or list mark and is no part of a required disclaimer. '' when none
+ * fits. Pure.
+ */
+export function cardSubline(row, { heading = cardHeadline(row), disclaimers = [] } = {}) {
+  const body = row?.body ?? {};
+  const text = String(body.caption || body.text || body.body || '');
+  const norm = (value) => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/[“”"‘’'…]/g, '').trim();
+  const head = norm(heading).replace(/\.+$/, '');
+  const fine = norm(disclaimers.join(' '));
+  return (
+    text
+      .split(/(?<=[.?!])\s+|\n+/)
+      .map((sentence) => sentence.replace(/\s+/g, ' ').trim())
+      .find((sentence) => {
+        const plain = norm(sentence);
+        return (
+          sentence.length >= 25 &&
+          sentence.length <= 90 &&
+          /^[\p{L}\p{N}]/u.test(sentence) &&
+          !/[#@]|https?:|www\./i.test(sentence) &&
+          !(head && (plain.includes(head) || head.includes(plain.replace(/[.?!]+$/, '')))) &&
+          !(fine && fine.includes(plain.replace(/[.?!]+$/, '')))
+        );
+      }) ?? ''
+  );
 }
 
 /** A long YouTube video's thumbnail words: its first title (YouTube shows the title beside it anyway). Pure. */
@@ -145,7 +176,9 @@ export async function autoMedia(site, contentId) {
       // checks, or no budget left, falls back to the free AI photo and then the stock photo
       if (kit.autoPhotoSource === 'designed' && isDesignReady() && input.template !== 'photo') {
         try {
-          return await drawCard(site, contentId, { ...input, template: 'designed' }, ACTOR);
+          // A line under the headline from the piece's own copy, as on the agency posts (never a disclaimer)
+          const disclaimers = (await marketingStore.getProfile(site.id).catch(() => null))?.compliance?.disclaimers ?? [];
+          return await drawCard(site, contentId, { ...input, body: input.body || cardSubline(row, { heading: input.heading, disclaimers }), template: 'designed' }, ACTOR);
         } catch (err) {
           logger.warn(`media agent: AI design for ${contentId}: ${err.message}; using the brand poster`);
           notes.push(`No AI design (${err.message.replace(/\.$/, '')}), so the brand poster was used`);

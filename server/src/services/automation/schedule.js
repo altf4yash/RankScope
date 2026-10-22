@@ -194,6 +194,29 @@ export const TASKS = [
     requires: null,
   },
   {
+    id: 'designlearn',
+    label: 'Learn from the designs',
+    description:
+      'Study this brand’s AI-designed posts: which a person approved, rejected or swapped for another drawing, and how the published ones did against a typical post. The best become the art director’s examples, the rest become things to avoid.',
+    recommended: 'weekly',
+    frequencies: ['off', 'daily', 'weekly'],
+    why: 'Free: it only reads what the app already keeps (no AI call). Weekly, because a post’s results settle over its first week. A change in style is shown in the agent report.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
+    id: 'designtrends',
+    label: 'Read design trends',
+    description:
+      'Search the web for how social posts in this business’s industry and country are designed now (layouts, typography, colour, photography, formats). Only notes backed by a page the search read are kept, as ideas for the art director.',
+    recommended: 'off',
+    advised: 'weekly',
+    frequencies: ['off', 'weekly', 'monthly'],
+    why: 'Off by default: one search-grounded call (Perplexity) of about a cent a run. Weekly when on; each run is in the agent report with its sources.',
+    costPerRun: 0.01,
+    requires: null,
+  },
+  {
     id: 'calling',
     label: 'AI calling',
     description: 'Call each new enquiry with the AI voice agent (Muktam, or Tata Smartflo with our own agent), retry missed calls within calling hours, and send the WhatsApp and SMS follow-up.',

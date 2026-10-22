@@ -482,20 +482,59 @@ client/src/
   Meta and n8n fetch it by link. The link uses PUBLIC_BASE_URL, so Facebook/Instagram can only fetch uploads on the
   server; locally only n8n (YouTube, LinkedIn) can. `attachMedia` takes one past the end to add undescribed media.
 - **AI-designed posts are the one exception, and only because every word is checked** (`media/designed.js`, 2026-10-21, at
-  the user's direction: code-drawn text could not match an agency's posts). The model draws the artwork band only
-  (`designLayout.art`: code makes room for the header, text panel and contact bar; asked to "leave the top free", a model
-  ignored it), lettering just the headline, a short line and short labels (`DESIGN_LIMITS`). A vision model transcribes
+  the user's direction: code-drawn text could not match an agency's posts). The model draws the whole canvas (drawn as a
+  band it came out small and boxed); code asks for calm areas under the logo and contact bars (`reservedSentence`),
+  lettering just the headline, a short line and short labels (`DESIGN_LIMITS`). A vision model transcribes
   the words and answers yes/no questions (`CHECK_SCHEMA`); **code decides** (`checkWords`, `judgeDesign`): a missing,
   misspelt or extra word, a blade, blood, a malformed body or a crowded logo fails it; the backup model tries once; then
   the brand poster. Logo, tagline, phone, website, slide number and body text are code's. Never name the brand in the
   prompt (a model lettered it and invented "Get a quote"), never name a frightening thing (image models draw what they
   read: code picks friendly icons, `iconFor`), and count animals exactly (`animalsIn`: "a beagle puppy" is one).
-  **The scene is written first** (`sceneBrief`, the "art director": a text model describes the hero photograph from the
-  headline, the piece's theme, its occasion and the setting; `sceneProblem` drops one with words to letter, anything
-  frightening, the brand's name or a silly length). Found live on 2026-10-21: "Diwali traffic is no joke." got the
-  writer's photo idea, a lone car key on a blank background; hand-written scenes had been what made the test designs
-  premium. Without a usable scene, an object idea sits inside a scene of the headline (`isScene`), and the occasion's
-  look is added (`occasionOf`). The check also fails a `plain` picture. Seedream is tried twice, then the backup.
+  **The art director writes the whole prompt and chooses the format** (`artDirectorBrief`, Claude via
+  `nonSearchingProvider`): hand-written prompts were what made the test designs premium. **No fixed layout** (the user,
+  2026-10-21: posts must not all look alike, and the engine must not be boxed in): `DESIGN_FORMATS` are starting points
+  it may mix or go beyond, `EXAMPLE_BRIEFS` show the standard in different formats, and it is told the brand's recent
+  formats (avoid repeating) and the briefs of designs a person approved (`designHistory`: learn what the brand likes).
+  After a failed check it **rewrites its brief from the check's findings** before the next try (`previous`). A carousel
+  keeps its first slide's format (`keep`). Code owns only the words, safety and the bar areas: `briefProblem` drops a
+  brief with other quoted words, anything frightening, the brand's name or a silly length (the code template is drawn
+  then). The check judges finish, not one style (`unfinished`: empty areas, a boxed photo, a cut-off subject, a lone
+  object). `drawn.format` and `drawn.brief` are kept on each image. Seedream is tried twice, then the backup.
+  **Code places the brand around the design, not the design around the brand** (`finishDesign`, 2026-10-21): image
+  models do not keep margins (asked for a calm top 12%, Seedream put the headline at 6%; given percentages, the art
+  director drew bands), and a vision model's boxes were ~10% off. So the pixels decide: `detailMap` (render.js,
+  edge strength per cell in Chrome) → `busyFromDetail` → `brandPlacement` picks a top corner and size for the logo
+  (tagline only if it fits) and a full contact bar or a compact pill; a second look (`COVER_SCHEMA`) confirms.
+  No percentages in any prompt. With no free top corner the logo goes **into the contact bar** (`logo.align: 'bar'`),
+  and the bar may lie over a rug or a bed's edge; the second look still refuses a covered face, word or subject.
+  **A design must say what its post is about at a glance** (the user, 2026-10-21, after a calm dog in a cosy room
+  illustrated "Diwali can feel loud for pets"): the art director reads the whole post (`pieceText`), writes the
+  one-second `story` first, shows the post's point (the relatable moment with gentle tension, or a prop that names the
+  topic, as on the brand's agency posts: a calculator for costs, a checklist card for tips, question marks), the hero big
+  and close, and may add 2–4 badge `labels` that code keeps only in the post's own words (`postLabels`). The check
+  flags an `offTopic` picture. **One drawing, one more only for a real defect** (2026-10-22: 104 of 121 paid designs
+  were refused on 12 pieces, 42 of them by a placement bug that refused every slide whose subject ran behind its own
+  text card, and the redraws plus an automatic $0.15 Nano Banana backup per slide emptied the fal balance):
+  `judgeDesign` splits `hard` (misspelt/invented words, garbled letters, blade, blood, frightening, malformed) from
+  `notes` (unfinished, off topic, branding over something, a word of the post's own on a prop). A usable design is
+  used with its notes (`drawn.notes`), the approver decides; only `hard` pays for the second drawing; there is no
+  automatic backup model; a carousel stops designing after two slides in a row with real defects. **The art director
+  knows the frame** (`frameSentence`: logo in a top corner it chooses as `logoCorner`, the contact strip, a slide's
+  text card over the lower third) and the image model is told the same (`reservedSentence(layout, { corner })`), so one
+  request usually does it; labels are 2–3 badges of 1–2 short words (Seedream misspells small, long words).
+  **The art director learns from the brand's own designs** (`media/lessons.js`, weekly free task `designlearn`,
+  migration 030 `marketing_design_lessons`): the memory is read from what the app keeps (`drawn`, `designOptions` with
+  each drawing's brief/story/check, a person choosing another drawing, a rejection's note, the learning loop's results
+  against the platform's typical post); code writes the lessons (`designLessons`: best briefs by real results else
+  approved, "avoid" lines, formats doing best) and a change is an agent row in the audit trail, so the agent report
+  shows it. Once there are 3 of its own best designs they replace `EXAMPLE_BRIEFS`. No model grades its own work.
+  **Market design trends** (`media/designTrends.js`, task `designtrends`, off by default, ~$0.01 a run): one Perplexity
+  search for how posts in the industry and country are designed now; a note is kept only with a source among the
+  pages the engine read, nothing frightening, quotes stripped; stored as `lessons.market` (the lessons task keeps it)
+  and shown to the art director as ideas, not rules, for 45 days (`freshNotes`).
+  **Every paid design is kept** (`design_options`, migration 029, `keepDesignOption`
+  via `onDrawn`), passed or refused, newest first, across regenerated versions; "Use this" (`useDesignOption`, through
+  `setMedia`) puts one on the piece. The user, 2026-10-21: "we paid for this", never throw one away.
 - **Pictures with words are drawn by code, never by an AI model** (`services/marketing/media`): the approved words and any
   disclaimer must come out exactly. A template is a pure function returning HTML whose fonts, logo and photo are data URIs;
   the renderer refuses every network request but data:. Text fits by shrinking until the text's own box (`.inner`) fits the

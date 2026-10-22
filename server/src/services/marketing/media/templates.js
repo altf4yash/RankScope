@@ -339,16 +339,89 @@ export function designLayout({ width, height }, { logo = false, footer = false, 
   const footH = footer ? px(landscape ? 80 : 100) : 0;
   const footGap = footer ? px(24) : 0;
   const bottom = footer ? footH + footGap * 2 : px(24);
-  // The slide's text panel, between the artwork and the contact bar
+  // The slide's text panel, just above the contact bar
   const panelH = panel ? Math.round(height * (landscape ? 0.34 : 0.27)) : 0;
-  // The model draws only this band, at its own shape (found 2026-10-21: asked to leave the top and bottom free, a
-  // model put its icon behind the tagline anyway). Its edges fade into the background, so it reads as one design
-  const art = { top, height: height - top - bottom - panelH, width };
-  return { pad, logoH, top, footH, footGap, bottom, panelH, art };
+  // The model draws the whole canvas, as in the tests that looked premium (2026-10-21); drawn as a band between the
+  // header and the contact bar, the picture came out small and boxed with empty space around it. It is asked to keep
+  // `reserved` (the share of the height at the top and bottom) plain, code draws there, and the check fails an overlap
+  const art = { top: 0, height, width };
+  const reserved = { top: top / height, bottom: (bottom + panelH) / height };
+  return { pad, logoH, top, footH, footGap, bottom, panelH, art, reserved };
 }
 
-/** The contact bar of a designed image: white and rounded, phone and website each in a circle of the primary colour. */
-function contactBar(kit, u, layout) {
+/** Where the logo, the slide number and the contact bar go when nothing says otherwise. */
+export const DEFAULT_PLACE = { logo: { align: 'left', scale: 1, tagline: true }, counter: 'right', bar: 'full' };
+
+/** The logo badge's width in pixels at a height, white card included when the logo is not transparent. Pure. */
+const logoWidth = (height, aspect, clear, px) => (clear ? height * aspect : (height - px(16)) * aspect + px(32));
+
+/**
+ * Where code puts the logo (a top corner or the centre, its tagline only when it fits), the slide number and the
+ * contact bar (full width, or a compact pill in a bottom corner) so they cover none of the model's words or subject.
+ * `busy` is what the check saw in the raw design: boxes in percent of the image ({ top, left, bottom, right }).
+ * Found 2026-10-21: asked for the top 12% to stay calm, Seedream put the headline at 6% anyway, and told so, the art
+ * director split the canvas into bands. Image models do not keep margins, so code adapts to the design instead.
+ * When no top corner is free (a headline across one side, a checklist card across the other), the logo goes into
+ * the contact bar, as on an agency's footer strip (`logo.align: 'bar'`); the bar may then lie over the bottom of
+ * the scene (a rug, a bed's edge), and the second look (COVER_SCHEMA) still refuses a covered face, word or subject.
+ * Returns a placement, or null only when nothing can hold the logo (no free top corner and no contact bar). Pure.
+ */
+export function brandPlacement(size, { logoAspect = 0, clear = false, tagline = '', footer = false, panel = false, counter = false, prefer = 'left' } = {}, busy = []) {
+  const { width, height } = size;
+  const px = (n) => Math.round((n * width) / 1080);
+  const layout = designLayout(size, { logo: logoAspect > 0, footer, panel });
+  const margin = px(16);
+  const boxes = (busy ?? [])
+    .map((box) => ({ x0: (box.left / 100) * width - margin, y0: (box.top / 100) * height - margin, x1: (box.right / 100) * width + margin, y1: (box.bottom / 100) * height + margin }))
+    .filter((box) => [box.x0, box.y0, box.x1, box.y1].every(Number.isFinite) && box.x1 > box.x0 && box.y1 > box.y0);
+  const free = (rect) => !boxes.some((box) => rect.x < box.x1 && rect.x + rect.w > box.x0 && rect.y < box.y1 && rect.y + rect.h > box.y0);
+  const { pad } = layout;
+  // A slide's text card is meant to lie over the scene (found 2026-10-22: refusing every slide whose subject ran
+  // behind it threw away 11 good designs of 12 on one carousel); the second look judges what it covers
+
+  let bar = null;
+  if (footer) {
+    const y = height - layout.footGap - layout.footH;
+    const compact = px(440);
+    bar = [
+      ['full', { x: pad, y, w: width - pad * 2, h: layout.footH }],
+      ['right', { x: width - pad - compact, y, w: compact, h: layout.footH }],
+      ['left', { x: pad, y, w: compact, h: layout.footH }],
+    ].find(([, rect]) => free(rect))?.[0];
+    // Nothing free along the bottom: the full bar over the scene's lower edge (the second look judges it)
+    bar ??= 'full';
+  }
+
+  const counterRect = (side) => ({ x: side === 'right' ? width - pad - px(150) : pad, y: pad, w: px(150), h: px(64) });
+  const counterSide = (prefer) => [prefer, prefer === 'right' ? 'left' : 'right'].find((option) => free(counterRect(option))) ?? prefer;
+  if (!logoAspect) return { logo: null, counter: counterSide('right'), bar };
+  const taglineW = tagline ? Math.min(px(380), Math.ceil(String(tagline).length * px(30) * 0.55)) + px(20) : 0;
+  for (const scale of [1, 0.8, 0.65]) {
+    const h = Math.round(layout.logoH * scale);
+    const w = logoWidth(h, logoAspect, clear, px);
+    for (const withTagline of tagline ? [true, false] : [false]) {
+      const total = w + (withTagline ? taglineW : 0);
+      // The corner the art director kept quiet first (its `logoCorner`), then the other
+      const sides = prefer === 'right' ? ['right', 'left'] : ['left', 'right'];
+      for (const align of withTagline ? sides : [...sides, 'center']) {
+        const x = align === 'left' ? pad : align === 'right' ? width - pad - total : Math.round((width - total) / 2);
+        if (!free({ x, y: pad, w: total, h })) continue;
+        const side = align === 'left' ? 'right' : 'left';
+        if (counter && !free(counterRect(side))) continue;
+        return { logo: { align, scale, tagline: withTagline }, counter: side, bar };
+      }
+    }
+  }
+  // No top corner free: the logo in the contact bar, which then runs full width
+  if (footer) return { logo: { align: 'bar', scale: 1, tagline: false }, counter: counterSide('right'), bar: 'full' };
+  return null;
+}
+
+/**
+ * The contact bar of a designed image: white and rounded, phone and website each in a circle of the primary colour.
+ * `logo` (an <img>) leads the bar when no top corner was free (brandPlacement), the website then only if it fits.
+ */
+function contactBar(kit, u, layout, side = 'full', logo = '') {
   const ink = inkOn(kit.colors.primary, kit.colors.dark);
   const circle = (icon) => `<span style="display:inline-flex;align-items:center;justify-content:center;width:${u(62)};height:${u(62)};border-radius:50%;background:${kit.colors.primary};color:${ink};font-size:${u(30)};flex:none">${icon}</span>`;
   const items = [
@@ -358,49 +431,75 @@ function contactBar(kit, u, layout) {
   ].filter(Boolean);
   if (!items.length) return '';
   const divider = `<span style="width:${u(2)};height:${u(52)};background:rgba(0,0,0,.18);flex:none"></span>`;
-  return `<div style="position:absolute;left:${layout.pad}px;right:${layout.pad}px;bottom:${layout.footGap}px;height:${layout.footH}px;background:rgba(255,255,255,.96);border-radius:${u(26)};box-shadow:0 ${u(10)} ${u(30)} rgba(0,0,0,.14);display:flex;align-items:center;justify-content:space-evenly;gap:${u(20)};padding:0 ${u(28)};color:${kit.colors.dark};font-size:${u(32)};font-weight:600;white-space:nowrap;overflow:hidden">${items.join(divider)}</div>`;
+  // A compact pill in a bottom corner when the design's subject fills the bottom: the first fact only (the phone)
+  if (side !== 'full') {
+    const at = side === 'right' ? `right:${layout.pad}px` : `left:${layout.pad}px`;
+    return `<div style="position:absolute;${at};bottom:${layout.footGap}px;height:${layout.footH}px;max-width:${u(440)};background:rgba(255,255,255,.96);border-radius:999px;box-shadow:0 ${u(10)} ${u(30)} rgba(0,0,0,.14);display:flex;align-items:center;padding:0 ${u(28)} 0 ${u(20)};color:${kit.colors.dark};font-size:${u(32)};font-weight:600;white-space:nowrap;overflow:hidden">${items[0]}</div>`;
+  }
+  // With the logo in the bar: the logo, then the phone (and the website when there is room), a little smaller
+  const shown = logo ? [logo, ...items.slice(0, kit.footer && String(kit.footer).length <= 18 ? 2 : 1)] : items;
+  return `<div style="position:absolute;left:${layout.pad}px;right:${layout.pad}px;bottom:${layout.footGap}px;height:${layout.footH}px;background:rgba(255,255,255,.96);border-radius:${u(26)};box-shadow:0 ${u(10)} ${u(30)} rgba(0,0,0,.14);display:flex;align-items:center;justify-content:space-evenly;gap:${u(20)};padding:0 ${u(28)};color:${kit.colors.dark};font-size:${u(logo ? 28 : 32)};font-weight:600;white-space:nowrap;overflow:hidden">${shown.join(divider)}</div>`;
+}
+
+/**
+ * The background of an AI-designed image: the kit's light colour when it is warm, else a warm cream. Found
+ * 2026-10-21: the designs that looked premium in testing were asked for a "warm cream background"; on production the
+ * kit's cool `#f5f7fb` made every design pale and cold. Pure.
+ */
+export function designBackground(kit) {
+  const hex = String(kit?.colors?.light ?? '').replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return '#fbf5ea';
+  const [r, , b] = [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  return b > r ? '#fbf5ea' : `#${hex.toLowerCase()}`;
 }
 
 /**
  * An AI-designed image: the model's whole design (artwork, headline, short labels) as the background, then the
  * facts drawn by code exactly as they are: the logo and tagline, the contact bar (phone, website), a carousel
- * slide's number ("2/4") and its body text on a panel. `art` is a data URI. Pure.
+ * slide's number ("2/4") and its body text on a panel. `art` is a data URI; `place` is where the logo, number and
+ * contact bar go (brandPlacement). Pure.
  */
-export function designedHtml({ kit, size, assets, art, body = '', counter = '' }) {
+export function designedHtml({ kit, size, assets, art, body = '', counter = '', place = DEFAULT_PLACE }) {
   const { width, height } = size;
   const u = unit(width);
   const px = (n) => Math.round((n * width) / 1080);
   const layout = designLayout(size, { logo: Boolean(assets.logo), footer: hasFooter(kit), panel: Boolean(body) });
-  const { dark, light } = kit.colors;
+  const { dark } = kit.colors;
+  // The page's own background matches the one the design was asked for (designBackground)
+  const light = designBackground(kit);
   // A transparent PNG sits straight on the design, as an agency places a badge; anything else (a JPEG has its own
   // white box) gets a clean white card behind it
   const clear = /^data:image\/(png|webp|svg)/.test(assets.logo ?? '');
   const holder = clear
     ? `filter:drop-shadow(0 ${u(4)} ${u(10)} rgba(0,0,0,.18))`
     : `background:#fff;border-radius:${u(18)};padding:${u(8)} ${u(16)};box-shadow:0 ${u(6)} ${u(20)} rgba(0,0,0,.14)`;
-  const tagline = kit.tagline
-    ? `<span style="font-weight:600;font-size:${u(30)};line-height:1.2;color:${dark};max-width:${u(380)};text-shadow:0 0 ${u(12)} rgba(255,255,255,.85)">${escape(kit.tagline)}</span>`
+  const spot = place?.logo ?? DEFAULT_PLACE.logo;
+  const align = spot.align ?? 'left';
+  const tagline = kit.tagline && spot.tagline !== false
+    ? `<span style="font-weight:600;font-size:${u(30)};line-height:1.2;color:${dark};max-width:${u(380)};text-align:${align === 'right' ? 'right' : 'left'};text-shadow:0 0 ${u(12)} rgba(255,255,255,.85)">${escape(kit.tagline)}</span>`
     : '';
-  const logo = assets.logo
-    ? `<div style="position:absolute;left:${layout.pad}px;top:${layout.pad}px;display:flex;align-items:center;gap:${u(20)};max-width:${width - layout.pad * 2 - (counter ? px(150) : 0)}px"><span style="display:inline-flex;flex:none;${holder}"><img src="${assets.logo}" style="display:block;height:${clear ? layout.logoH : layout.logoH - px(16)}px"></span>${tagline}</div>`
+  const logoH = Math.round(layout.logoH * (spot.scale ?? 1));
+  const across = align === 'right' ? `right:${layout.pad}px;flex-direction:row-reverse` : align === 'center' ? 'left:50%;transform:translateX(-50%)' : `left:${layout.pad}px`;
+  const inBar = align === 'bar' && Boolean(assets.logo) && hasFooter(kit);
+  const barLogo = inBar ? `<img src="${assets.logo}" style="display:block;height:${layout.footH - px(30)}px;flex:none">` : '';
+  const logo = assets.logo && !inBar
+    ? `<div style="position:absolute;${across};top:${layout.pad}px;display:flex;align-items:center;gap:${u(20)};max-width:${width - layout.pad * 2 - (counter ? px(150) : 0)}px"><span style="display:inline-flex;flex:none;${holder}"><img src="${assets.logo}" style="display:block;height:${clear ? logoH : logoH - px(16)}px"></span>${tagline}</div>`
     : '';
   const number = counter
-    ? `<span style="position:absolute;right:${layout.pad}px;top:${layout.pad + Math.round((layout.logoH || px(64)) / 2) - px(30)}px;height:${u(60)};padding:0 ${u(24)};display:inline-flex;align-items:center;border-radius:999px;background:${light};color:${dark};font-weight:700;font-size:${u(30)};box-shadow:0 ${u(4)} ${u(14)} rgba(0,0,0,.12)">${escape(counter)}</span>`
+    ? `<span style="position:absolute;${(place?.counter ?? 'right') === 'left' ? 'left' : 'right'}:${layout.pad}px;top:${layout.pad + Math.round((layout.logoH || px(64)) / 2) - px(30)}px;height:${u(60)};padding:0 ${u(24)};display:inline-flex;align-items:center;border-radius:999px;background:${light};color:${dark};font-weight:700;font-size:${u(30)};box-shadow:0 ${u(4)} ${u(14)} rgba(0,0,0,.12)">${escape(counter)}</span>`
     : '';
   const panel = body
-    ? `<div class="text" data-fit=".5" style="position:absolute;left:${layout.pad}px;right:${layout.pad}px;top:${layout.art.top + layout.art.height}px;height:${layout.panelH - px(8)}px;padding:${u(30)} ${u(36)};background:#fff;border-radius:${u(28)};box-shadow:0 ${u(10)} ${u(30)} rgba(0,0,0,.10);color:${dark};font-size:${u(40)};line-height:1.35;justify-content:center"><div class="inner"><div class="copy">${escape(body)}</div></div></div>`
+    ? `<div class="text" data-fit=".5" style="position:absolute;left:${layout.pad}px;right:${layout.pad}px;top:${height - layout.bottom - layout.panelH}px;height:${layout.panelH - px(8)}px;padding:${u(30)} ${u(36)};background:#fff;border-radius:${u(28)};box-shadow:0 ${u(10)} ${u(30)} rgba(0,0,0,.10);color:${dark};font-size:${u(40)};line-height:1.35;justify-content:center"><div class="inner"><div class="copy">${escape(body)}</div></div></div>`
     : '';
-  // The model's artwork in its own band, its top and bottom edges fading into the background around it
-  // A short fade: at 9% it ate the top of the headline (found 2026-10-21, "What" half faded)
-  const fade = 'linear-gradient(to bottom, transparent 0, #000 4%, #000 96%, transparent 100%)';
-  const artwork = `<div style="position:absolute;left:0;right:0;top:${layout.art.top}px;height:${layout.art.height}px;background:url('${art}') center / cover no-repeat;-webkit-mask-image:${fade};mask-image:${fade}"></div>`;
+  // The model's artwork covers the whole canvas; the logo, tagline, panel and contact bar sit on its plain areas
+  const artwork = `<div style="position:absolute;inset:0;background:url('${art}') center / cover no-repeat"></div>`;
   return shell({
     width,
     height,
     assets,
     background: light,
     ink: dark,
-    body: `<div class="canvas">${artwork}${logo}${number}${panel}${hasFooter(kit) ? contactBar(kit, u, layout) : ''}</div>`,
+    body: `<div class="canvas">${artwork}${logo}${number}${panel}${hasFooter(kit) ? contactBar(kit, u, layout, inBar ? 'full' : place?.bar ?? 'full', barLogo) : ''}</div>`,
   });
 }
 

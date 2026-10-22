@@ -17,6 +17,7 @@ import { formatName } from './FormatPicker';
 import { PlatformBadge } from './PlanCalendar';
 import { LOCKED_STATUSES, MediaList, PublishingHistory, ReachSection, scriptSlotShown, WorkflowPanel } from './PublishPanel';
 import { VisualsPanel } from './VisualsPanel';
+import { DesignOptions } from './DesignOptions';
 import { PlatformPreview, previewKind } from './PlatformPreview';
 import { hasVideoScript, VideoMaker } from './VideoMaker';
 import { confirmAction } from '@/components/confirm';
@@ -196,6 +197,7 @@ function MediaSection({ content, draft, siteId, onChanged }) {
         </div>
       )}
       <MediaList siteId={siteId} content={content} onChanged={onChanged} allowAdd={!draft && showTools} />
+      {!draft && <DesignOptions siteId={siteId} content={content} editable={editable} onChanged={onChanged} />}
       {editable && (
         <div className="space-y-2">
           {ready && (

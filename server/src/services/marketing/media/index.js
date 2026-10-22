@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { recordEvent } from '../../audit/index.js';
@@ -23,7 +24,8 @@ import { stockQueries, subjectFallbacks } from '../video/plan.js';
 import { convertToJpeg, renderJpeg } from './render.js';
 import { CARD_TEMPLATES, cardHtml, posterPhotoSize, slideHtml, storyHtml } from './templates.js';
 import { isConcrete, photoSubject, subjectOfText } from './photoPrompt.js';
-import { designImage, isDesignReady, pieceTheme } from './designed.js';
+import { designHistory, designImage, isDesignReady, pieceText, pieceTheme } from './designed.js';
+import { designLessonsFor, freshNotes } from './lessons.js';
 
 /**
  * The shape an AI-designed image is made in: tall 4:5 whenever the format takes it (it fills a phone's feed,
@@ -247,6 +249,103 @@ async function photoFor(photoId) {
   return downloadPhoto(photoId);
 }
 
+/** How many kept designs a piece holds (newest first); the oldest drop off the list, their files stay. */
+export const DESIGN_OPTIONS_MAX = 40;
+
+/**
+ * Keeps one paid AI design on the piece to choose from later, passed or not (the user, 2026-10-21: "we paid for
+ * this", a design the check refused must not be thrown away, and regenerating v2 or v3 must not lose them). The
+ * branded image and the bare artwork are stored; the option goes first in `designOptions`. Patch-only, so it never
+ * overwrites what setMedia writes.
+ */
+export async function keepDesignOption(site, contentId, design, slot) {
+  const [stored, raw] = await Promise.all([
+    storeBuffer(design.buffer, { name: 'design-option.jpg', format: 'jpg' }),
+    design.raw ? storeBuffer(design.raw, { name: 'design-artwork.jpg', format: 'jpg' }) : null,
+  ]);
+  const row = await contentStore.items.get(site.id, contentId);
+  if (!row) return null;
+  const option = {
+    id: randomUUID(),
+    url: stored.url,
+    width: stored.width,
+    height: stored.height,
+    rawUrl: raw?.url ?? null,
+    model: design.model,
+    costUsd: design.costUsd,
+    passed: Boolean(design.passed),
+    // No hard defect (its problems are notes for the approver): what the screen offers first
+    usable: design.usable ?? Boolean(design.passed),
+    problems: design.problems ?? [],
+    format: design.format ?? null,
+    // The design memory (lessons.js): what was asked for and what it was meant to say
+    brief: design.brief ?? null,
+    story: design.story ?? '',
+    labels: design.labels ?? [],
+    heading: slot.heading ?? '',
+    body: slot.body ?? '',
+    slot: { kind: slot.kind, index: slot.index },
+    version: row.version ?? 1,
+    at: new Date().toISOString(),
+  };
+  await contentStore.items.update(site.id, contentId, { designOptions: [option, ...(row.designOptions ?? [])].slice(0, DESIGN_OPTIONS_MAX) });
+  return option;
+}
+
+/**
+ * Puts a kept design on the piece in place of the picture it was made for (a card's slot or a carousel slide).
+ * Through setMedia, so an approved piece goes back for approval and the change is audited.
+ */
+export async function useDesignOption(site, contentId, { optionId } = {}, actor) {
+  let chosen = null;
+  return setMedia(
+    site,
+    contentId,
+    async (row) => {
+      chosen = (row.designOptions ?? []).find((option) => option.id === optionId);
+      if (!chosen) throw new HttpError(404, 'That design is not one of the designs made for this piece.');
+      const media = row.media ?? [];
+      const slide = chosen.slot?.kind === 'slide';
+      if (slide && row.format !== 'carousel') throw new HttpError(409, 'That design is a carousel slide, and this piece is no longer a carousel.');
+      const position = slide ? Math.min(Number(chosen.slot.index) || 0, media.length) : mediaPosition(media, chosen.slot?.index);
+      const current = media[position] ?? { type: slide ? 'slide' : 'image', description: chosen.heading, aspectRatio: '', altText: '' };
+      const item = {
+        ...stripAttachment(current),
+        type: slide ? 'slide' : current.type,
+        aspectRatio: current.aspectRatio || (chosen.width > chosen.height ? '16:9' : chosen.width === chosen.height ? '1:1' : '4:5'),
+        altText: current.altText || [chosen.heading, chosen.body].filter(Boolean).join('. ').slice(0, 300),
+        kind: 'image',
+        url: chosen.url,
+        name: 'designed-card.jpg',
+        format: 'jpg',
+        width: chosen.width,
+        height: chosen.height,
+        drawn: { template: 'designed', heading: chosen.heading, body: chosen.body, photo: 'ai', model: chosen.model, checked: chosen.passed, format: chosen.format, option: chosen.id, ...(chosen.brief ? { brief: chosen.brief } : {}), ...(chosen.story ? { story: chosen.story } : {}), ...(chosen.labels?.length ? { labels: chosen.labels } : {}), ...(chosen.problems?.length ? { notes: chosen.problems } : {}), ...(slide ? { index: position } : {}) },
+        credit: { source: 'AI', model: chosen.model },
+        aiGenerated: true,
+      };
+      return position === media.length ? [...media, item] : media.map((entry, i) => (i === position ? item : entry));
+    },
+    actor,
+    {
+      action: 'marketing.content.visuals',
+      describe: () => ({ summary: `Chose a kept AI design${chosen?.passed ? '' : ' (one the check had refused)'} for`, details: { kind: 'design-option', option: chosen?.id, passed: chosen?.passed ?? null, problems: chosen?.problems ?? [] } }),
+    },
+  );
+}
+
+/** What this brand's earlier designs teach the art director (designHistory), leaving out the piece being drawn. */
+async function historyFor(site, contentId) {
+  const [rows, lessons] = await Promise.all([
+    contentStore.items.find({ siteId: site.id }, { fields: ['id', 'media', 'status', 'approvalStatus', 'updatedAt'] }),
+    designLessonsFor(site),
+  ]);
+  const history = designHistory(rows.filter((row) => row.id !== contentId));
+  // The weekly lessons (lessons.js) win over the plain approved list once they have examples: they rank by real results
+  const best = (lessons?.best ?? []).filter((entry) => entry.contentId !== contentId);
+  return { recent: history.recent, liked: best.length ? best : history.liked, avoid: lessons?.avoid ?? [], leading: lessons?.formats ?? [], market: freshNotes(lessons?.market) };
+}
+
 /** The slides of a carousel, one drawn image each; they become the piece's media. */
 export async function drawSlides(site, contentId, { photoId = null, designed = false } = {}, actor) {
   const { kit } = await getKit(site);
@@ -264,6 +363,11 @@ export async function drawSlides(site, contentId, { photoId = null, designed = f
       const photo = await photoFor(photoId);
       const assets = await assetsFor(kit, photo?.buffer);
       const media = [];
+      const history = designing ? await historyFor(site, contentId) : null;
+      // The first designed slide chooses the format; the others keep it, so the carousel belongs together
+      let keep = '';
+      // Two slides in a row with real defects: the rest are drawn by code rather than paid for again
+      let defectsInRow = 0;
       for (const [index, slide] of slides.entries()) {
         const heading = clean(slide.heading, 200, 'A slide heading');
         const body = clean(slide.body, 500, 'A slide');
@@ -272,11 +376,17 @@ export async function drawSlides(site, contentId, { photoId = null, designed = f
         let designedSlide = null;
         if (designing) {
           try {
-            designedSlide = await designImage(site, contentId, { kit, assets: { ...assets, photo: null }, heading, body, counter: `${index + 1}/${slides.length}`, theme: pieceTheme(row), subject: (index > 0 && slide.visual) || subjectOfText(`${row.title ?? ''} ${heading}`), size }, actor);
+            designedSlide = await designImage(site, contentId, { kit, assets: { ...assets, photo: null }, heading, body, counter: `${index + 1}/${slides.length}`, theme: pieceTheme(row), post: pieceText(row), subject: (index > 0 && slide.visual) || subjectOfText(`${row.title ?? ''} ${heading}`), size, ...history, keep, onDrawn: (design) => keepDesignOption(site, contentId, design, { kind: 'slide', index, heading, body }) }, actor);
+            keep ||= designedSlide.format;
+            defectsInRow = 0;
           } catch (err) {
             notes.push(`slide ${index + 1}: ${err.message.replace(/\.$/, '')}`);
             // No budget left, or no key: the other slides would fail the same way
             if ([402, 409].includes(err.status)) designing = false;
+            if (err.status === 422 && ++defectsInRow >= 2) {
+              designing = false;
+              notes.push('the remaining slides are drawn by code, to stop paying for drawings with defects');
+            }
           }
         }
         const buffer = designedSlide?.buffer ?? (await renderJpeg(slideHtml({ kit, slide: { heading, body }, index, total: slides.length, size, assets: index === 0 ? assets : { ...assets, photo: null } }), size));
@@ -289,7 +399,7 @@ export async function drawSlides(site, contentId, { photoId = null, designed = f
           altText: [slide.heading, slide.body].filter(Boolean).join('. ').slice(0, 300),
           ...stored,
           ...(designedSlide
-            ? { drawn: { template: 'designed', index, model: designedSlide.model, checked: true }, credit: { source: 'AI', model: designedSlide.model }, aiGenerated: true }
+            ? { drawn: { template: 'designed', index, model: designedSlide.model, checked: true, format: designedSlide.format, ...(designedSlide.notes?.length ? { notes: designedSlide.notes } : {}), ...(designedSlide.labels?.length ? { labels: designedSlide.labels } : {}), ...(designedSlide.brief ? { brief: designedSlide.brief } : {}) }, credit: { source: 'AI', model: designedSlide.model }, aiGenerated: true }
             : {
                 drawn: { template: 'slide', index, ...(index === 0 && photo ? { photo: photo.photo.id } : {}) },
                 ...(index === 0 && photo ? { credit: { source: 'Pixabay', user: photo.photo.user, pageUrl: photo.photo.pageUrl } } : {}),
@@ -442,14 +552,14 @@ export async function drawCard(site, contentId, input = {}, actor) {
       if (template === 'designed') {
         // The whole design by AI, its words checked, the logo and footer stamped by code (designed.js)
         const typed = clean(input.subject, 300, 'What the picture shows');
-        const designed = await designImage(site, contentId, { kit, assets: await assetsFor(kit), heading, sub: body, subject: photoSubjectFor(slot, heading, row, typed), theme: pieceTheme(row), size }, actor);
+        const designed = await designImage(site, contentId, { kit, assets: await assetsFor(kit), heading, sub: body, subject: photoSubjectFor(slot, heading, row, typed), theme: pieceTheme(row), post: pieceText(row), size, ...(await historyFor(site, contentId)), onDrawn: (design) => keepDesignOption(site, contentId, design, { kind: 'card', index: position, heading, body }) }, actor);
         made = await storeBuffer(designed.buffer, { name: 'designed-card.jpg', format: 'jpg', ...size });
         const item = {
           ...stripAttachment(slot),
           aspectRatio: slot.aspectRatio || size.aspect,
           altText: slot.altText || [heading, body].filter(Boolean).join('. ').slice(0, 300),
           ...made,
-          drawn: { template, heading, body, photo: 'ai', model: designed.model, checked: true },
+          drawn: { template, heading, body, photo: 'ai', model: designed.model, checked: true, format: designed.format, ...(designed.notes?.length ? { notes: designed.notes } : {}), ...(designed.labels?.length ? { labels: designed.labels } : {}), ...(designed.story ? { story: designed.story } : {}), ...(designed.brief ? { brief: designed.brief } : {}) },
           credit: { source: 'AI', model: designed.model },
           aiGenerated: true,
         };

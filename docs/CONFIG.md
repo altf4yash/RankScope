@@ -61,7 +61,7 @@ the same for another account (and makes it an admin); `-- --password=Temp-1234` 
 | fal.ai API key (premium AI photos and opening clips) | `FAL_KEY` | none |
 | Sarvam AI API key (Indian voices for videos, paid per character within the premium budget) | `SARVAM_API_KEY` | none |
 | fal.ai photo model / video model (fal endpoint ids) | `FAL_IMAGE_MODEL`, `FAL_VIDEO_MODEL` | Seedream 5.0 Lite, Veo 3.1 Fast |
-| fal.ai design model / design backup model (AI-designed posts) | `FAL_DESIGN_MODEL`, `FAL_DESIGN_FALLBACK_MODEL` | Seedream 5.0 Lite, then Nano Banana Pro |
+| fal.ai design model (AI-designed posts) | `FAL_DESIGN_MODEL` | Seedream 5.0 Lite (drawn once, once more only after a hard defect; no automatic backup model) |
 | fal.ai music model (AI-made background music for videos) | `FAL_MUSIC_MODEL` | Lyria 2 |
 | ElevenLabs API key (premium voice and background music) | `ELEVENLABS_API_KEY` | none |
 | Blog renderer ping address and token | `REVALIDATE_URL`, `REVALIDATE_TOKEN` | none (no ping) |
