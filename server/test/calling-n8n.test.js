@@ -81,7 +81,11 @@ describe('calling: the n8n workflow step', () => {
     const remark = byName('Calling: add the remark in the panel');
     assert.equal(remark.parameters.genericAuthType, 'httpHeaderAuth');
     const body = evaluate(remark.parameters.jsonBody, { body: { call: { enquiryRef: 'health_insurance_quotes:42' }, remark: 'AI call: callback.' } });
-    assert.deepEqual(body, { source_id: '42', source_table: 'health_insurance_quotes', remark: 'AI call: callback.' });
+    assert.deepEqual(body, { source_id: '42', source_table: 'health_insurance_quotes', remark: 'AI call: callback.', ai_call: null });
+    // The call's details ride with the remark, so the panel can show the AI call and its recording
+    const aiCall = { call_id: 'c1', outcome: 'callback', recording_url: 'https://agents.muktam.online/r/1.mp3' };
+    const withCall = evaluate(remark.parameters.jsonBody, { body: { call: { enquiryRef: 'quotes:7' }, remark: 'AI call.', aiCall } });
+    assert.deepEqual(withCall.ai_call, aiCall);
   });
 });
 

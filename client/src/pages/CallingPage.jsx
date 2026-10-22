@@ -647,7 +647,11 @@ function CallDetail({ call, callback = null, onCallback, busy = null, onListen, 
   const recordingUrl = webLink(call.recordingUrl);
   const muktamDone = call.engine === 'muktam' && call.status === 'completed';
   const lines = call.transcript?.length ?? 0;
-  const emptyFromMuktam = (reported?.missing ?? []).filter((key) => MUKTAM_FIELD[key]).map((key) => MUKTAM_FIELD[key]);
+  // An empty field is only a setup problem when the call should have filled it: no callback time is right when
+  // no callback was agreed, and no insurance type is right on a call purpose (a partnership call)
+  const expected = (key) =>
+    key === 'callback_time' ? call.outcome === 'callback' : key === 'insurance_type' ? !call.context?.purposeName : true;
+  const emptyFromMuktam = (reported?.missing ?? []).filter((key) => MUKTAM_FIELD[key] && expected(key)).map((key) => MUKTAM_FIELD[key]);
   const written = reported?.writtenByRankScope ?? [];
   const canReadAgain = muktamDone && webLink(reported?.transcriptUrl) && (!lines || !call.summary || !call.language);
   // Sync also resends a panel remark that never arrived (server: remarkPending)

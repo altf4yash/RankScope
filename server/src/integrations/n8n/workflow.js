@@ -975,7 +975,7 @@ function callingBranch(credentials, { appUrl, siteId }) {
   const remark = httpNode('Calling: add the remark in the panel', [1680, y + 200], {
     url: `${CALLING}.panelRemarkUrl`,
     auth: 'secret',
-    jsonBody: `{ source_id: String(${POST}.call?.enquiryRef ?? '').split(':').pop() || null, source_table: String(${POST}.call?.enquiryRef ?? '').includes(':') ? String(${POST}.call.enquiryRef).split(':')[0] : null, remark: ${POST}.remark }`,
+    jsonBody: `{ source_id: String(${POST}.call?.enquiryRef ?? '').split(':').pop() || null, source_table: String(${POST}.call?.enquiryRef ?? '').includes(':') ? String(${POST}.call.enquiryRef).split(':')[0] : null, remark: ${POST}.remark, ai_call: ${POST}.aiCall ?? null }`,
     credentials,
   });
   const remarked = answer('Answer: remark added', [1940, y + 160], '{ "ok": true }');

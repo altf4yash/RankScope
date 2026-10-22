@@ -702,9 +702,13 @@ async function finishCall(site, call, patch, { callbackTime = null } = {}) {
   return { ok: true, callId: call.id, outcome, flags: final.flags.length };
 }
 
+/** The callback time agreed on the call: the one just read, else the latest attempt's. Pure. */
+const callbackOf = (call, callbackTime = null) =>
+  callbackTime ?? [...(call.attempts ?? [])].reverse().find((attempt) => attempt.callbackTime)?.callbackTime ?? null;
+
 /** The remark the panel gets for a finished call, from what the call holds now. Pure. */
 export function remarkFor(call, { callbackTime = null } = {}) {
-  const callback = callbackTime ?? [...(call.attempts ?? [])].reverse().find((attempt) => attempt.callbackTime)?.callbackTime ?? null;
+  const callback = callbackOf(call, callbackTime);
   const flags = call.flags ?? [];
   return [
     `AI call (${call.engine ?? 'voice agent'}): ${call.outcome ?? 'no outcome'}.`,
@@ -713,6 +717,26 @@ export function remarkFor(call, { callbackTime = null } = {}) {
     callback ? `Callback: ${callback}.` : null,
     flags.length ? `${flags.length} line(s) need a check in RankScope.` : null,
   ].filter(Boolean).join(' ');
+}
+
+/**
+ * The call's details the panel keeps beside the remark (its Remark history and Latest call column show them):
+ * keyed by RankScope's call id so a resent remark updates the same row. Pure.
+ */
+export function aiCallFor(call, { callbackTime = null } = {}) {
+  const answered = [...(call.attempts ?? [])].reverse().find((attempt) => attempt.status === 'answered') ?? (call.attempts ?? []).at(-1);
+  return {
+    call_id: call.id,
+    engine: call.engine ?? null,
+    outcome: call.outcome ?? null,
+    summary: call.summary ?? null,
+    callback_time: callbackOf(call, callbackTime),
+    duration_seconds: Number.isFinite(call.durationSeconds) ? call.durationSeconds : null,
+    recording_url: call.recordingUrl ?? null,
+    language: call.language ?? null,
+    purpose: call.context?.purposeName ?? null,
+    called_at: answered?.at ?? call.updatedAt ?? null,
+  };
 }
 
 /**
@@ -742,6 +766,7 @@ async function sendRemark(site, call, { callbackTime = null } = {}) {
     summary: call.summary,
     language: call.language,
     remark: remarkFor(call, { callbackTime }),
+    aiCall: aiCallFor(call, { callbackTime }),
   });
   const entry = { channel: 'remark', at: now().toISOString(), status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error };
   return callingStore.calls.update(site.id, call.id, { followups: [...(call.followups ?? []), entry] });

@@ -40,6 +40,11 @@ describe('advisors and consent: pure parts', () => {
     assert.equal(parseMuktamResult({ whatsapp_consent: 'haan' }).whatsappConsent, 'yes');
     assert.equal(parseMuktamResult({ whatsapp_consent: 'nahin' }).whatsappConsent, 'no');
     assert.equal(parseMuktamResult({ whatsapp_consent: '{{gathered_context.whatsapp_consent}}' }).whatsappConsent, null);
+    // Muktam's extraction writes "NA" for what the call did not cover: that is no answer, not a "no"
+    assert.equal(parseMuktamResult({ whatsapp_consent: 'NA' }).whatsappConsent, null);
+    const notCovered = parseMuktamResult({ outcome: 'NA', summary: 'N/A', callback_time: 'NA', insurance_type: 'none', duration: '40' });
+    assert.deepEqual([notCovered.outcome, notCovered.summary, notCovered.callbackTime, notCovered.category], [null, null, null, null]);
+    assert.equal(parseMuktamResult({ callback_time: 'Tomorrow 11 am' }).callbackTime, 'Tomorrow 11 am');
   });
 
   test('consent counts only with the lines where WhatsApp was asked and answered', () => {
@@ -137,6 +142,13 @@ describe('after the call, through a stand-in n8n', () => {
     const email = seen.find((body) => body.type === 'panel' && body.action === 'notify');
     assert.equal(email.to.email, ASHOK.email);
     assert.match(email.text, /time not clear \("kal shaam 6 baje"\): please call/, 'no AI here, so the time stays unclear and the advisor is asked to call');
+    const result = seen.find((body) => body.type === 'result');
+    assert.equal(result.call.enquiryRef, 'quotes:1441');
+    assert.deepEqual(
+      [result.aiCall.call_id, result.aiCall.outcome, result.aiCall.callback_time, result.aiCall.duration_seconds],
+      [call.id, 'callback', 'kal shaam 6 baje', 95],
+      'the panel gets the call itself beside the remark',
+    );
     const details = seen.find((body) => body.type === 'followup' && body.phone === '9665187273');
     assert.equal(details.whatsapp.template, 'call_details');
 

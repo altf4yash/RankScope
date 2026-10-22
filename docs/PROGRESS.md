@@ -1503,3 +1503,11 @@ proposed and not built.
   change is in the agent report. Market design trends (`media/designTrends.js`, task `designtrends`, off by default,
   ~$0.01): one Perplexity search a week, notes kept only with a source the engine read; first live run kept 5 notes from
   Indian insurance campaigns. Style A/B tests wait for published designs with results. 864 tests pass; client builds.
+- **2026-10-22 (AI calls in the panel; advisor WhatsApp through MSG91):** The advisor's WhatsApp messages can go through
+  the panel's MSG91 (Advisors → "Send these WhatsApp messages through", backend `POST /api/calling/whatsapp`). The panel
+  had no screen that showed remarks, and its Latest call column reads only Smartflo, so Muktam calls were invisible there:
+  the remark now carries the call (`ai_call`), the backend keeps it (`ai_call_results`, with `GET /api/calling/enquiry-history`
+  and `/api/calling/ai-calls` for signed-in panel users), and the Enquiry page shows an AI call chip with the recording and
+  summary, and earlier remarks in the Remark dialog. Refusals read as words ("Panel refused it (422): …"); a test call
+  gets no remark; "NA" from Muktam's extraction is empty. Backend `feature/calling-panel-history`, panel
+  `feature/ai-call-history`; n8n needs Set up n8n again for `ai_call` and `whatsapp`.
