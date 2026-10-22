@@ -749,6 +749,9 @@ client/src/
   transcript is checked by code (`checks.js`). The Automation task `calling` is the master switch for new enquiries too.
   A Smartflo timeout or 5xx is ambiguous (the phone may be ringing) and is never retried; claim a call with `updateIf`.
   Leads stay in the panel (a separate codebase, `tomandfurry-panel`): results go back through n8n as a remark, never a copy.
+  The remark carries the call itself (`aiCallFor` → `ai_call`: outcome, summary, callback, recording); the backend keeps it in
+  `ai_call_results` and the panel's Enquiry page shows it (Latest call chip, Remark history), since Muktam calls never reach
+  Smartflo's records. A call with no panel enquiry (a test call) gets no remark. Muktam's "NA"/"none" read as empty (`NOT_GIVEN`).
   The panel's backend (`tommyfury-backend`, Node, branch `server`) posts each new enquiry to n8n (`utils/aiCalling.js`,
   after the save, in the background) and takes the remark at `POST /api/calling/remark`, both with the site's n8n secret.
   That secret is shown nowhere else, so AI calling → Setup step 5 reveals the two .env lines to admins (`backendSettings`,

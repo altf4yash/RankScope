@@ -88,10 +88,17 @@ const OUTCOME_ALIASES = {
   human: 'needs_human',
 };
 
+/**
+ * "Nothing to say" in the words an extraction writes it (Muktam asked for "NA" instead of empty fields, since
+ * an extraction told it may leave fields empty left every one empty): read as empty, never as a summary or a
+ * callback time.
+ */
+const NOT_GIVEN = /^(n\/?a|none|null|nil|-+|not (applicable|available|mentioned|discussed|given|asked)|no (answer|data|information|info))\.?$/i;
+
 const text = (value, max = 2000) => {
   const clean = String(value ?? '').trim();
   // A Webhook-node variable with no value can arrive as its own placeholder
-  return clean && !/^\{\{.*\}\}$/.test(clean) ? clean.slice(0, max) : '';
+  return clean && !/^\{\{.*\}\}$/.test(clean) && !NOT_GIVEN.test(clean) ? clean.slice(0, max) : '';
 };
 const number = (value) => {
   const n = Number(String(value ?? '').trim());

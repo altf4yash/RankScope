@@ -38,7 +38,8 @@ export const DEFAULT_PROFILE = Object.freeze({
   // and is connected to the customer at the callback time they agreed. [{ id, name, phone, email }]
   advisors: [],
   // Meta-approved WhatsApp templates for the advisor: the alert after a call and the reminder before a callback
-  advisorAlerts: { whatsappTemplate: '', reminderTemplate: '', language: 'en', email: true },
+  // whatsappVia: 'n8n' (Meta's WhatsApp Cloud API step in the workflow) | 'panel' (the panel backend's provider, e.g. MSG91)
+  advisorAlerts: { whatsappTemplate: '', reminderTemplate: '', language: 'en', email: true, whatsappVia: 'n8n' },
   excludedUrls: [],
   // Call purposes (2026-10-19): what an uploaded list is called about when it is not an enquiry, e.g. a vet
   // clinic partnership. Written once here, picked in the panel's upload dialog, sent to the agent as its brief
@@ -169,6 +170,10 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
       alerts.language = code;
     }
     if ('email' in given) alerts.email = Boolean(given.email);
+    if ('whatsappVia' in given) {
+      if (!['n8n', 'panel'].includes(given.whatsappVia)) return { error: 'WhatsApp goes through n8n or through your panel.' };
+      alerts.whatsappVia = given.whatsappVia;
+    }
     next.advisorAlerts = alerts;
   }
   return { profile: next };
