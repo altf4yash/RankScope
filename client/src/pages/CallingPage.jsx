@@ -71,7 +71,27 @@ const OUTCOME = {
   needs_human: 'Wants a person',
   no_conversation: 'No conversation',
 };
-const FOLLOWUP = { whatsapp: 'WhatsApp', sms: 'SMS', remark: 'Panel remark' };
+const FOLLOWUP = {
+  whatsapp: 'WhatsApp',
+  sms: 'SMS',
+  remark: 'Panel remark',
+  'advisor-whatsapp': 'Advisor alert (WhatsApp)',
+  'advisor-email': 'Advisor alert (email)',
+  'reminder-whatsapp': 'Callback reminder (WhatsApp)',
+  'reminder-email': 'Callback reminder (email)',
+  'details-whatsapp': 'Details to the customer (WhatsApp)',
+};
+/** An advisor callback's status in words. */
+const CALLBACK_STATUS = {
+  scheduled: 'Scheduled',
+  reminded: 'Advisor reminded',
+  dialing: 'Connecting',
+  placed: 'Connected through Smartflo',
+  failed: 'Could not connect',
+  missed: 'Missed (the time passed)',
+  unclear: 'Time not clear: advisor asked to call',
+  cancelled: 'Cancelled',
+};
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FILTERS = ['all', 'completed', 'missed', 'scheduled', 'failed', 'skipped', 'unknown'];
 
@@ -155,18 +175,21 @@ function SiteCalling({ siteId, sites }) {
   const [tab, setTab] = useState('calls');
   const [testOpen, setTestOpen] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
+  const [callbacks, setCallbacks] = useState([]);
 
   const load = useCallback(async () => {
     try {
-      const [next, list, proposed] = await Promise.all([
+      const [next, list, proposed, booked] = await Promise.all([
         api.calling(siteId),
         api.callingCalls(siteId),
-        // The review agent's suggestions; the page still works if they cannot be read
+        // The review agent's suggestions and the advisor callbacks; the page still works if they cannot be read
         api.callingSuggestions(siteId).catch(() => ({ suggestions: [] })),
+        api.callingCallbacks(siteId).catch(() => ({ callbacks: [] })),
       ]);
       setStatus(next);
       setCalls(list.calls);
       setSuggestions(proposed.suggestions ?? []);
+      setCallbacks(booked.callbacks ?? []);
       setError(null);
     } catch (err) {
       setError(err.message);
@@ -299,7 +322,7 @@ function SiteCalling({ siteId, sites }) {
         ))}
       </div>
 
-      {tab === 'calls' && <CallsTab siteId={siteId} calls={calls} onChange={load} />}
+      {tab === 'calls' && <CallsTab siteId={siteId} calls={calls} callbacks={callbacks} onChange={load} />}
       {tab === 'suggestions' && <SuggestionsTab siteId={siteId} suggestions={suggestions} calls={calls} purposes={status.profile?.purposes ?? []} onChange={load} />}
       {tab === 'knowledge' && <KnowledgeTab siteId={siteId} onChange={load} />}
       {tab === 'settings' && <SettingsTab siteId={siteId} profile={status.profile} onSaved={load} />}
@@ -347,13 +370,30 @@ function SetupNeeded({ status, siteId }) {
 // ---------------------------------------------------------------------------------------------------
 // Calls
 
-function CallsTab({ siteId, calls, onChange }) {
+function CallsTab({ siteId, calls, callbacks = [], onChange }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(null);
   const [listening, setListening] = useState(null);
   const rows = useMemo(() => calls.filter((call) => filter === 'all' || call.status === filter), [calls, filter]);
   const listened = calls.find((call) => call.id === listening) ?? null;
+  // The advisor callback a call led to (newest first from the server, so the first match is the latest)
+  const callbackOf = (call) => callbacks.find((item) => item.callId === call.id) ?? null;
+
+  const onCallback = async (callback, action) => {
+    if (action === 'now' && !(await confirmAction({ title: `Connect ${callback.advisor?.name ?? 'the advisor'} now?`, description: `Smartflo rings ${callback.advisor?.name ?? 'the advisor'} first, then ${callback.name ?? 'the customer'}. A real call, now, whatever time was agreed.`, confirmLabel: 'Connect now', destructive: false }))) return;
+    if (action === 'cancel' && !(await confirmAction({ title: 'Cancel this callback?', description: 'Nobody is rung at the agreed time. The enquiry and its remarks stay in the panel.', confirmLabel: 'Cancel callback' }))) return;
+    setBusy(`${callback.id}:${action}`);
+    try {
+      const { callback: done } = await api.callbackAction(siteId, callback.id, action);
+      toast.success(action === 'cancel' ? 'Callback cancelled.' : done?.status === 'placed' ? 'Connecting: the advisor\'s phone rings first.' : (done?.note ?? 'Could not connect.'));
+      await onChange();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   // Sync: read a Muktam call again where something is missing, and resend a panel remark that never arrived
   const refresh = async (call) => {
@@ -484,7 +524,15 @@ function CallsTab({ siteId, calls, onChange }) {
                 <tr>
                   <td colSpan={8} className="bg-muted/20 px-4 py-3">
                     <div className="w-0 min-w-full">
-                      <CallDetail call={call} onListen={() => setListening(call.id)} onRefresh={() => refresh(call)} refreshing={busy === `${call.id}:refresh`} />
+                      <CallDetail
+                        call={call}
+                        callback={callbackOf(call)}
+                        onCallback={onCallback}
+                        busy={busy}
+                        onListen={() => setListening(call.id)}
+                        onRefresh={() => refresh(call)}
+                        refreshing={busy === `${call.id}:refresh`}
+                      />
                     </div>
                   </td>
                 </tr>
@@ -593,7 +641,7 @@ function CallMediaDialog({ call, onOpenChange, onRefresh, refreshing }) {
   );
 }
 
-function CallDetail({ call, onListen, onRefresh, refreshing }) {
+function CallDetail({ call, callback = null, onCallback, busy = null, onListen, onRefresh, refreshing }) {
   // Muktam's transcript link, callback time and what it left empty are on the attempt it reported
   const reported = reportOf(call);
   const recordingUrl = webLink(call.recordingUrl);
@@ -716,6 +764,41 @@ function CallDetail({ call, onListen, onRefresh, refreshing }) {
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+        {callback && (
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-muted-foreground">Advisor callback</div>
+            <p className="[overflow-wrap:anywhere]">
+              {CALLBACK_STATUS[callback.status] ?? callback.status}
+              {callback.dueAt ? ` · ${new Date(callback.dueAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}
+              {callback.advisor?.name ? ` · ${callback.advisor.name}` : ''}
+            </p>
+            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              They said: &quot;{callback.said}&quot;{callback.note ? ` · ${callback.note}` : ''}
+            </p>
+            {['scheduled', 'reminded', 'unclear', 'failed', 'missed'].includes(callback.status) && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button size="sm" variant="outline" needs="approve" disabled={Boolean(busy)} onClick={() => onCallback(callback, 'now')}>
+                  {busy === `${callback.id}:now` ? <Loader2 className="size-3.5 animate-spin" /> : <PhoneCall className="size-3.5" />} Connect now
+                </Button>
+                {['scheduled', 'reminded', 'unclear'].includes(callback.status) && (
+                  <Button size="sm" variant="ghost" needs="write" disabled={Boolean(busy)} onClick={() => onCallback(callback, 'cancel')}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {call.context?.whatsappConsent && (
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">WhatsApp details</div>
+            <p className="[overflow-wrap:anywhere]">
+              {call.context.whatsappConsent.given
+                ? `Agreed on the call (lines ${call.context.whatsappConsent.proof.map((line) => line.n).join(', ')})`
+                : `Not agreed${call.context.whatsappConsent.reason ? `: ${call.context.whatsappConsent.reason}` : ''}`}
+            </p>
           </div>
         )}
         {call.followups?.length > 0 && (
@@ -1231,16 +1314,104 @@ function PurposesPanel({ siteId, purposes, onChange }) {
   );
 }
 
+/** An advisor being edited on screen: `key` is only React's; a saved one keeps its server `id`. */
+let advisorKeys = 0;
+const editableAdvisor = (advisor = {}) => ({ key: `a${(advisorKeys += 1)}`, id: advisor.id ?? '', name: advisor.name ?? '', phone: advisor.phone ?? '', email: advisor.email ?? '' });
+
+/**
+ * The advisors who take over from the agent, and how they are told. The first is alerted after every call
+ * worth acting on and connected to the customer at the callback time they agreed. Kept here, not in code, so
+ * a number can change any time.
+ */
+function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFollowups }) {
+  const update = (key, patch) => onChange(advisors.map((advisor) => (advisor.key === key ? { ...advisor, ...patch } : advisor)));
+  const remove = async (advisor) => {
+    const ok = await confirmAction({
+      title: `Remove ${advisor.name || 'this advisor'}?`,
+      description: 'Once you save, they get no more alerts and new callbacks go to the next advisor. Callbacks already booked for them still ring them.',
+      confirmLabel: 'Remove',
+    });
+    if (ok) onChange(advisors.filter((item) => item.key !== advisor.key));
+  };
+  return (
+    <Panel>
+      <PanelHeader
+        title="Advisors"
+        info={null}
+        description="Who takes over after the agent: the first advisor gets the result of every call worth acting on, and at a callback time the customer agreed, Smartflo rings the advisor first and then the customer."
+        actions={
+          <Button type="button" size="sm" variant="outline" needs="admin" disabled={advisors.length >= 10} onClick={() => onChange([...advisors, editableAdvisor()])}>
+            <Plus className="size-3.5" /> Add an advisor
+          </Button>
+        }
+      />
+      <div className="space-y-3 px-4 pt-4 pb-4">
+        {!advisors.length && <p className="text-[13px] text-muted-foreground">None yet. Without an advisor, results reach the panel as remarks only and no callback is booked.</p>}
+        {advisors.map((advisor, index) => (
+          <div key={advisor.key} className="grid items-end gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
+            <div className="min-w-0 space-y-1">
+              <Label className="text-xs">{index === 0 ? 'Name (gets the alerts and callbacks)' : 'Name'}</Label>
+              <Input value={advisor.name} maxLength={60} onChange={(event) => update(advisor.key, { name: event.target.value })} placeholder="e.g. Ashok Kumar" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <Label className="text-xs">Mobile (rung for callbacks, WhatsApp alerts)</Label>
+              <Input value={advisor.phone} inputMode="tel" onChange={(event) => update(advisor.key, { phone: event.target.value })} placeholder="10-digit mobile" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <Label className="text-xs">Email (alerts)</Label>
+              <Input value={advisor.email} type="email" onChange={(event) => update(advisor.key, { email: event.target.value })} placeholder="name@company.com" />
+            </div>
+            <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(advisor)}>
+              <Trash2 className="size-3.5" /> Remove
+            </Button>
+          </div>
+        ))}
+        <div className="grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="min-w-0 space-y-1">
+            <Label className="text-xs">WhatsApp template: alert after a call</Label>
+            <Input value={alerts.whatsappTemplate} onChange={(event) => onAlerts({ whatsappTemplate: event.target.value })} placeholder="e.g. advisor_call_alert" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <Label className="text-xs">WhatsApp template: callback reminder</Label>
+            <Input value={alerts.reminderTemplate} onChange={(event) => onAlerts({ reminderTemplate: event.target.value })} placeholder="e.g. advisor_callback_reminder" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <Label className="text-xs">Template language</Label>
+            <Input value={alerts.language} onChange={(event) => onAlerts({ language: event.target.value })} placeholder="en" />
+          </div>
+          <label className="flex items-center gap-2 self-end pb-2 text-[13px]">
+            <Switch checked={alerts.email} onCheckedChange={(value) => onAlerts({ email: value })} /> Email the advisor too
+          </label>
+        </div>
+        <div className="min-w-0 space-y-1">
+          <Label className="text-xs">WhatsApp template: details for a customer who agreed on the call</Label>
+          <Input value={followups.detailsTemplate ?? ''} onChange={(event) => onFollowups({ detailsTemplate: event.target.value })} placeholder="e.g. enquiry_details (sent only after a clear yes on the call)" />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Templates are created and approved in Meta (Setup tab shows the wording). Empty: that message is not sent. Alert variables: name, mobile, about, outcome, summary,
+          callback. Reminder: name, mobile, time, about. Details: name, about.
+        </p>
+      </div>
+    </Panel>
+  );
+}
+
 /** The Settings form as the screen edits it, from a saved profile. */
-const formOf = (profile) => ({ ...profile, categoriesText: (profile.categories ?? []).join(', '), purposes: (profile.purposes ?? []).map(editablePurpose) });
+const formOf = (profile) => ({
+  ...profile,
+  categoriesText: (profile.categories ?? []).join(', '),
+  purposes: (profile.purposes ?? []).map(editablePurpose),
+  advisors: (profile.advisors ?? []).map(editableAdvisor),
+});
 
 /** What Save sends (and what "unsaved changes" compares): the form without screen-only fields. */
 function payloadOf(form) {
-  const { categoriesText, excludedUrls, purposes, ...rest } = form;
+  const { categoriesText, excludedUrls, purposes, advisors, ...rest } = form;
   return {
     ...rest,
     categories: categoriesText.split(',').map((value) => value.trim()).filter(Boolean),
     purposes: purposes.map(({ id, name, audience, opening, brief }) => ({ ...(id ? { id } : {}), name, audience, opening, brief })),
+    advisors: (advisors ?? []).map(({ id, name, phone, email }) => ({ ...(id ? { id } : {}), name, phone, email })),
     maxAttempts: Number(form.maxAttempts),
     retryMinutes: Number(form.retryMinutes),
     ringSeconds: Number(form.ringSeconds),
@@ -1358,6 +1529,15 @@ function SettingsTab({ siteId, profile, onSaved }) {
         siteId={siteId}
         purposes={form.purposes}
         onChange={(next) => setForm((current) => ({ ...current, purposes: typeof next === 'function' ? next(current.purposes) : next }))}
+      />
+
+      <AdvisorsPanel
+        advisors={form.advisors}
+        onChange={(advisors) => set({ advisors })}
+        alerts={form.advisorAlerts}
+        onAlerts={(patch) => setForm((current) => ({ ...current, advisorAlerts: { ...current.advisorAlerts, ...patch } }))}
+        followups={form.followups}
+        onFollowups={setFollowups}
       />
 
       <Panel>
@@ -1537,6 +1717,23 @@ function SetupTab({ siteId, status }) {
             Then Settings → Automation → AI calling → Every 15 min. Start with one category (Settings tab) and a test call to your own phone.
           </p>
         </Step>
+        <Step done={(status.profile?.advisors ?? []).length > 0} title="7. The advisor: alerts, callbacks and WhatsApp details">
+          <p className="text-muted-foreground">
+            Add the advisor in the Settings tab (name, mobile, email). After a call worth acting on they get its result; at a callback time the customer agreed they are reminded 10
+            minutes before, then Smartflo rings them first and connects the customer. In n8n, &quot;Calling settings&quot; → <code>panelRemarkUrl</code> must be the panel backend&apos;s{' '}
+            <code>…/api/calling/remark</code>: the advisor&apos;s email and the connected call use the same address (<code>…/notify</code>, <code>…/advisor-call</code>). A workflow set up
+            before this needs Set up n8n again (Marketing → Publishing).
+          </p>
+          <p className="text-muted-foreground">
+            For the agent to ask for WhatsApp consent, add this variable to Muktam&apos;s Start box (step 2) and the line below to its prompt. Only a clear yes counts, and RankScope keeps the
+            lines where it was asked and answered as proof.
+          </p>
+          <CopyLine label="Ask on the call (it names the business and WhatsApp, which makes a yes valid opt-in)" value={CONSENT_QUESTION} />
+          <p className="text-muted-foreground">Create these templates in Meta (WhatsApp Manager → Message templates, category Utility), then put their names in the Settings tab:</p>
+          {META_TEMPLATES.map(([label, text]) => (
+            <CopyLine key={label} label={label} value={text} />
+          ))}
+        </Step>
       </ol>
     </Panel>
   );
@@ -1627,7 +1824,18 @@ const MUKTAM_VARIABLES = [
   'insurance_type: the insurance the customer is interested in, e.g. health, motor, pet',
   'callback_time: when the customer wants an advisor to call back, in their words (empty if none)',
   "summary: one or two sentences: what the customer needs, for whom, and the agreed next step",
+  'whatsapp_consent: yes only if the customer clearly agreed to get details on WhatsApp from the business, no if they refused, empty if it was not asked',
 ].join('\n');
+
+/** The line the agent should ask so a "yes" is valid WhatsApp opt-in (it names the business and WhatsApp). */
+const CONSENT_QUESTION = 'Can <your company> send you these details on WhatsApp?';
+
+/** Suggested wording for the three Meta templates (Utility). Variables in order, as RankScope fills them. */
+const META_TEMPLATES = [
+  ['Alert after a call (to the advisor)', 'New AI call result: {{1}} ({{2}}) about {{3}}. Outcome: {{4}}. Summary: {{5}} Callback: {{6}}.'],
+  ['Callback reminder (to the advisor)', 'Reminder: your callback with {{1}} ({{2}}) is at {{3}}, about {{4}}. Your phone will ring first, then the customer is connected.'],
+  ['Details (to a customer who agreed on the call)', 'Hi {{1}}, as discussed on our call, here are the details about {{2}}. Reply here with any question, or STOP to stop these messages.'],
+];
 
 // ---------------------------------------------------------------------------------------------------
 // Test call

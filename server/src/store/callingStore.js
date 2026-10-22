@@ -90,11 +90,35 @@ const suggestions = defineTable({
   },
 });
 
-const fresh = () => ({ profiles: profiles.memory(), calls: calls.memory(), knowledge: knowledge.memory(), suggestions: suggestions.memory() });
+/** A callback a customer agreed on a call: the advisor is reminded, then connected at the time (migration 031). */
+const callbacks = defineTable({
+  table: 'calling_callbacks',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    callId: { column: 'call_id' },
+    enquiryRef: { column: 'enquiry_ref' },
+    name: { column: 'name' },
+    phone: { column: 'phone' },
+    topic: { column: 'topic' },
+    said: { column: 'said' },
+    dueAt: { column: 'due_at', type: 'datetime' },
+    advisor: { column: 'advisor', type: 'json', fallback: null },
+    status: { column: 'status' },
+    remindedAt: { column: 'reminded_at', type: 'datetime' },
+    attempts: { column: 'attempts', type: 'json', fallback: [] },
+    note: { column: 'note' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const TABLES = { profiles, calls, knowledge, suggestions, callbacks };
+const fresh = () => Object.fromEntries(Object.entries(TABLES).map(([name, table]) => [name, table.memory()]));
 let active = fresh();
 
 export function useMySqlCalling(pool) {
-  active = { profiles: profiles.mysql(pool), calls: calls.mysql(pool), knowledge: knowledge.mysql(pool), suggestions: suggestions.mysql(pool) };
+  active = Object.fromEntries(Object.entries(TABLES).map(([name, table]) => [name, table.mysql(pool)]));
 }
 
 /** For tests: fresh in-memory tables. */
@@ -109,4 +133,5 @@ export const callingStore = {
   calls: proxy('calls'),
   knowledge: proxy('knowledge'),
   suggestions: proxy('suggestions'),
+  callbacks: proxy('callbacks'),
 };

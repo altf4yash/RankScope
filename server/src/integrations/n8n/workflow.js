@@ -880,10 +880,14 @@ function replyBranch(credentials) {
   };
 }
 
-// The AI calling agent (`services/calling`). Three kinds of message, all `{ event: 'calling', type, … }`:
+// The AI calling agent (`services/calling`). Four kinds of message, all `{ event: 'calling', type, … }`:
 //   enquiry   the panel's backend posts a new enquiry here; it is forwarded to RankScope, which decides and dials
-//   followup  after a missed call: a WhatsApp template (Meta's WhatsApp Cloud API) and a DLT SMS, each optional
+//   followup  a WhatsApp template (Meta's WhatsApp Cloud API) and a DLT SMS, each optional: after a missed call,
+//             to an advisor (alerts, reminders) and to a customer who agreed to get details on WhatsApp
 //   result    when a call ends: its result written to the enquiry in the panel as a remark
+//   panel     asks the panel's backend to act (`action`): `notify` emails an advisor through its mailer,
+//             `advisor-call` connects the advisor to a customer (Smartflo Click-to-Call: the advisor rings first).
+//             Its address is the remark address's, with the action in place of "remark"
 // Addresses that differ per business (the WhatsApp number's id, the SMS provider, the panel) live in the
 // "Calling settings" node, edited in n8n: nothing typed in RankScope can aim this workflow at an address.
 
@@ -924,7 +928,7 @@ function callingBranch(credentials, { appUrl, siteId }) {
   });
   const route = node('Calling: what is it?', 'n8n-nodes-base.switch', 3, [1200, y], {
     rules: {
-      values: ['enquiry', 'followup', 'result'].map((type) => ({
+      values: ['enquiry', 'followup', 'result', 'panel'].map((type) => ({
         conditions: {
           options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' },
           conditions: [{ id: randomUUID(), leftValue: `={{ ${POST}.type }}`, rightValue: type, operator: { type: 'string', operation: 'equals' } }],
@@ -977,14 +981,28 @@ function callingBranch(credentials, { appUrl, siteId }) {
   const remarked = answer('Answer: remark added', [1940, y + 160], '{ "ok": true }');
   const notRemarked = answer('The panel refused the remark', [1940, y + 300], refusal('Panel'));
   const noRemark = answer('Answer: no panel address', [1680, y + 380], '{ "ok": false, "error": "No panel remark address in the Calling settings node of the n8n workflow." }');
-  const unknown = answer('Answer: unknown calling message', [1440, y + 520], `{ "ok": false, "error": "This workflow has no calling step for " + ${POST}.type }`);
+  // The panel's backend acting for an advisor (email, connected call). Its address comes from the remark's:
+  // ".../api/calling/remark" → ".../api/calling/<action>", checked with the same secret
+  const wantPanel = ifNode('Calling: panel address set? (advisor)', [1440, y + 520], `${isSet('panelRemarkUrl')} && ['notify', 'advisor-call'].includes(${POST}.action)`);
+  const panel = httpNode('Calling: ask the panel', [1680, y + 460], {
+    url: `String(${CALLING}.panelRemarkUrl).split('/calling/remark')[0] + '/calling/' + ${POST}.action`,
+    auth: 'secret',
+    jsonBody: `(({ version, event, type, action, site, ...rest }) => rest)(${POST})`,
+    credentials,
+  });
+  const panelDone = answer('Answer: the panel did it', [1940, y + 420], '$json');
+  const panelRefused = answer('The panel refused it', [1940, y + 560], refusal('Panel'));
+  const noPanel = answer('Answer: no panel address (advisor)', [1680, y + 640], '{ "ok": false, "error": "No panel remark address in the Calling settings node of the n8n workflow (the advisor email and call use the same address)." }');
+  const unknown = answer('Answer: unknown calling message', [1440, y + 780], `{ "ok": false, "error": "This workflow has no calling step for " + ${POST}.type + ". Set up n8n again (Marketing → Publishing) to add it." }`);
 
   return {
-    nodes: [settings, route, forward, forwarded, notForwarded, wantWhatsapp, whatsapp, wantSms, sms, followupResult, followupAnswer, wantRemark, remark, remarked, notRemarked, noRemark, unknown],
+    nodes: [settings, route, forward, forwarded, notForwarded, wantWhatsapp, whatsapp, wantSms, sms, followupResult, followupAnswer, wantRemark, remark, remarked, notRemarked, noRemark, wantPanel, panel, panelDone, panelRefused, noPanel, unknown],
     first: settings.name,
     connections: {
       [settings.name]: { main: [[to(route.name)]] },
-      [route.name]: { main: [[to(forward.name)], [to(wantWhatsapp.name)], [to(wantRemark.name)], [to(unknown.name)]] },
+      [route.name]: { main: [[to(forward.name)], [to(wantWhatsapp.name)], [to(wantRemark.name)], [to(wantPanel.name)], [to(unknown.name)]] },
+      [wantPanel.name]: { main: [[to(panel.name)], [to(noPanel.name)]] },
+      [panel.name]: { main: [[to(panelDone.name)], [to(panelRefused.name)]] },
       [forward.name]: { main: [[to(forwarded.name)], [to(notForwarded.name)]] },
       [wantWhatsapp.name]: { main: [[to(whatsapp.name)], [to(wantSms.name)]] },
       [whatsapp.name]: { main: [[to(wantSms.name)]] },

@@ -58,6 +58,9 @@ export function createSiteRouter() {
   router.get('/:id/calling/calls', callingController.calls);
   router.get('/:id/calling/calls/:callId', callingController.call);
   router.post('/:id/calling/calls/:callId/call-now', callingController.callNow);
+  router.get('/:id/calling/callbacks', callingController.callbacks);
+  // :action is cancel | now, checked in actOnCallback
+  router.post('/:id/calling/callbacks/:callbackId/:action', callingController.callbackAction);
   router.post('/:id/calling/calls/:callId/cancel', callingController.cancel);
   router.post('/:id/calling/calls/:callId/sync', callingController.sync);
   // The older name for the same action, kept for a screen still loaded from before the rename

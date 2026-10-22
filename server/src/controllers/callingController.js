@@ -18,6 +18,7 @@ import {
 } from '../services/calling/index.js';
 import { draftPurpose } from '../services/calling/purposeDraft.js';
 import { decideSuggestion, listSuggestions, runReview } from '../services/calling/review.js';
+import { actOnCallback, listCallbacks } from '../services/calling/advisor.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -81,6 +82,16 @@ export const callingController = {
    */
   async sync(req, res) {
     res.json(await syncCall(await findSite(req.params.id), req.params.callId, req.actor));
+  },
+
+  /** GET /callbacks — the advisor callbacks customers agreed, newest first. */
+  async callbacks(req, res) {
+    res.json({ callbacks: await listCallbacks(await findSite(req.params.id)) });
+  },
+
+  /** POST /callbacks/:callbackId/(cancel|now) — "Now" connects the advisor at once (a real call). */
+  async callbackAction(req, res) {
+    res.json({ callback: await actOnCallback(await findSite(req.params.id), req.params.callbackId, req.params.action, req.actor) });
   },
 
   /** GET /suggestions — what the review agent proposes, open ones first. */

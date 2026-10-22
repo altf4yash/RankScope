@@ -1479,3 +1479,11 @@ proposed and not built.
   scene of the headline around an object idea (`isScene`), with the occasion's look (`occasionOf`: Diwali → diyas, marigolds,
   warm lights). The check fails a `plain` picture; Seedream is tried twice before the backup. No live test (the user's
   call: credits). 851 tests pass; client builds.
+- **2026-10-22 (AI calling: the advisor after the agent):** Settings → Advisors (name, mobile, email; Ashok Kumar first).
+  After a Muktam call worth acting on (interested / callback / needs_human) the advisor gets a WhatsApp template alert
+  through n8n and an email through the panel backend (`POST /api/calling/notify`, its mailer). A callback time the customer
+  agreed is read by AI into a slot in calling hours (`calling_callbacks`, migration 031): a reminder 10 minutes before, then
+  Smartflo Click-to-Call rings the advisor first and connects the customer (`POST /api/calling/advisor-call`); a slot over
+  30 minutes late is marked missed and emailed; "Connect now" / "Cancel" on the call. WhatsApp details go to the customer
+  only on an explicit yes from Muktam's `whatsapp_consent` variable, kept with the transcript lines as proof. The n8n
+  calling branch gained a `panel` route (Set up n8n again). Backend: `feature/calling-advisor`. 860 tests pass; client builds.
