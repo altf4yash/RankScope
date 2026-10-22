@@ -4,7 +4,7 @@ import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { _disarmAll, actOnCallback, advisorAlert, advisorSlot, consentProof, dial, localWords, runCallbacks, whatsappConsent } from '../src/services/calling/advisor.js';
-import { getCall, receiveMuktam, saveProfile } from '../src/services/calling/index.js';
+import { getCall, readableRefusal, receiveMuktam, saveProfile } from '../src/services/calling/index.js';
 import { parseMuktamResult } from '../src/services/calling/muktam.js';
 import { parseAdvisors, parseProfile } from '../src/services/calling/rules.js';
 import { connectWithToken } from '../src/services/marketing/publishing/connections.js';
@@ -67,6 +67,15 @@ describe('advisors and consent: pure parts', () => {
     assert.equal(message.whatsappParams[1], '+91 96651 87273');
     assert.match(message.subject, /^Wants a callback: Dr Yash, Vet clinic partnership, callback Fri, 23 Oct, 6:00 pm$/);
     assert.match(message.text, /your phone rings first/);
+  });
+});
+
+describe('refusals in words', () => {
+  test('a refusal n8n passed on as escaped JSON is shown as its message', () => {
+    const raw = 'Panel: 422 - "{\\"status\\":false,\\"message\\":\\"source_id and remark are required.\\"}"';
+    assert.equal(readableRefusal(raw), 'Panel refused it (422): source_id and remark are required.');
+    assert.equal(readableRefusal('Panel: 502 - {"message":"The email was not sent: SES refused"}'), 'Panel refused it (502): The email was not sent: SES refused');
+    assert.equal(readableRefusal('No panel remark address in the Calling settings node.'), 'No panel remark address in the Calling settings node.');
   });
 });
 
@@ -144,6 +153,25 @@ describe('after the call, through a stand-in n8n', () => {
     await receiveMuktam(site, { call_id: call.id, run_id: '5002', outcome: 'not_interested', summary: 'Not interested.', callback_time: 'next week', duration: '30' });
     assert.equal(seen.filter((body) => body.phone === ASHOK.phone || body.action === 'notify').length, 0);
     assert.equal((await callingStore.callbacks.find({ siteId: site.id, callId: call.id })).length, 0);
+  });
+
+  test('with WhatsApp through the panel, every template goes to its provider (MSG91) by the panel step', async () => {
+    await saveProfile(site, { advisorAlerts: { whatsappVia: 'panel' } }, null);
+    const call = await callingStore.calls.insert({ siteId: site.id, source: 'n8n', direction: 'outbound', name: 'Dr Yash', phone: '9665187273', category: 'pet', status: 'dialing', engine: 'muktam', attempts: [{ n: 1, refId: '5003' }], context: {} });
+    seen.length = 0;
+    try {
+      await receiveMuktam(site, { call_id: call.id, run_id: '5003', outcome: 'interested', summary: 'Wants the plans.', whatsapp_consent: 'yes', duration: '80', transcript_url: 'https://agents.muktam.online/t/5003' });
+      assert.equal(seen.filter((body) => body.type === 'followup').length, 0, 'nothing goes to the Meta step');
+      const sends = seen.filter((body) => body.type === 'panel' && body.action === 'whatsapp');
+      assert.deepEqual(sends.map((body) => [body.to, body.template]), [[ASHOK.phone, 'call_alert'], ['9665187273', 'call_details']]);
+      assert.equal(sends[0].params.length, 6);
+      assert.equal(sends[0].language, 'en');
+      const row = await getCall(site, call.id);
+      assert.deepEqual(row.followups.map((entry) => `${entry.channel}:${entry.status}`), ['remark:skipped', 'advisor-whatsapp:sent', 'advisor-email:sent', 'details-whatsapp:sent']);
+      assert.match(parseProfile({ advisorAlerts: { whatsappVia: 'sms' } }).error, /n8n or through your panel/);
+    } finally {
+      await saveProfile(site, { advisorAlerts: { whatsappVia: 'n8n' } }, null);
+    }
   });
 
   test('at the time, the advisor is connected to the customer and the enquiry gets a remark', async () => {

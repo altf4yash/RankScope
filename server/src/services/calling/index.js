@@ -404,6 +404,29 @@ export async function receiveSmartflo(site, body) {
   return { matched: true, callId: call.id, status: updated.status, followup };
 }
 
+/**
+ * A refusal n8n passed on, in words. n8n's HTTP node reports a refused request as `<code> - "<JSON body>"`, so
+ * the panel's `{"status":false,"message":"…"}` reached the screen as escaped JSON. Pure.
+ *   'Panel: 422 - "{\"status\":false,\"message\":\"source_id and remark are required.\"}"'
+ *   → 'Panel refused it (422): source_id and remark are required.'
+ */
+export function readableRefusal(error) {
+  const text = String(error ?? '');
+  const match = text.match(/^([A-Za-z][\w .]*?): (\d{3}) - ([\s\S]+)$/);
+  if (!match) return text;
+  const [, who, code, rest] = match;
+  let body = rest.trim();
+  for (let i = 0; i < 2 && typeof body === 'string'; i += 1) {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      break;
+    }
+  }
+  const words = typeof body === 'object' && body ? body.message ?? body.error?.message ?? body.error ?? body.detail : body;
+  return `${who} refused it (${code}): ${typeof words === 'string' ? words : JSON.stringify(words)}`;
+}
+
 /** One message to n8n's calling step; returns `{ ok, error }` and never throws. */
 export async function toN8n(site, body) {
   const connection = await n8nConnection(site);
@@ -412,7 +435,9 @@ export async function toN8n(site, body) {
   try {
     const raw = await requestCalling(await connectionContext(site, connection), { site: { id: site.id, domain: site.domain ?? null }, ...body });
     const answer = Array.isArray(raw) ? raw[0] : raw;
-    return answer?.ok !== false ? { ok: true, answer } : { ok: false, answer, error: answer?.error ?? 'n8n said it could not send it.' };
+    if (answer?.ok !== false) return { ok: true, answer };
+    if (Array.isArray(answer?.errors)) answer.errors = answer.errors.map(readableRefusal);
+    return { ok: false, answer, error: readableRefusal(answer?.error ?? 'n8n said it could not send it.') };
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -702,6 +727,12 @@ export function remarkPending(call) {
 
 /** Writes the call's result to its enquiry in the panel, through n8n, and keeps the attempt on the call. */
 async function sendRemark(site, call, { callbackTime = null } = {}) {
+  // A call that did not come from a panel enquiry (a test call, a number typed here) has no row to remark on:
+  // sending it anyway made the panel answer 422 "source_id and remark are required"
+  if (!call.enquiryRef) {
+    const entry = { channel: 'remark', at: now().toISOString(), status: 'skipped', error: 'Not from a panel enquiry (e.g. a test call), so there is no enquiry in the panel to add it to.' };
+    return callingStore.calls.update(site.id, call.id, { followups: [...(call.followups ?? []), entry] });
+  }
   const sent = await toN8n(site, {
     type: 'result',
     call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category },

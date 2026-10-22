@@ -981,9 +981,9 @@ function callingBranch(credentials, { appUrl, siteId }) {
   const remarked = answer('Answer: remark added', [1940, y + 160], '{ "ok": true }');
   const notRemarked = answer('The panel refused the remark', [1940, y + 300], refusal('Panel'));
   const noRemark = answer('Answer: no panel address', [1680, y + 380], '{ "ok": false, "error": "No panel remark address in the Calling settings node of the n8n workflow." }');
-  // The panel's backend acting for an advisor (email, connected call). Its address comes from the remark's:
+  // The panel's backend acting for an advisor (email, connected call, WhatsApp through its provider). Its address comes from the remark's:
   // ".../api/calling/remark" → ".../api/calling/<action>", checked with the same secret
-  const wantPanel = ifNode('Calling: panel address set? (advisor)', [1440, y + 520], `${isSet('panelRemarkUrl')} && ['notify', 'advisor-call'].includes(${POST}.action)`);
+  const wantPanel = ifNode('Calling: panel address set? (advisor)', [1440, y + 520], `${isSet('panelRemarkUrl')} && ['notify', 'advisor-call', 'whatsapp'].includes(${POST}.action)`);
   const panel = httpNode('Calling: ask the panel', [1680, y + 460], {
     url: `String(${CALLING}.panelRemarkUrl).split('/calling/remark')[0] + '/calling/' + ${POST}.action`,
     auth: 'secret',

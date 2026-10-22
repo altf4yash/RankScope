@@ -1383,13 +1383,25 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
             <Switch checked={alerts.email} onCheckedChange={(value) => onAlerts({ email: value })} /> Email the advisor too
           </label>
         </div>
-        <div className="min-w-0 space-y-1">
-          <Label className="text-xs">WhatsApp template: details for a customer who agreed on the call</Label>
-          <Input value={followups.detailsTemplate ?? ''} onChange={(event) => onFollowups({ detailsTemplate: event.target.value })} placeholder="e.g. enquiry_details (sent only after a clear yes on the call)" />
+        <div className="grid gap-3 sm:grid-cols-[1fr_1fr]">
+          <div className="min-w-0 space-y-1">
+            <Label className="text-xs">WhatsApp template: details for a customer who agreed on the call</Label>
+            <Input value={followups.detailsTemplate ?? ''} onChange={(event) => onFollowups({ detailsTemplate: event.target.value })} placeholder="e.g. enquiry_details (sent only after a clear yes)" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <Label className="text-xs">Send these WhatsApp messages through</Label>
+            <Select value={alerts.whatsappVia ?? 'n8n'} onValueChange={(value) => onAlerts({ whatsappVia: value })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="panel">Your panel's provider (MSG91)</SelectItem>
+                <SelectItem value="n8n">n8n (Meta's WhatsApp Cloud API)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Templates are created and approved in Meta (Setup tab shows the wording). Empty: that message is not sent. Alert variables: name, mobile, about, outcome, summary,
-          callback. Reminder: name, mobile, time, about. Details: name, about.
+          Templates are created and approved where the messages are sent from: MSG91 → WhatsApp → Templates, or Meta's WhatsApp Manager (the Setup tab shows the wording).
+          Empty: that message is not sent. Alert variables: name, mobile, about, outcome, summary, callback. Reminder: name, mobile, time, about. Details: name, about.
         </p>
       </div>
     </Panel>
@@ -1721,7 +1733,7 @@ function SetupTab({ siteId, status }) {
           <p className="text-muted-foreground">
             Add the advisor in the Settings tab (name, mobile, email). After a call worth acting on they get its result; at a callback time the customer agreed they are reminded 10
             minutes before, then Smartflo rings them first and connects the customer. In n8n, &quot;Calling settings&quot; → <code>panelRemarkUrl</code> must be the panel backend&apos;s{' '}
-            <code>…/api/calling/remark</code>: the advisor&apos;s email and the connected call use the same address (<code>…/notify</code>, <code>…/advisor-call</code>). A workflow set up
+            <code>…/api/calling/remark</code>: the advisor&apos;s email and the connected call use the same address (<code>…/notify</code>, <code>…/advisor-call</code>, and <code>…/whatsapp</code> when WhatsApp goes through the panel). A workflow set up
             before this needs Set up n8n again (Marketing → Publishing).
           </p>
           <p className="text-muted-foreground">
@@ -1729,7 +1741,7 @@ function SetupTab({ siteId, status }) {
             lines where it was asked and answered as proof.
           </p>
           <CopyLine label="Ask on the call (it names the business and WhatsApp, which makes a yes valid opt-in)" value={CONSENT_QUESTION} />
-          <p className="text-muted-foreground">Create these templates in Meta (WhatsApp Manager → Message templates, category Utility), then put their names in the Settings tab:</p>
+          <p className="text-muted-foreground">Create these templates, category Utility, where WhatsApp is sent from (MSG91 → WhatsApp → Templates, or Meta&apos;s WhatsApp Manager), then put their names in the Settings tab:</p>
           {META_TEMPLATES.map(([label, text]) => (
             <CopyLine key={label} label={label} value={text} />
           ))}

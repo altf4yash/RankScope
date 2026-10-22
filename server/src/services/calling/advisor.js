@@ -178,15 +178,29 @@ export function callbackReminder({ callback, timeZone = 'Asia/Kolkata' }) {
 const topicOf = (site, call) => call.context?.purposeName || categoryLabel(call.category, site.categories ?? []) || 'their enquiry';
 const callLink = (site) => (config.publicBaseUrl ? `${config.publicBaseUrl}/calling/${site.id}` : null);
 
+/**
+ * Sends one WhatsApp template, by the route the profile chose: n8n's Meta step (`followup`), or the panel
+ * backend's provider (MSG91 for TommyAndFurry) through the workflow's panel step. `{ status, error }`.
+ */
+async function sendWhatsapp(site, profile, { phone, name, template, language, params, call = { id: null } }) {
+  const via = resolveProfile(profile).advisorAlerts.whatsappVia;
+  if (via === 'panel') {
+    const sent = await toN8n(site, { type: 'panel', action: 'whatsapp', to: phone, name: name ?? null, template, language: language || 'en', params, call });
+    return { status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error ?? null };
+  }
+  const sent = await toN8n(site, { type: 'followup', call, phone, name, whatsapp: { template, language: language || 'en', params } });
+  const ok = sent.answer?.sent && 'whatsapp' in sent.answer.sent ? Boolean(sent.answer.sent.whatsapp) : sent.ok;
+  return { status: ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: ok ? null : (sent.answer?.errors ?? [])[0] ?? sent.error ?? null };
+}
+
 /** Sends the advisor a WhatsApp template and an email; returns the follow-up entries to keep on the call. */
 async function tellAdvisor(site, profile, advisor, message, template) {
   const alerts = resolveProfile(profile).advisorAlerts;
   const at = new Date().toISOString();
   const entries = [];
   if (template) {
-    const sent = await toN8n(site, { type: 'followup', call: { id: null }, phone: advisor.phone, name: advisor.name, whatsapp: { template, language: alerts.language || 'en', params: message.whatsappParams } });
-    const ok = sent.answer?.sent && 'whatsapp' in sent.answer.sent ? Boolean(sent.answer.sent.whatsapp) : sent.ok;
-    entries.push({ channel: 'advisor-whatsapp', at, status: ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: ok ? null : (sent.answer?.errors ?? [])[0] ?? sent.error ?? null, to: advisor.name });
+    const sent = await sendWhatsapp(site, profile, { phone: advisor.phone, name: advisor.name, template, language: alerts.language, params: message.whatsappParams });
+    entries.push({ channel: 'advisor-whatsapp', at, ...sent, to: advisor.name });
   } else {
     entries.push({ channel: 'advisor-whatsapp', at, status: 'skipped', error: 'No WhatsApp template for advisor alerts (Calling → Settings → Advisors).', to: advisor.name });
   }
@@ -229,9 +243,15 @@ export async function afterCall(site, call, { callbackTime = null } = {}) {
     const consent = call.context?.whatsappConsent;
     const template = profile.followups.detailsTemplate;
     if (consent?.given && template) {
-      const sent = await toN8n(site, { type: 'followup', call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category }, phone: call.phone, name: call.name, whatsapp: { template, language: profile.followups.whatsappLanguage || 'en', params: [oneLine(call.name, 80) || 'there', oneLine(topic, 80)] } });
-      const ok = sent.answer?.sent && 'whatsapp' in sent.answer.sent ? Boolean(sent.answer.sent.whatsapp) : sent.ok;
-      entries.push({ channel: 'details-whatsapp', at: new Date().toISOString(), status: ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: ok ? null : (sent.answer?.errors ?? [])[0] ?? sent.error ?? null });
+      const sent = await sendWhatsapp(site, profile, {
+        phone: call.phone,
+        name: call.name,
+        template,
+        language: profile.followups.whatsappLanguage,
+        params: [oneLine(call.name, 80) || 'there', oneLine(topic, 80)],
+        call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category },
+      });
+      entries.push({ channel: 'details-whatsapp', at: new Date().toISOString(), ...sent });
     }
     return await addFollowups(site, call, entries);
   } catch (err) {
