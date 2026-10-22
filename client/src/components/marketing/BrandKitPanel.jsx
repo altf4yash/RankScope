@@ -437,7 +437,7 @@ export function BrandKitPanel({ siteId }) {
                     {
                       id: 'designed',
                       title: 'AI-designed posts (premium)',
-                      hint: 'Posts and carousel slides designed by AI with the headline drawn in, every word checked; your logo, tagline, phone and website added exactly. About $0.04–0.22 an image, within the monthly budget.',
+                      hint: 'Posts and carousel slides designed by AI with the headline drawn in, every word checked; your logo, tagline, phone and website added exactly. About $0.04 an image (at most $0.08 when the first drawing has a real defect), within the monthly budget.',
                       missing: !data.designReady
                         ? 'Needs the fal.ai key (Settings → Marketing → Media) and a Gemini, Claude or OpenAI key to check the words (Settings → AI); until then free AI or stock photos are used.'
                         : !(Number(draft.premiumMonthlyUsd) > 0)

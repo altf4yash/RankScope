@@ -1487,3 +1487,19 @@ proposed and not built.
   30 minutes late is marked missed and emailed; "Connect now" / "Cancel" on the call. WhatsApp details go to the customer
   only on an explicit yes from Muktam's `whatsapp_consent` variable, kept with the transcript lines as proof. The n8n
   calling branch gained a `panel` route (Set up n8n again). Backend: `feature/calling-advisor`. 860 tests pass; client builds.
+- **2026-10-21/22 (AI designs: the art director plans, code places the brand, nothing paid is lost, it learns):**
+  The art director (Claude) writes the whole prompt and chooses the format (starting points, never limits), told the
+  frame code adds (logo corner it picks, contact strip, a slide's text card) so one request usually does it. It must
+  show the post's point at a glance (a prop that names the topic or the relatable moment, the hero big and close) and
+  may add 2–3 badge labels in the post's own words (`postLabels`). Code places the logo and contact bar from the
+  picture's own pixels (`detailMap` → `brandPlacement`; the logo moves into the bar when no top corner is free).
+  Found live: 104 of 121 paid designs on 12 pieces were refused, 42 by a placement bug on slides, and redraws plus an
+  automatic $0.15 Nano Banana backup emptied the fal balance. Now only a real defect (misspelt or invented words,
+  garbled, unsafe, malformed) pays for one more drawing; judgement calls are notes for the approver; no automatic
+  backup model. Every paid drawing is kept on the piece (`design_options`, migration 029) and "Use this" puts one on;
+  the 104 refused designs were re-branded for free and 92 of 121 are usable. Design memory and lessons
+  (`media/lessons.js`, weekly free task `designlearn`, migration 030): best designs by real results become the art
+  director's examples, rejections / weak results / passed-over drawings / repeated defects become "avoid" lines, and a
+  change is in the agent report. Market design trends (`media/designTrends.js`, task `designtrends`, off by default,
+  ~$0.01): one Perplexity search a week, notes kept only with a source the engine read; first live run kept 5 notes from
+  Indian insurance campaigns. Style A/B tests wait for published designs with results. 864 tests pass; client builds.

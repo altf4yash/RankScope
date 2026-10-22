@@ -44,7 +44,20 @@ const runs = defineTable({
   },
 });
 
-const TABLES = { forecasts, runs };
+// Migration 030: what the art director learned from this brand's own designs (media/lessons.js), one row per site
+const designLessons = defineTable({
+  table: 'marketing_design_lessons',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    lessons: { column: 'lessons', type: 'json' },
+    summary: { column: 'summary' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const TABLES = { forecasts, runs, designLessons };
 let active = Object.fromEntries(Object.entries(TABLES).map(([name, table]) => [name, table.memory()]));
 
 export function useMySqlLearning(pool) {
@@ -57,5 +70,8 @@ export const learningStore = {
   },
   get runs() {
     return active.runs;
+  },
+  get designLessons() {
+    return active.designLessons;
   },
 };

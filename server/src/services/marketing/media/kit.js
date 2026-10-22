@@ -64,7 +64,7 @@ export const PHOTO_SOURCES = {
   stock: 'Stock photos (Pixabay)',
   'free-ai': 'Free AI photos (Cloudflare), stock when unavailable',
   // Premium: the whole post designed by AI, every word it draws checked (designed.js); within the monthly budget
-  designed: 'AI-designed posts and carousels (premium, about $0.04–0.22 an image), every word checked; free AI or stock when a design fails',
+  designed: 'AI-designed posts and carousels (premium, about $0.04 an image, at most $0.08 when the first drawing has a real defect), every word checked',
 };
 const COUNTRY_NAMES ={ IN: 'India', US: 'the United States', GB: 'the United Kingdom', AE: 'the United Arab Emirates', SG: 'Singapore', AU: 'Australia', CA: 'Canada' };
 

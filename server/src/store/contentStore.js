@@ -48,6 +48,8 @@ const content = defineTable({
     error: { column: 'error' },
     // Migration 025: the media agent's last attempt ({ status, kind, note, attempts, at })
     mediaAgent: { column: 'media_agent', type: 'json' },
+    // Migration 029: every AI design paid for on this piece, passed or not, to choose from (newest first)
+    designOptions: { column: 'design_options', type: 'json', fallback: [] },
     createdBy: { column: 'created_by' },
     createdAt: { column: 'created_at', type: 'datetime' },
     updatedAt: { column: 'updated_at', type: 'datetime' },

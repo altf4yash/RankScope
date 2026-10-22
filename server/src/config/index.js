@@ -68,7 +68,6 @@ export const config = {
     falVideoModel: 'fal-ai/veo3.1/fast',
     // AI-designed posts (media/designed.js): the first model, then the backup when a design fails its checks
     falDesignModel: 'fal-ai/bytedance/seedream/v5/lite/text-to-image',
-    falDesignFallbackModel: 'fal-ai/nano-banana-pro',
     // Background music made by AI for a video (video/music.js): one 30-second instrumental, looped
     falMusicModel: 'fal-ai/lyria2',
     elevenLabsApiKey: (process.env.ELEVENLABS_API_KEY || '').trim(),

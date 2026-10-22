@@ -86,6 +86,49 @@ export async function imagePalette(dataUri, { max = 6 } = {}) {
   });
 }
 
+/**
+ * How much detail each part of an image has, measured from its pixels in the same sandboxed Chrome: the image is
+ * drawn at `cols * cell` × `rows * cell`, turned to grey, and each cell gets its mean edge strength (0–255, the
+ * difference to the right and lower neighbours). Lettering and a sharp subject are strong; a blurred background is
+ * weak. Returns `{ cols, rows, values }` (row by row). Free and exact where a vision model's boxes are rough.
+ */
+export async function detailMap(dataUri, { cols = 36, rows = 45, cell = 6 } = {}) {
+  return withPage(64, 64, async (page) => {
+    await page.setContent('<!doctype html><html><body></body></html>', { waitUntil: 'load', timeout: TIMEOUT_MS });
+    const values = await page.evaluate(
+      async (src, c, r, size) => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const width = c * size;
+        const height = r * size;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        context.drawImage(img, 0, 0, width, height);
+        const { data } = context.getImageData(0, 0, width, height);
+        const grey = new Float32Array(width * height);
+        for (let at = 0; at < grey.length; at += 1) grey[at] = 0.299 * data[at * 4] + 0.587 * data[at * 4 + 1] + 0.114 * data[at * 4 + 2];
+        const out = new Array(c * r).fill(0);
+        for (let y = 0; y < height - 1; y += 1) {
+          for (let x = 0; x < width - 1; x += 1) {
+            const at = y * width + x;
+            const edge = Math.abs(grey[at] - grey[at + 1]) + Math.abs(grey[at] - grey[at + width]);
+            out[Math.floor(y / size) * c + Math.floor(x / size)] += edge;
+          }
+        }
+        return out.map((sum) => sum / (size * size));
+      },
+      dataUri,
+      cols,
+      rows,
+      cell,
+    );
+    return { cols, rows, values };
+  });
+}
+
 /** The page drawn at `width`×`height`, as JPEG bytes. */
 export async function renderJpeg(html, { width, height, quality = 90 }) {
   return withPage(width, height, async (page) => {
