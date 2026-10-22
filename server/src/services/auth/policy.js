@@ -45,6 +45,8 @@ const RULES = [
   ['approve', new RegExp(`^POST ${S}/(visibility/sweep|automation/run)$`)],
   // A real phone call from the AI agent, which costs money and rings a person
   ['approve', new RegExp(`^POST ${S}/calling/(test|calls/[^/]+/call-now)$`)],
+  // Connecting an advisor to a customer now is a real call, like "Call now"
+  ['approve', new RegExp(`^POST ${S}/calling/callbacks/[^/]+/now$`)],
 ];
 
 /** Requests that are a viewer's although they are POST/DELETE: they change nothing but the person's own conversation. */

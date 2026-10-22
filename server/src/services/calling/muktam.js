@@ -110,7 +110,11 @@ export function parseMuktamResult(body = {}) {
   const callbackTime = text(body.callback_time, 200);
   const durationSeconds = number(body.duration);
   const tags = text(body.qa_tags, 1000).split(',').map((tag) => tag.trim().toUpperCase()).filter(Boolean);
+  // "yes"/"haan"/"true" or "no"/"nahin"/"false"; anything else (empty, unfilled) is no answer
+  const consent = text(body.whatsapp_consent, 20).toLowerCase();
+  const whatsappConsent = /^(yes|y|haan|han|ha|true|agreed)$/.test(consent) ? 'yes' : /^(no|n|nahin|nahi|na|false|declined)$/.test(consent) ? 'no' : null;
   return {
+    whatsappConsent,
     callId: text(body.call_id, 100) || null,
     runId: text(body.run_id, 100) || null,
     outcome,
@@ -254,6 +258,7 @@ export const MUKTAM_PAYLOAD = {
   insurance_type: '{{gathered_context.insurance_type}}',
   callback_time: '{{gathered_context.callback_time}}',
   summary: '{{gathered_context.summary}}',
+  whatsapp_consent: '{{gathered_context.whatsapp_consent}}',
   qa_summary: '{{qa_node_1_summary}}',
   qa_tags: '{{qa_all_tags}}',
   qa_score: '{{qa_overall_score}}',

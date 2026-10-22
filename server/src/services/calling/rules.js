@@ -31,8 +31,14 @@ export const DEFAULT_PROFILE = Object.freeze({
   agentName: '',
   categories: [],
   fallbackLine: DEFAULT_FALLBACK_LINE,
-  // WhatsApp and SMS after a missed call are later work (2026-10-14): off until a site switches them on
-  followups: { whatsapp: false, sms: false, whatsappTemplate: '', whatsappLanguage: 'en', smsText: '', smsTemplateId: '' },
+  // WhatsApp and SMS after a missed call are later work (2026-10-14): off until a site switches them on.
+  // `detailsTemplate`: the WhatsApp sent after a call to someone who agreed on the call to get details there
+  followups: { whatsapp: false, sms: false, whatsappTemplate: '', whatsappLanguage: 'en', smsText: '', smsTemplateId: '', detailsTemplate: '' },
+  // The people who take over from the agent (2026-10-22): the first is alerted after every call worth acting on
+  // and is connected to the customer at the callback time they agreed. [{ id, name, phone, email }]
+  advisors: [],
+  // Meta-approved WhatsApp templates for the advisor: the alert after a call and the reminder before a callback
+  advisorAlerts: { whatsappTemplate: '', reminderTemplate: '', language: 'en', email: true },
   excludedUrls: [],
   // Call purposes (2026-10-19): what an uploaded list is called about when it is not an enquiry, e.g. a vet
   // clinic partnership. Written once here, picked in the panel's upload dialog, sent to the agent as its brief
@@ -58,6 +64,7 @@ export function resolveProfile(stored = {}) {
   const merged = { ...base, ...(stored ?? {}) };
   merged.hours = { ...base.hours, ...(stored?.hours ?? {}) };
   merged.followups = { ...base.followups, ...(stored?.followups ?? {}) };
+  merged.advisorAlerts = { ...base.advisorAlerts, ...(stored?.advisorAlerts ?? {}) };
   return merged;
 }
 
@@ -123,6 +130,11 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
       if (!/^[a-z]{2}(_[A-Z]{2})?$/.test(code)) return { error: 'The template language is a code such as en or en_US.' };
       followups.whatsappLanguage = code;
     }
+    if ('detailsTemplate' in given) {
+      const name = clip(given.detailsTemplate, 100);
+      if (name && !TEMPLATE_NAME.test(name)) return { error: 'A WhatsApp template name is lower-case letters, numbers and underscores, as Meta shows it.' };
+      followups.detailsTemplate = name;
+    }
     if ('smsText' in given) followups.smsText = clip(given.smsText, 480);
     if ('smsTemplateId' in given) {
       const id = clip(given.smsTemplateId, 30);
@@ -137,7 +149,55 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
     if (parsed.error) return { error: parsed.error };
     next.purposes = parsed.purposes;
   }
+  if (has('advisors')) {
+    const parsed = parseAdvisors(body.advisors);
+    if (parsed.error) return { error: parsed.error };
+    next.advisors = parsed.advisors;
+  }
+  if (has('advisorAlerts')) {
+    const given = body.advisorAlerts ?? {};
+    const alerts = { ...next.advisorAlerts };
+    for (const key of ['whatsappTemplate', 'reminderTemplate']) {
+      if (!(key in given)) continue;
+      const name = clip(given[key], 100);
+      if (name && !TEMPLATE_NAME.test(name)) return { error: 'A WhatsApp template name is lower-case letters, numbers and underscores, as Meta shows it.' };
+      alerts[key] = name;
+    }
+    if ('language' in given) {
+      const code = clip(given.language, 10) || 'en';
+      if (!/^[a-z]{2}(_[A-Z]{2})?$/.test(code)) return { error: 'The template language is a code such as en or en_US.' };
+      alerts.language = code;
+    }
+    if ('email' in given) alerts.email = Boolean(given.email);
+    next.advisorAlerts = alerts;
+  }
   return { profile: next };
+}
+
+const TEMPLATE_NAME = /^[a-z0-9_]+$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/**
+ * The advisors, checked: a name, an Indian mobile (the callback rings it) and, optionally, an email for the
+ * alerts. At most 10; an advisor keeps its id once saved. Returns `{ advisors }` or `{ error }`. Pure.
+ */
+export function parseAdvisors(list) {
+  if (!Array.isArray(list)) return { error: 'Advisors are a list.' };
+  if (list.length > 10) return { error: 'At most 10 advisors.' };
+  const advisors = [];
+  for (const item of list) {
+    const name = clip(item?.name, 60);
+    if (name.length < 2) return { error: 'Each advisor needs a name.' };
+    const phone = normalizePhone(item?.phone);
+    if (!phone) return { error: `${name}: a 10-digit Indian mobile number (the callback rings it).` };
+    const email = clip(item?.email, 190);
+    if (email && !EMAIL.test(email)) return { error: `${name}: the email does not look right.` };
+    const given = clip(item?.id, 40);
+    let id = /^[a-z0-9-]{1,40}$/.test(given) ? given : slug(name) || 'advisor';
+    for (let n = 2; advisors.some((advisor) => advisor.id === id); n += 1) id = `${slug(name).slice(0, 36) || 'advisor'}-${n}`;
+    advisors.push({ id, name, phone, email });
+  }
+  return { advisors };
 }
 
 /** "Vet clinic partnership" → "vet-clinic-partnership". Pure. */

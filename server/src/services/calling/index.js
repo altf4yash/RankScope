@@ -37,6 +37,8 @@ import { summarizeCall } from './summary.js';
 import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
 import { guessGender } from './gender.js';
 import { introLine } from './intro.js';
+// advisor.js imports this module back; both only use each other inside functions, so the cycle is safe
+import { afterCall, runCallbacks, whatsappConsent } from './advisor.js';
 
 /**
  * The AI calling agent: a new enquiry is called by the voice agent, which answers only from the site's
@@ -403,7 +405,7 @@ export async function receiveSmartflo(site, body) {
 }
 
 /** One message to n8n's calling step; returns `{ ok, error }` and never throws. */
-async function toN8n(site, body) {
+export async function toN8n(site, body) {
   const connection = await n8nConnection(site);
   const blocker = n8nBlocker(connection);
   if (blocker) return { ok: false, skipped: true, error: blocker };
@@ -459,10 +461,13 @@ export async function runCalling(site) {
     });
     closed += 1;
   }
-  if (!dueCalls(calls, now()).length && !closed) return { skip: 'no calls due' };
+  // Advisor callbacks due before the next run get exact timers (reminder, then the connected call)
+  const callbacks = await runCallbacks(site, { now: now() });
+  const callbackWords = [callbacks.armed ? `${callbacks.armed} callback(s) armed` : null, callbacks.missed ? `${callbacks.missed} callback(s) missed` : null].filter(Boolean).join(', ');
+  if (!dueCalls(calls, now()).length && !closed) return callbackWords || { skip: 'no calls due' };
   // As many as there are free lines, within calling hours; the rest wait for the next line or tick
   const { placed, due } = await dialQueued(site);
-  return `placed ${placed} of ${due} due call(s)${closed ? `, ${closed} closed as unknown` : ''}`;
+  return `placed ${placed} of ${due} due call(s)${closed ? `, ${closed} closed as unknown` : ''}${callbackWords ? `, ${callbackWords}` : ''}`;
 }
 
 /** "Call now" on a scheduled call, or a retry of one that failed or ended unknown. */
@@ -666,6 +671,8 @@ async function finishCall(site, call, patch, { callbackTime = null } = {}) {
   recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.result', entityType: 'calling_call', entityId: call.id, summary: `Call with ${maskPhone(call.phone)} ended: ${outcome ?? 'no outcome'}${flags.length ? `, ${flags.length} check(s) flagged` : ''}`, details: { engine: updated.engine, flags: flags.map((flag) => flag.code) } });
 
   const final = await sendRemark(site, updated, { callbackTime });
+  // The advisor's part: the alert, the callback they agreed, and the details a consenting customer asked for
+  await afterCall(site, final, { callbackTime });
   nextInLine(site);
   return { ok: true, callId: call.id, outcome, flags: final.flags.length };
 }
@@ -798,7 +805,10 @@ export async function receiveMuktam(site, body = {}) {
 
   const read = await readMuktamCall(site, call, result);
   if (current) Object.assign(current, read.attempt);
+  // WhatsApp consent: Muktam's explicit "yes", kept only with the transcript lines where it was asked and answered
+  const consent = whatsappConsent({ said: result.whatsappConsent, transcript: read.call.transcript ?? call.transcript ?? [], at: now().toISOString() });
   const answered = await finishCall(site, call, {
+    ...(consent ? { context: { ...(call.context ?? {}), whatsappConsent: consent } } : {}),
     attempts: current ? attempts.map((attempt) => (attempt === current ? { ...attempt, status: 'answered', durationSeconds: result.durationSeconds, endedAt: now().toISOString() } : attempt)) : attempts,
     ...read.call,
     durationSeconds: result.durationSeconds ?? call.durationSeconds ?? null,
