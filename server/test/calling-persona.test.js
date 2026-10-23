@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { _setClock, getCall, receiveEnquiry, saveProfile } from '../src/services/calling/index.js';
-import { agentNameFor, callLanguage, pinCode, regionFor } from '../src/services/calling/locale.js';
+import { callLanguage, pinCode, regionFor } from '../src/services/calling/locale.js';
+import { _clearGroupCache, _rememberGroup, hasMaleVoice, parsePersonas, personaGroups, pickPersona } from '../src/services/calling/persona.js';
 import { parseEnquiry, parseProfile } from '../src/services/calling/rules.js';
 import { automationStore } from '../src/store/automationStore.js';
 import { _resetCalling } from '../src/store/callingStore.js';
@@ -64,23 +65,53 @@ describe('the language a call opens in', () => {
   });
 });
 
-describe("the agent's name", () => {
-  const names = { female: { default: 'Sakina', mr: 'Mansi' }, male: { default: 'Sameer' } };
+// The business's eight names: four female and four male voices, each with its own Muktam agent, and the groups each suits
+const id = (n) => `00000000-0000-4000-8000-00000000000${n}`;
+const PERSONAS = [
+  { name: 'Sakina', voice: 'female', groups: 'Muslim', agentId: id(1) },
+  { name: 'Mansi', voice: 'female', groups: 'Hindu', agentId: id(2) },
+  { name: 'Simran', voice: 'female', groups: 'Sikh', agentId: id(3) },
+  { name: 'Rozi', voice: 'female', groups: '', agentId: id(4) },
+  { name: 'Sameer', voice: 'male', groups: 'Hindu, Muslim', agentId: id(5) },
+  { name: 'Honey', voice: 'male', groups: 'Sikh', agentId: id(6) },
+  { name: 'Joseph', voice: 'male', groups: 'Christian', agentId: id(7) },
+  { name: 'Raj', voice: 'male', groups: '', agentId: id(8) },
+];
 
-  test('the name for the voice and language, else that voice\'s default, else the old single name', () => {
-    assert.equal(agentNameFor({ names, voice: 'female', language: 'mr' }), 'Mansi');
-    assert.equal(agentNameFor({ names, voice: 'female', language: 'hi' }), 'Sakina');
-    assert.equal(agentNameFor({ names, voice: 'male', language: 'mr' }), 'Sameer');
-    assert.equal(agentNameFor({ names: {}, voice: 'female', language: 'en', fallback: 'Asha' }), 'Asha');
+describe("the agent's name and voice", () => {
+  const { personas } = parsePersonas(PERSONAS);
+
+  test('names are saved with their voice, groups and own agent; bad entries are refused in words', () => {
+    assert.equal(personas.length, 8);
+    assert.deepEqual(personas[4].groups, ['Hindu', 'Muslim']);
+    assert.equal(personas[0].agentId, id(1));
+    assert.match(parsePersonas([{ name: 'Agent 007', voice: 'female' }]).error, /letters and spaces/);
+    assert.match(parsePersonas([{ name: 'Sakina', voice: 'female', agentId: 'not-an-id' }]).error, /API endpoint/);
+    assert.deepEqual(personaGroups(personas), ['Muslim', 'Hindu', 'Sikh', 'Christian']);
   });
 
-  test('settings: names are letters in any script; metro prefixes are three digits', () => {
-    const { profile } = parseProfile({ agentNames: { female: { default: 'Sakina', mr: 'मानसी' }, male: { default: 'Sameer' } } });
-    assert.equal(profile.agentNames.female.mr, 'मानसी');
-    assert.equal(profile.agentName, 'Sakina', 'the older single name follows the default female one');
-    assert.match(parseProfile({ agentNames: { female: { default: 'Agent 007' } } }).error, /letters and spaces/);
-    assert.match(parseProfile({ localLanguage: { enabled: true, metroPrefixes: '4000' } }).error, /first three digits/);
-    assert.deepEqual(parseProfile({ localLanguage: { enabled: true, languages: ['mr', 'en', 'xx'] } }).profile.localLanguage.languages, ['mr'], 'English is never "regional"');
+  test("the name for the voice and the customer's group, else that voice's name for everyone else", () => {
+    assert.equal(pickPersona({ personas, voice: 'female', group: 'Muslim' }).name, 'Sakina');
+    assert.equal(pickPersona({ personas, voice: 'female', group: 'hindu' }).name, 'Mansi', 'groups match whatever the case');
+    assert.equal(pickPersona({ personas, voice: 'male', group: 'Muslim' }).name, 'Sameer');
+    assert.equal(pickPersona({ personas, voice: 'male', group: 'Sikh' }).agentId, id(6));
+    assert.equal(pickPersona({ personas, voice: 'female', group: 'unknown' }).name, 'Rozi');
+    assert.equal(pickPersona({ personas, voice: 'male', group: 'Parsi' }).name, 'Raj', 'a group no name is for gets the everyone-else name');
+    assert.equal(pickPersona({ personas: [], voice: 'female', group: 'Hindu' }), null);
+  });
+
+  test('a male voice exists with the main male agent or a male name with its own agent', () => {
+    assert.equal(hasMaleVoice([], ''), false);
+    assert.equal(hasMaleVoice([], id(9)), true);
+    assert.equal(hasMaleVoice(personas, ''), true);
+    assert.equal(hasMaleVoice([{ name: 'Raj', voice: 'male', groups: [], agentId: '' }], ''), false, 'a male name without an agent has no male voice to call with');
+  });
+
+  test('settings: the list is checked, and the old single name follows the female everyone-else name', () => {
+    const { profile } = parseProfile({ agentPersonas: PERSONAS });
+    assert.equal(profile.agentPersonas.length, 8);
+    assert.equal(profile.agentName, 'Rozi');
+    assert.match(parseProfile({ agentPersonas: [{ name: 'X1' }] }).error, /letters and spaces/);
   });
 
   test('an enquiry keeps its PIN code from any of the usual field names', () => {
@@ -90,19 +121,21 @@ describe("the agent's name", () => {
 });
 
 describe('who calls, end to end through Muktam', () => {
-  const FEMALE_AGENT = '5e454ef4-7c94-4124-8b84-b1d750ba4dfc';
-  const MALE_AGENT = '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const saved = { ...config.calling };
+  const savedAi = config.ai.provider;
   const realFetch = globalThis.fetch;
   const placed = [];
   let site;
 
   before(async () => {
     _resetCalling();
-    Object.assign(config.calling, { engine: 'muktam', muktamApiKey: 'key-123456', muktamAgentId: FEMALE_AGENT, muktamAgentIdMale: MALE_AGENT, muktamLanguage: 'en', smartfloToken: '', smartfloApiKey: '' });
+    _clearGroupCache();
+    // No test may spend: the group guesses are given below, as the model would have answered
+    config.ai.provider = 'none-in-tests';
+    Object.assign(config.calling, { engine: 'muktam', muktamApiKey: 'key-123456', muktamAgentId: id(4), muktamAgentIdMale: '', muktamLanguage: 'en', smartfloToken: '', smartfloApiKey: '' });
     site = await siteStore.create({ domain: `persona-${Date.now()}.example.com`, name: 'Acme', categories: ['Health insurance'], competitors: [] });
     await automationStore.set(site.id, { schedules: { calling: 'continuous' } });
-    await saveProfile(site, { agentNames: { female: { default: 'Sakina', mr: 'Mansi' }, male: { default: 'Sameer', mr: 'Mandar' } }, localLanguage: MARATHI }, null);
+    await saveProfile(site, { agentPersonas: PERSONAS, localLanguage: MARATHI }, null);
     globalThis.fetch = async (url, init) => {
       if (String(url).startsWith('https://base-api.muktam.online/')) {
         placed.push({ url: String(url), body: JSON.parse(init.body) });
@@ -116,25 +149,37 @@ describe('who calls, end to end through Muktam', () => {
   after(() => {
     globalThis.fetch = realFetch;
     _setClock();
+    config.ai.provider = savedAi;
     Object.assign(config.calling, saved);
   });
 
-  test('a man in Satara hears the female voice, in Marathi, named for Marathi', async () => {
+  test('a man in Satara hears the female voice his name suits, in Marathi, from that name\'s own agent', async () => {
+    _rememberGroup('Ravi Patil', ['Muslim', 'Hindu', 'Sikh'], 'Hindu');
     const result = await receiveEnquiry(site, { source_table: 'quotes', source_id: 11, name: 'Mr. Ravi Patil', mobile: '9876500011', insurance_type: 'health', pincode: '415001' });
     assert.equal(result.placed, true);
     const sent = placed.at(-1);
-    assert.match(sent.url, new RegExp(`${FEMALE_AGENT}$`));
+    assert.match(sent.url, new RegExp(`${id(2)}$`), "Mansi's own agent (her voice)");
     assert.deepEqual([sent.body.language, sent.body.initial_context.call_language, sent.body.initial_context.agent_name], ['mr', 'Marathi', 'Mansi']);
     const call = await getCall(site, result.callId);
     assert.deepEqual([call.context.voice, call.context.language, call.context.agentName], ['female', 'mr', 'Mansi']);
     assert.match(call.context.languageWhy, /Maharashtra/);
+    assert.ok(!JSON.stringify(call.context).includes('Hindu'), 'the guessed group is never kept on the call');
   });
 
-  test('a woman in Mumbai hears the male voice, in English, with his default name', async () => {
-    const result = await receiveEnquiry(site, { source_table: 'quotes', source_id: 12, name: 'Mrs. Priya Shah', mobile: '9876500012', insurance_type: 'health', pincode: '400053' });
+  test('a woman in Mumbai hears the male voice her name suits, in English', async () => {
+    _rememberGroup('Harpreet Kaur', ['Hindu', 'Muslim', 'Sikh', 'Christian'], 'Sikh');
+    const result = await receiveEnquiry(site, { source_table: 'quotes', source_id: 12, name: 'Mrs. Harpreet Kaur', mobile: '9876500012', insurance_type: 'health', pincode: '400053' });
     const sent = placed.at(-1);
-    assert.match(sent.url, new RegExp(`${MALE_AGENT}$`));
-    assert.deepEqual([sent.body.language, sent.body.initial_context.agent_name], ['en', 'Sameer']);
+    assert.match(sent.url, new RegExp(`${id(6)}$`));
+    assert.deepEqual([sent.body.language, sent.body.initial_context.agent_name], ['en', 'Honey']);
     assert.match((await getCall(site, result.callId)).context.languageWhy, /metro/);
+  });
+
+  test('a name that could be anyone gets the everyone-else name for the voice', async () => {
+    const result = await receiveEnquiry(site, { source_table: 'quotes', source_id: 13, name: 'Mr. Kiran', mobile: '9876500013', insurance_type: 'health' });
+    const sent = placed.at(-1);
+    assert.match(sent.url, new RegExp(`${id(4)}$`));
+    assert.equal(sent.body.initial_context.agent_name, 'Rozi');
+    assert.equal((await getCall(site, result.callId)).context.agentName, 'Rozi');
   });
 });

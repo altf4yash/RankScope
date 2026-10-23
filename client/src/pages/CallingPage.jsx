@@ -1485,30 +1485,97 @@ const CALL_LANGUAGE_LABELS = { en: 'English', hi: 'Hindi', mr: 'Marathi', gu: 'G
 const REGIONAL = Object.keys(CALL_LANGUAGE_LABELS).filter((code) => code !== 'en');
 const METROS_BUILT_IN = '110 Delhi, 400 Mumbai, 560 Bengaluru, 600 Chennai, 700 Kolkata, 500 Hyderabad, 411 Pune, 380 Ahmedabad';
 
+/** An agent name being edited on screen: `key` is only React's; `groupsText` is the comma list as typed. */
+let personaKeys = 0;
+const editablePersona = (persona = {}) => ({
+  key: `n${(personaKeys += 1)}`,
+  name: persona.name ?? '',
+  voice: persona.voice === 'male' ? 'male' : 'female',
+  groupsText: (persona.groups ?? []).join(', '),
+  agentId: persona.agentId ?? '',
+});
+
 /**
- * Who calls: the voice is the opposite of the customer's, the name is the one set for that voice and the call's
- * language, and the language can follow the customer's PIN code. Names are a choice per language, never a guess
- * about the customer beyond the voice.
+ * Who calls: the voice is the opposite of the customer's; among that voice's names, the one whose groups the
+ * customer's name suits (the server's guess, used for the choice only and never kept), else the voice's name for
+ * everyone else; each name can have its own Muktam agent, i.e. its own voice. The language can follow the PIN code.
  */
-function PersonaPanel({ names, onNames, local, onLocal, maleVoiceSet }) {
-  const rows = ['default', ...(local.enabled ? local.languages : [])];
-  const setName = (voice, key, value) => onNames({ ...names, [voice]: { ...(names[voice] ?? {}), [key]: value } });
+function PersonaPanel({ personas, onPersonas, local, onLocal, maleVoiceSet }) {
   const toggleLanguage = (code) =>
     onLocal({ ...local, languages: local.languages.includes(code) ? local.languages.filter((item) => item !== code) : [...local.languages, code] });
+  const update = (key, patch) => onPersonas(personas.map((persona) => (persona.key === key ? { ...persona, ...patch } : persona)));
+  const remove = async (persona) => {
+    const ok = await confirmAction({
+      title: `Remove "${persona.name || 'this name'}"?`,
+      description: 'Once you save, calls stop using it. Calls already made keep the name they used.',
+      confirmLabel: 'Remove',
+    });
+    if (ok) onPersonas(personas.filter((item) => item.key !== persona.key));
+  };
+  const missingDefault = ['female', 'male'].filter((voice) => personas.some((persona) => persona.voice === voice) && !personas.some((persona) => persona.voice === voice && !persona.groupsText.trim()));
   return (
     <Panel>
       <PanelHeader
         title="Voice, name and language"
         info={null}
-        description="A man hears the female-voice agent and a woman the male-voice one (a best guess from the salutation, else the first name). The agent introduces itself with the name set for its voice and the call's language."
+        description="A man hears a female voice and a woman a male one (from Mr/Ms, else the first name). Among that voice's names, the agent introduces itself with the one your customer's name suits."
+        actions={
+          <Button type="button" size="sm" variant="outline" needs="admin" disabled={personas.length >= 20} onClick={() => onPersonas([...personas, editablePersona()])}>
+            <Plus className="size-3.5" /> Add a name
+          </Button>
+        }
       />
       <div className="space-y-5 px-4 pt-4 pb-4">
-        {!maleVoiceSet && (
-          <p className="text-xs text-amber-700 dark:text-amber-400">
-            Only one voice is set up, so everyone hears the main agent. Add the male-voice agent's ID in Settings → AI calling → Muktam agent ID (male voice).
+        <div className="space-y-3">
+          {!personas.length && (
+            <p className="text-[13px] text-muted-foreground">No names yet: every call uses the main agent and its own greeting. Add your agents' names, each with its voice and the customers it suits.</p>
+          )}
+          {personas.map((persona) => (
+            <div key={persona.key} className="grid items-end gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.3fr)_minmax(0,1.6fr)_auto]">
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Name</Label>
+                <Input value={persona.name} maxLength={40} onChange={(event) => update(persona.key, { name: event.target.value })} placeholder="e.g. Sakina" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Voice</Label>
+                <Select value={persona.voice} onValueChange={(voice) => update(persona.key, { voice })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="female">Female</SelectItem>
+                    <SelectItem value="male">Male</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Suits customers whose names are usually</Label>
+                <Input value={persona.groupsText} onChange={(event) => update(persona.key, { groupsText: event.target.value })} placeholder="e.g. Muslim (empty: everyone else)" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Its Muktam agent ID (its voice)</Label>
+                <Input value={persona.agentId} onChange={(event) => update(persona.key, { agentId: event.target.value.trim() })} placeholder="Empty: the main agent for this voice" />
+              </div>
+              <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(persona)}>
+                <Trash2 className="size-3.5" /> Remove
+              </Button>
+            </div>
+          ))}
+          {missingDefault.length > 0 && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              Add a {missingDefault.join(' and a ')} name with no group for everyone else: a customer whose name suits no group, or could be anyone, gets it.
+            </p>
+          )}
+          {!maleVoiceSet && !personas.some((persona) => persona.voice === 'male' && persona.agentId.trim()) && personas.some((persona) => persona.voice === 'male') && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              No male voice is set up yet: give a male name its Muktam agent ID, or set Settings → AI calling → Muktam agent ID (male voice). Until then everyone hears a female voice.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Groups are your own words (e.g. Hindu, Muslim, Sikh, Christian); separate several with commas. For each call an AI reads the customer's full name and says which group it
+            usually belongs to, or that it can't tell; that guess only picks the name and is never saved, shown or said. The name is sent to Muktam as {'{{agent_name}}'}, and a
+            name with its own agent ID is called through that agent, so it speaks in that agent's voice. The agent still says it is an AI assistant whenever asked.
           </p>
-        )}
-        <div className="space-y-2">
+        </div>
+        <div className="space-y-2 border-t pt-4">
           <label className="flex items-center gap-2 text-[13px] font-medium">
             <Switch checked={local.enabled} onCheckedChange={(enabled) => onLocal({ ...local, enabled })} /> Open in the customer's regional language (from their PIN code)
           </label>
@@ -1543,37 +1610,6 @@ function PersonaPanel({ names, onNames, local, onLocal, maleVoiceSet }) {
             </div>
           )}
         </div>
-        <div className="space-y-2">
-          <Label className="text-xs">The agent's name, by voice and language</Label>
-          <div className="w-0 min-w-full overflow-x-auto">
-            <table className="w-full table-fixed text-[13px]">
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground">
-                  <th className="w-24 py-1 pr-3 font-medium sm:w-40">Language</th>
-                  <th className="py-1 pr-3 font-medium">Female voice</th>
-                  <th className="py-1 font-medium">Male voice</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((key) => (
-                  <tr key={key}>
-                    <td className="w-24 py-1 pr-3 align-middle sm:w-40">{key === 'default' ? 'Every call (default)' : CALL_LANGUAGE_LABELS[key]}</td>
-                    <td className="py-1 pr-3">
-                      <Input value={names.female?.[key] ?? ''} maxLength={40} onChange={(event) => setName('female', key, event.target.value)} placeholder={key === 'default' ? 'e.g. Sakina' : 'Default name'} />
-                    </td>
-                    <td className="py-1">
-                      <Input value={names.male?.[key] ?? ''} maxLength={40} onChange={(event) => setName('male', key, event.target.value)} placeholder={key === 'default' ? 'e.g. Sameer' : 'Default name'} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Sent to Muktam as {'{{agent_name}}'} with every call (Setup tab, step 1, shows the greeting to use). A language left empty uses its voice's default. The agent still says it
-            is an AI assistant whenever asked.
-          </p>
-        </div>
       </div>
     </Panel>
   );
@@ -1585,10 +1621,7 @@ const formOf = (profile) => ({
   categoriesText: (profile.categories ?? []).join(', '),
   purposes: (profile.purposes ?? []).map(editablePurpose),
   advisors: (profile.advisors ?? []).map(editableAdvisor),
-  agentNames: {
-    female: { ...(profile.agentNames?.female ?? {}), default: profile.agentNames?.female?.default || profile.agentName || '' },
-    male: { ...(profile.agentNames?.male ?? {}) },
-  },
+  agentPersonas: (profile.agentPersonas ?? []).map(editablePersona),
   localLanguage: {
     enabled: Boolean(profile.localLanguage?.enabled),
     languages: profile.localLanguage?.languages ?? [],
@@ -1598,11 +1631,15 @@ const formOf = (profile) => ({
 
 /** What Save sends (and what "unsaved changes" compares): the form without screen-only fields. */
 function payloadOf(form) {
-  const { categoriesText, excludedUrls, purposes, advisors, agentNames, localLanguage, ...rest } = form;
-  const trimmed = (list) => Object.fromEntries(Object.entries(list ?? {}).map(([key, value]) => [key, String(value ?? '').trim()]).filter(([, value]) => value));
+  const { categoriesText, excludedUrls, purposes, advisors, agentPersonas, localLanguage, ...rest } = form;
   return {
     ...rest,
-    agentNames: { female: trimmed(agentNames?.female), male: trimmed(agentNames?.male) },
+    agentPersonas: (agentPersonas ?? []).map(({ name, voice, groupsText, agentId }) => ({
+      name: name.trim(),
+      voice,
+      groups: groupsText.split(',').map((group) => group.trim()).filter(Boolean),
+      agentId: agentId.trim(),
+    })),
     localLanguage: {
       enabled: Boolean(localLanguage?.enabled),
       languages: localLanguage?.languages ?? [],
@@ -1757,8 +1794,8 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
       </Panel>
 
       <PersonaPanel
-        names={form.agentNames}
-        onNames={(agentNames) => set({ agentNames })}
+        personas={form.agentPersonas}
+        onPersonas={(agentPersonas) => set({ agentPersonas })}
         local={form.localLanguage}
         onLocal={(localLanguage) => set({ localLanguage })}
         maleVoiceSet={maleVoiceSet}
@@ -1995,9 +2032,9 @@ function MuktamSteps({ status }) {
         <p className="text-muted-foreground">So the agent speaks the customer's regional language (Settings tab → Voice, name and language), add this line to the prompt too:</p>
         <CopyLine label="Add to Muktam's agent prompt (language)" value={MUKTAM_LANGUAGE_RULE} />
         <p className="text-muted-foreground">
-          A second voice: duplicate the agent, choose a male voice in its workflow settings, and put its ID in Settings → AI calling → Muktam agent ID (male voice). Customers whose
-          names read as a woman&apos;s then get that agent; everyone else, and names that could be either, the main one. Both use the same greeting with {'{{agent_name}}'}, so
-          names never need another copy. Muktam cannot change a voice per call, so a new voice is a new copy; keep their prompts the same.
+          More voices: Muktam cannot change a voice per call, so each voice is a copy of the agent (Duplicate, then choose the voice in its workflow settings). Put each copy&apos;s
+          ID next to its name in the Settings tab → Voice, name and language (or one male copy in Settings → AI calling → Muktam agent ID (male voice)). Every copy uses the same
+          greeting with {'{{agent_name}}'} and the same prompt: paste a prompt change into each copy, then publish them all.
         </p>
       </Step>
       <Step done={false} title="2. Muktam: what it notes from each call">

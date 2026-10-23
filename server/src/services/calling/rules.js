@@ -1,5 +1,6 @@
 import { isValidTime, offsetMinutes, utcToZoned, zonedToUtc } from '../marketing/publishing/time.js';
-import { CALL_LANGUAGES, REGIONAL_LANGUAGES, pinCode } from './locale.js';
+import { REGIONAL_LANGUAGES, pinCode } from './locale.js';
+import { parsePersonas } from './persona.js';
 
 /**
  * The AI calling agent's decisions, in code. Pure.
@@ -45,9 +46,9 @@ export const DEFAULT_PROFILE = Object.freeze({
   // Call purposes (2026-10-19): what an uploaded list is called about when it is not an enquiry, e.g. a vet
   // clinic partnership. Written once here, picked in the panel's upload dialog, sent to the agent as its brief
   purposes: [],
-  // Who calls (2026-10-23): the agent's name per voice (female, male) and per language ('default' and the CALL_LANGUAGES
-  // codes), sent to Muktam as {{agent_name}}; and the language a call opens in, from the lead's PIN code (locale.js)
-  agentNames: { female: {}, male: {} },
+  // Who calls (2026-10-23): the business's agent names, each with its voice, the customer groups it suits and its own
+  // Muktam agent (persona.js), sent as {{agent_name}}; and the language a call opens in, from the PIN code (locale.js)
+  agentPersonas: [],
   localLanguage: { enabled: false, languages: [], metroPrefixes: [] },
 });
 
@@ -71,7 +72,6 @@ export function resolveProfile(stored = {}) {
   merged.hours = { ...base.hours, ...(stored?.hours ?? {}) };
   merged.followups = { ...base.followups, ...(stored?.followups ?? {}) };
   merged.advisorAlerts = { ...base.advisorAlerts, ...(stored?.advisorAlerts ?? {}) };
-  merged.agentNames = { female: { ...(stored?.agentNames?.female ?? {}) }, male: { ...(stored?.agentNames?.male ?? {}) } };
   merged.localLanguage = { ...base.localLanguage, ...(stored?.localLanguage ?? {}) };
   return merged;
 }
@@ -117,21 +117,13 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
   if (problem) return { error: problem };
 
   if (has('agentName')) next.agentName = clip(body.agentName, 40);
-  if (has('agentNames')) {
-    // A name a customer hears: letters in any script, spaces, dots and apostrophes, up to 40
-    const names = { female: {}, male: {} };
-    for (const voice of ['female', 'male']) {
-      const given = body.agentNames?.[voice] ?? {};
-      for (const key of ['default', ...Object.keys(CALL_LANGUAGES)]) {
-        const name = clip(given[key], 40);
-        if (!name) continue;
-        if (!/^[\p{L}][\p{L}\p{M} .']*$/u.test(name)) return { error: `"${name}" is not a name the agent can say: letters and spaces only.` };
-        names[voice][key] = name;
-      }
-    }
-    next.agentNames = names;
-    // The single name the older engine (our own voice agent) and older screens read
-    next.agentName = names.female.default || names.male.default || next.agentName;
+  if (has('agentPersonas')) {
+    const parsed = parsePersonas(body.agentPersonas);
+    if (parsed.error) return { error: parsed.error };
+    next.agentPersonas = parsed.personas;
+    // The single name the older engine (our own voice agent) reads: the female name for everyone else, else the first
+    const everyone = parsed.personas.find((persona) => persona.voice === 'female' && !persona.groups.length) ?? parsed.personas[0];
+    if (everyone) next.agentName = everyone.name;
   }
   if (has('localLanguage')) {
     const given = body.localLanguage ?? {};

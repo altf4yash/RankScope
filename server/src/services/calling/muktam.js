@@ -62,7 +62,7 @@ export async function placeMuktamCall(input, { fetchImpl = fetch } = {}) {
   if (!isMuktamConfigured()) return { ok: false, ambiguous: false, error: 'Muktam is not set up (Settings → AI calling: Muktam API key and agent ID).' };
   let res;
   try {
-    res = await fetchImpl(`${BASE}/api/v1/public/agent/${encodeURIComponent(muktamAgentFor(input.voice))}`, {
+    res = await fetchImpl(`${BASE}/api/v1/public/agent/${encodeURIComponent(input.agentId || muktamAgentFor(input.voice))}`, {
       method: 'POST',
       headers: { 'x-api-key': config.calling.muktamApiKey, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(muktamRequest(input)),

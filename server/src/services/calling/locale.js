@@ -93,12 +93,3 @@ export function callLanguage({ pincode, settings = {}, fallback = 'en' }) {
   }
   return plain(region ? `PIN ${pin} is in ${region}; ${wanted ? `${CALL_LANGUAGES[wanted]} is not switched on` : 'no regional language for it'}, so the starting language` : `PIN ${pin} is not one we know, so the starting language`, region);
 }
-
-/**
- * The agent's name for this call: the one set for its voice and the call's language, else that voice's default,
- * else the old single name. `names`: { female: { default, mr, … }, male: { … } }. Pure.
- */
-export function agentNameFor({ names = {}, voice = 'female', language = 'en', fallback = '' }) {
-  const forVoice = names[voice === 'male' ? 'male' : 'female'] ?? {};
-  return String(forVoice[language] ?? '').trim() || String(forVoice.default ?? '').trim() || String(fallback ?? '').trim();
-}
