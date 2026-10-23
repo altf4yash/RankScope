@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { ChevronDown, Clapperboard, Loader2, RotateCcw } from 'lucide-react';
+import { ChevronDown, Clapperboard, Loader2, RotateCcw, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/confirm';
 import { api } from '@/lib/api';
 import { premiumBlocker, usd } from './premium';
 
@@ -76,7 +77,7 @@ export function VideoMaker({ siteId, content, onChanged }) {
       toast.success(job.voiceSkipped ? 'The video is ready, without a voice' : 'The video is ready', job.styleFallback ? { description: 'Made in the standard style: the motion version could not be made this time.' } : undefined);
       onChanged();
     }
-    if (job && watched.current === job.id && job.status === 'failed') {
+    if (job && watched.current === job.id && ['failed', 'stopped'].includes(job.status)) {
       watched.current = null;
       onChanged();
     }
@@ -86,10 +87,25 @@ export function VideoMaker({ siteId, content, onChanged }) {
     setStarting(true);
     try {
       setJob(await api.startVideo(siteId, content.id, { voice: voice !== false && !voiceBlocked, captions: captions !== false, hook: Boolean(hook), music: Boolean(music) }));
+      // The content list shows the video's progress on this piece's row, the dialog open or not
+      onChanged();
     } catch (err) {
       toast.error(err.message);
     } finally {
       setStarting(false);
+    }
+  };
+
+  const [stopping, setStopping] = useState(false);
+  const stop = async () => {
+    if (!(await confirmAction({ title: 'Stop making this video?', description: 'The video made so far is discarded. The piece and its current media stay as they are, and you can make it again any time.', confirmLabel: 'Stop' }))) return;
+    setStopping(true);
+    try {
+      setJob(await api.stopVideo(siteId, content.id));
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setStopping(false);
     }
   };
 
@@ -172,15 +188,21 @@ export function VideoMaker({ siteId, content, onChanged }) {
       )}
 
       {running && (
-        <div className="space-y-1">
-          <div className="h-1.5 overflow-hidden rounded bg-muted">
-            <div className="h-full bg-primary transition-[width] duration-700" style={{ width: `${Math.max(job.progress, 3)}%` }} />
+        <div className="flex items-end gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="h-1.5 overflow-hidden rounded bg-muted">
+              <div className="h-full bg-primary transition-[width] duration-700" style={{ width: `${Math.max(job.progress, 3)}%` }} />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {job.progress}% · {job.step}
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {job.progress}% · {job.step}
-          </p>
+          <Button size="sm" variant="outline" className="h-7 shrink-0" needs="write" disabled={stopping} onClick={stop}>
+            {stopping ? <Loader2 className="animate-spin" /> : <Square />} Stop
+          </Button>
         </div>
       )}
+      {job?.status === 'stopped' && <p className="text-xs text-muted-foreground">Stopped. Nothing on the piece changed.</p>}
       {job?.status === 'failed' && <p className="text-xs text-red-600 [overflow-wrap:anywhere] dark:text-red-400">{job.error}</p>}
     </div>
   );

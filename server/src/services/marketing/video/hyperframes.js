@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
 import { HttpError } from '../../../utils/errors.js';
-import { findFfmpeg } from './ffmpeg.js';
+import { findFfmpeg, stopSignal, VideoStopped } from './ffmpeg.js';
 
 /**
  * Renders a Motion composition (motion.js) to MP4 with HyperFrames (Apache 2.0, pinned in package.json: it is
@@ -94,8 +94,16 @@ export async function renderMotion(dir, out, { onProgress = () => {}, timeoutMs 
     // HyperFrames finds a browser itself
   }
   const env = hyperframesEnv(process.env, { ffmpeg, chrome });
+  const signal = stopSignal.getStore();
+  if (signal?.aborted) throw new VideoStopped();
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bin, 'render', '--crf', '21', '--output', out], { cwd: dir, env, windowsHide: true });
+    const stop = () => {
+      child.kill('SIGKILL');
+      reject(new VideoStopped());
+    };
+    signal?.addEventListener('abort', stop, { once: true });
+    child.on('close', () => signal?.removeEventListener('abort', stop));
     let tail = '';
     let partial = '';
     const read = (chunk) => {

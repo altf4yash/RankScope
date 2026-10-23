@@ -217,7 +217,10 @@ export async function autoMedia(site, contentId) {
         onFinish: (job) =>
           mark(site, contentId, job.status === 'done'
             ? { ...started, status: 'done', note: job.voiceSkipped ? `Made without a voice: ${job.voiceSkipped}` : null }
-            : { ...started, status: 'failed', note: job.error }),
+            // A person pressed Stop: not a failure, and the media task does not make it again
+            : job.status === 'stopped'
+              ? { ...started, status: 'stopped', note: 'Stopped by a person' }
+              : { ...started, status: 'failed', note: job.error }),
       });
     }
     let made = null;

@@ -50,6 +50,8 @@ const content = defineTable({
     mediaAgent: { column: 'media_agent', type: 'json' },
     // Migration 029: every AI design paid for on this piece, passed or not, to choose from (newest first)
     designOptions: { column: 'design_options', type: 'json', fallback: [] },
+    // Earlier videos of the piece, to switch back to (video/index.js useVideoOption); migration 035
+    videoOptions: { column: 'video_options', type: 'json', fallback: [] },
     // Migration 032: the Manual tab's prompts ({ version, at, look, items, voiceover }), written on request
     manualPrompts: { column: 'manual_prompts', type: 'json' },
     createdBy: { column: 'created_by' },

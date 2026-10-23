@@ -3,7 +3,8 @@ import { makeManualVideo, manualUpload, removeSceneClip, storeFromLink, uploadSc
 import { storeUpload } from '../services/marketing/publishing/uploads.js';
 import { addReference, listReferences, removeReference } from '../services/marketing/media/references.js';
 import { photoPreview, searchPhotos } from '../services/marketing/media/pixabay.js';
-import { startVideo, videoJob } from '../services/marketing/video/index.js';
+import { startVideo, stopVideo, useVideoOption, videoJob } from '../services/marketing/video/index.js';
+import { recordEvent } from '../services/audit/index.js';
 import { premiumStatus } from '../services/marketing/premium/index.js';
 import { musicSourceFor } from '../services/marketing/video/music.js';
 import { elevenVoices } from '../services/marketing/premium/eleven.js';
@@ -122,6 +123,16 @@ export const marketingMediaController = {
     res.status(202).json({ job: await startVideo(site, req.params.contentId, req.actor, { voice: choice('voice'), captions: choice('captions'), hook: choice('hook'), music: choice('music') }) });
   },
 
+  /** DELETE /content/:contentId/video — stop the video being made (the Stop button); answers the job */
+  async stopVideo(req, res) {
+    const site = await findSite(req.params.id);
+    const row = await contentStore.items.get(site.id, req.params.contentId);
+    if (!row) throw new HttpError(404, 'Content not found');
+    const job = stopVideo(row.id);
+    recordEvent({ actor: req.actor, siteId: site.id, action: 'marketing.content.video-stop', entityType: 'marketing_content', entityId: row.id, platform: row.platform, summary: `Stopped making the video for "${row.title}"` });
+    res.json({ job });
+  },
+
   /** GET /content/:contentId/video — the latest video job for the piece (null when none), and the kit's default voice choice */
   async videoJob(req, res) {
     const site = await findSite(req.params.id);
@@ -188,6 +199,15 @@ export const marketingMediaController = {
   async useDesignOption(req, res) {
     const site = await findSite(req.params.id);
     res.json({ content: await useDesignOption(site, req.params.contentId, { optionId: req.params.optionId }, req.actor) });
+  },
+
+  /** POST /content/:contentId/video/use `{ optionId }` (a kept earlier video) or `{ mediaIndex }` (one of the piece's own extra videos): it becomes the piece's video */
+  async useVideo(req, res) {
+    const site = await findSite(req.params.id);
+    const optionId = typeof req.body?.optionId === 'string' ? req.body.optionId : null;
+    const mediaIndex = Number.isInteger(req.body?.mediaIndex) ? req.body.mediaIndex : null;
+    if (!optionId && mediaIndex === null) throw new HttpError(400, 'Choose the video to use.');
+    res.json({ content: await useVideoOption(site, req.params.contentId, { optionId, mediaIndex }, req.actor) });
   },
 
   /** POST /content/:contentId/visuals `{ kind: 'slides' | 'story', photoId? }` or `{ kind: 'card', index?, template, heading, body, photoId? }` */

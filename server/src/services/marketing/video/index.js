@@ -10,9 +10,9 @@ import { renderJpeg, renderPng } from '../media/render.js';
 import { cardHtml } from '../media/templates.js';
 import { mediaDir, mediaFile, storeVideoFile } from '../publishing/uploads.js';
 import { moodFor, MUSIC_NEGATIVE, musicPrompt, musicSourceFor, pickTrack } from './music.js';
-import { backgroundArgs, concatList, joinArgs, MOTIONS, motionArgs, musicArgs, sceneArgs, silentTrackArgs } from './compose.js';
+import { backgroundArgs, concatList, fitClipArgs, joinArgs, MOTIONS, motionArgs, musicArgs, sceneArgs, silentTrackArgs } from './compose.js';
 import { pickScenes } from './scenes.js';
-import { ffmpeg, mediaSeconds } from './ffmpeg.js';
+import { ffmpeg, mediaSeconds, stopSignal, VideoStopped } from './ffmpeg.js';
 import { placeFile, renderMotion, writeProject } from './hyperframes.js';
 import { fillParts, MOTION_END_SECONDS, motionHtml, videoStyleFor } from './motion.js';
 import { backdropHtml, captionHtml, kineticCaptionHtml, sceneOverlayHtml } from './overlays.js';
@@ -118,9 +118,79 @@ export async function startVideo(site, contentId, actor, { voice, captions, hook
       estimateUsd = unvoiced;
     }
   }
-  const job = { id: randomUUID(), contentId, status: 'queued', step: 'Waiting for the video before it', progress: 0, error: null, startedAt: new Date().toISOString(), finishedAt: null, voice: withVoice, autoVoice, voiceSkipped, captions: withCaptions, hook: withHook, music: withMusic, musicSource, track, estimateUsd, spentUsd: 0, onFinish, ownClips: ownClips ?? {} };
+  const job = { id: randomUUID(), contentId, status: 'queued', step: 'Waiting for the video before it', progress: 0, error: null, startedAt: new Date().toISOString(), finishedAt: null, voice: withVoice, autoVoice, voiceSkipped, captions: withCaptions, hook: withHook, music: withMusic, musicSource, track, estimateUsd, spentUsd: 0, onFinish, ownClips: ownClips ?? {}, abort: new AbortController() };
   jobs.set(contentId, job);
-  queue = queue.then(() => run(job, site, contentId, plan, actor)).catch(() => {});
+  // Every program the job starts reads its stop signal from here (ffmpeg.js `stopSignal`)
+  queue = queue.then(() => stopSignal.run(job.abort.signal, () => run(job, site, contentId, plan, actor))).catch(() => {});
+  return publicJob(job);
+}
+
+/** A finished video on a piece (not an empty video slot the script described). Pure. */
+export const isFinishedVideo = (item) => item?.kind === 'video' && Boolean(item.url);
+
+/** How many earlier videos a piece keeps to switch back to. */
+export const VIDEO_OPTIONS_MAX = 6;
+
+/** A finished video as a kept option: the file and how it was made. Pure. */
+export const videoOption = (item) => ({
+  id: randomUUID(),
+  url: item.url,
+  name: item.name ?? null,
+  format: item.format ?? 'mp4',
+  seconds: item.seconds ?? null,
+  width: item.width ?? null,
+  height: item.height ?? null,
+  size: item.size ?? null,
+  drawn: item.drawn ?? null,
+  credit: item.credit ?? null,
+  aiGenerated: Boolean(item.aiGenerated),
+  at: new Date().toISOString(),
+});
+
+/** The fields that keep `videos` (taken off the piece) as options, newest first; none when there are none. Pure. */
+export function keptVideos(row, videos, { without = null } = {}) {
+  const earlier = (row.videoOptions ?? []).filter((option) => option.id !== without && !videos.some((video) => video.url === option.url));
+  return videos.length || without ? { videoOptions: [...videos.map(videoOption), ...earlier].slice(0, VIDEO_OPTIONS_MAX) } : {};
+}
+
+/**
+ * Puts a kept video back on the piece (`optionId`, from `videoOptions`) or makes one of the piece's own extra
+ * videos its video (`mediaIndex`: pieces from before this fix may carry two); every other finished video becomes an
+ * option. Through setMedia, so an approved piece goes back for approval.
+ */
+export async function useVideoOption(site, contentId, { optionId = null, mediaIndex = null } = {}, actor) {
+  let chosen = null;
+  return setMedia(
+    site,
+    contentId,
+    async (row) => {
+      const media = row.media ?? [];
+      if (optionId) chosen = (row.videoOptions ?? []).find((option) => option.id === optionId);
+      else if (isFinishedVideo(media[Number(mediaIndex)])) chosen = media[Number(mediaIndex)];
+      if (!chosen) throw new HttpError(404, 'That video is not one of the videos made for this piece.');
+      const others = media.filter((item) => isFinishedVideo(item) && item.url !== chosen.url);
+      const first = media.findIndex(isFinishedVideo);
+      const position = first === -1 ? mediaPosition(media, undefined) : first;
+      const base = media[position] ?? { type: 'video', description: '', aspectRatio: chosen.width > chosen.height ? '16:9' : '9:16', altText: '' };
+      const item = { ...stripAttachment(base), kind: 'video', url: chosen.url, name: chosen.name, format: chosen.format ?? 'mp4', seconds: chosen.seconds, width: chosen.width, height: chosen.height, size: chosen.size, drawn: chosen.drawn ?? null, ...(chosen.credit ? { credit: chosen.credit } : {}), ...(chosen.aiGenerated ? { aiGenerated: true } : {}) };
+      const next = position === media.length ? [...media, item] : media.map((entry, i) => (i === position ? item : entry));
+      return { media: next.filter((entry, i) => i === position || !isFinishedVideo(entry)), fields: keptVideos(row, others, { without: optionId }) };
+    },
+    actor,
+    { action: 'marketing.content.video', describe: () => ({ summary: `Chose a${chosen?.seconds ? ` ${Math.round(chosen.seconds)}-second` : ''} kept video for`, details: { kind: 'video-option', option: optionId, mediaIndex } }) },
+  );
+}
+
+/**
+ * Stops the video being made for a piece (the Stop button): a queued one never starts, a running one ends at once
+ * (its ffmpeg or HyperFrames process is killed) as `stopped`. What was paid for so far stays spent; the person's
+ * clips and the piece are untouched. 409 when nothing is being made.
+ */
+export function stopVideo(contentId) {
+  const job = jobs.get(contentId);
+  if (!job || !['queued', 'running'].includes(job.status)) throw new HttpError(409, 'No video is being made for this piece.');
+  job.abort.abort();
+  job.step = 'Stopping';
   return publicJob(job);
 }
 
@@ -137,6 +207,8 @@ async function spend(job, site, contentId, actor, entry) {
 }
 
 function step(job, text, progress) {
+  // Stopped between two steps (a download, a voice line): end here
+  if (job.abort?.signal.aborted) throw new VideoStopped();
   job.step = text;
   job.progress = Math.max(job.progress, Math.min(99, Math.round(progress)));
 }
@@ -260,6 +332,8 @@ async function run(job, site, contentId, plan, actor) {
   const work = path.join(mediaDir(), '.work', job.id);
   job.status = 'running';
   try {
+    // Stopped while it waited in the queue
+    if (job.abort?.signal.aborted) throw new VideoStopped();
     await mkdir(work, { recursive: true });
     const { kit } = await getKit(site);
     const assets = await assetsFor(kit);
@@ -339,8 +413,11 @@ async function run(job, site, contentId, plan, actor) {
       let source;
       const mine = own[scene.index];
       if (mine) {
-        // A person's own clip (the Manual tab): it takes the scene; voice, captions, logo and music are added as usual
-        source = { kind: 'clips', clips: [{ file: mine.file, width: mine.width || frame.width, height: mine.height || frame.height, seconds: duration, length: mine.seconds || duration }] };
+        // A person's own clip (the Manual tab): it takes the scene; voice, captions, logo and music are added as usual.
+        // Fitted to the scene's length first (slow motion, then its last frame held), so it never plays twice
+        const fitted = path.join(work, `own-${index}.mp4`);
+        await ffmpeg(fitClipArgs({ file: mine.file, length: mine.seconds, seconds: duration, out: fitted }));
+        source = { kind: 'clips', clips: [{ file: fitted, width: mine.width || frame.width, height: mine.height || frame.height, seconds: duration, length: duration }] };
       } else if (job.hook && index === 0) {
         // Premium: the opening scene's footage made by AI from what the scene says is filmed
         step(job, 'Scene 1: the AI opening clip (can take a few minutes)', share(0.6));
@@ -429,9 +506,11 @@ async function run(job, site, contentId, plan, actor) {
       contentId,
       async (row) => {
         const media = row.media ?? [];
-        // The slot the script described for the video, else the first empty one, else a new one
+        // The piece's video is replaced, never added to (found 2026-10-23: a remade video sat beside the media agent's,
+        // two videos on a Reel); else the slot the script described for it, else the first empty one, else a new one
+        const current = media.findIndex(isFinishedVideo);
         const slot = media.findIndex((item) => !item.url && /video|reel|short/i.test(`${item.type} ${item.description}`));
-        position = slot === -1 ? mediaPosition(media, undefined) : slot;
+        position = current !== -1 ? current : slot === -1 ? mediaPosition(media, undefined) : slot;
         const base = media[position] ?? { type: 'video', description: '', aspectRatio: frame.aspect, altText: '' };
         const item = {
           ...stripAttachment(base),
@@ -444,8 +523,12 @@ async function run(job, site, contentId, plan, actor) {
           ...(clipIds.length || stockPhotos.length ? { credit: { source: 'Pixabay' } } : {}),
         };
         const next = position === media.length ? [...media, item] : media.map((entry, i) => (i === position ? item : entry));
-        // Pieces written before the writer kept one video slot have one per scene: the video stands for them all
-        return next.filter((entry, i) => i === position || entry.url || /thumbnail/i.test(`${entry.type ?? ''} ${entry.description ?? ''}`));
+        // Pieces written before the writer kept one video slot have one per scene: the video stands for them all.
+        // A piece has one video: the one it had (and any extra one) is kept as an option to switch back to
+        return {
+          media: next.filter((entry, i) => i === position || (entry.url && !isFinishedVideo(entry)) || /thumbnail/i.test(`${entry.type ?? ''} ${entry.description ?? ''}`)),
+          fields: keptVideos(row, media.filter(isFinishedVideo)),
+        };
       },
       actor,
       { action: 'marketing.content.video', describe: () => ({ summary: `Made a ${Math.round(stored.seconds)}-second video for`, details: { scenes: plan.scenes.length, characters, clips: clipIds.length } }) },
@@ -454,9 +537,15 @@ async function run(job, site, contentId, plan, actor) {
     job.progress = 100;
     job.step = 'Done';
   } catch (err) {
-    job.status = 'failed';
-    job.error = err instanceof HttpError ? err.message : `The video could not be made: ${err.message}`;
-    logger.warn(`video ${job.id} for ${contentId} failed: ${err.message}`);
+    if (err instanceof VideoStopped || job.abort?.signal.aborted) {
+      job.status = 'stopped';
+      job.step = 'Stopped';
+      logger.info(`video ${job.id} for ${contentId} stopped by a person`);
+    } else {
+      job.status = 'failed';
+      job.error = err instanceof HttpError ? err.message : `The video could not be made: ${err.message}`;
+      logger.warn(`video ${job.id} for ${contentId} failed: ${err.message}`);
+    }
   } finally {
     job.finishedAt = new Date().toISOString();
     await rm(work, { recursive: true, force: true }).catch(() => {});

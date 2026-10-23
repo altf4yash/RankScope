@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, Check, Copy, ExternalLink, Film, ImageIcon, Loader2, Sparkles, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Copy, ExternalLink, Film, ImageIcon, Loader2, Sparkles, Square, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { confirmAction } from '@/components/confirm';
 import { api } from '@/lib/api';
 import { useBlockedReason } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
@@ -314,8 +315,22 @@ function VideoJob({ siteId, content, item, editable, onChanged }) {
   const withClips = item.scenes.filter((scene) => scene.clip?.url).length;
   const [job, setJob] = useState(null);
   const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [elsewhere, setElsewhere] = useState(false);
   const making = job && ['queued', 'running'].includes(job.status);
+
+  // A video started earlier keeps going on the server when the dialog closes: opened again, the tab picks it up
+  // (found 2026-10-23: reopening showed "Make my video" while the video was half made)
+  useEffect(() => {
+    let alive = true;
+    api
+      .videoJob(siteId, content.id)
+      .then(({ job: running }) => alive && running && ['queued', 'running'].includes(running.status) && setJob(running))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [siteId, content.id]);
 
   // Follow the video while it is made; when it is done it is on the piece
   useEffect(() => {
@@ -328,6 +343,10 @@ function VideoJob({ siteId, content, item, editable, onChanged }) {
           toast.success('Your video is on the piece');
           onChanged();
         }
+        if (latest?.status === 'stopped') {
+          toast('Video stopped. Your clips are kept.');
+          onChanged();
+        }
         if (latest?.status === 'failed') toast.error(`The video could not be made: ${latest.error}`);
       } catch {
         // The next tick tries again
@@ -335,6 +354,18 @@ function VideoJob({ siteId, content, item, editable, onChanged }) {
     }, 3000);
     return () => clearInterval(timer);
   }, [making, siteId, content.id, onChanged]);
+
+  const stop = async () => {
+    if (!(await confirmAction({ title: 'Stop making this video?', description: 'The video made so far is discarded. Your clips, the prompts and the piece stay as they are, and you can make it again any time.', confirmLabel: 'Stop' }))) return;
+    setStopping(true);
+    try {
+      setJob(await api.stopVideo(siteId, content.id));
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setStopping(false);
+    }
+  };
 
   const clipUpload = (scene) => async (file, onProgress) => {
     if (!file.type.startsWith('video/')) return toast.error('Choose the scene’s video clip (MP4 or MOV).');
@@ -358,6 +389,8 @@ function VideoJob({ siteId, content, item, editable, onChanged }) {
     setStarting(true);
     try {
       setJob(await api.makeManualVideo(siteId, content.id));
+      // The content list shows the video's progress on this piece's row, the dialog open or not
+      onChanged();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -416,13 +449,19 @@ function VideoJob({ siteId, content, item, editable, onChanged }) {
       </Step>
       <Step number="2" title="Make my video" hint="The app joins your clips in order and adds the voiceover, captions, music, your logo and the end card from your Brand kit. A scene without your clip gets stock footage or a picture.">
         {making ? (
-          <div className="max-w-md space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[13px] font-medium">
-              <Loader2 className="size-4 animate-spin" /> {job.step || 'Making the video'} · {job.progress}%
+          <div className="flex max-w-md items-end gap-3">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[13px] font-medium">
+                <Loader2 className="size-4 shrink-0 animate-spin" /> <span className="truncate">{job.step || 'Making the video'}</span> · {job.progress}%
+              </div>
+              <div className="h-1.5 overflow-hidden rounded bg-muted">
+                <div className="h-full bg-primary transition-[width]" style={{ width: `${job.progress}%` }} />
+              </div>
+              <p className="text-xs text-muted-foreground">You can close this window: the video keeps being made, and the content list shows its progress.</p>
             </div>
-            <div className="h-1.5 overflow-hidden rounded bg-muted">
-              <div className="h-full bg-primary transition-[width]" style={{ width: `${job.progress}%` }} />
-            </div>
+            <Button size="sm" variant="outline" className="h-8 shrink-0" needs="write" disabled={stopping} onClick={stop}>
+              {stopping ? <Loader2 className="animate-spin" /> : <Square />} Stop
+            </Button>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-3">

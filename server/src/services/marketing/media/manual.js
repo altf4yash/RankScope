@@ -35,6 +35,18 @@ const squash = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 const ratioOf = (value, fallback) => (SIZES[value] ? value : SIZES[fallback] ? fallback : '4:5');
 
 /**
+ * How long a scene runs in the finished video, so a person makes the clip that long: its voice line read aloud
+ * (about 15 characters a second, the engine's own estimate), never less than the script planned. Found 2026-10-23:
+ * clips made at the planned 3–4 s sat under 4–5 s lines and had to be slowed. Pure.
+ */
+export function sceneSeconds(scene) {
+  const planned = Number(scene?.seconds) || 0;
+  const line = squash(scene?.voiceover ?? scene?.narration);
+  const spoken = line ? Math.round(line.length / 15 + 0.4) : 0;
+  return Math.max(planned, spoken) || null;
+}
+
+/**
  * What a person can make by hand for a piece, in order: `{ id, kind (image | slide | video), index (its media slot),
  * title, ratio, heading, sub, body, counter, scenes }`. A video script is one video (and a long video's thumbnail),
  * a carousel one picture per slide, a post one picture per image slot (the first carries the headline). Pure.
@@ -49,7 +61,7 @@ export function manualJobs(row, { aspect = '4:5', videoAspect = '9:16' } = {}) {
     // video's chapters come after the engine's title scene (index 0), and only chapters with a script count
     const fromScenes = body.scenes?.length > 0;
     const scenes = (fromScenes ? body.scenes : (body.chapters ?? []).filter((chapter) => chapter?.script).map((chapter) => ({ visual: chapter.broll || chapter.heading, voiceover: chapter.script, onScreenText: chapter.heading })))
-      .map((scene, number) => ({ number: number + 1, planIndex: fromScenes ? number : number + 1, seconds: Number(scene.seconds) || null, visual: squash(scene.visual), voiceover: squash(scene.voiceover ?? scene.narration), onScreenText: squash(scene.onScreenText), photo: squash(scene.photo) }));
+      .map((scene, number) => ({ number: number + 1, planIndex: fromScenes ? number : number + 1, seconds: sceneSeconds(scene), visual: squash(scene.visual), voiceover: squash(scene.voiceover ?? scene.narration), onScreenText: squash(scene.onScreenText), photo: squash(scene.photo) }));
     jobs.push({ id: 'video', kind: 'video', index: found >= 0 ? found : media.length, title: 'The video', ratio: ratioOf(videoAspect, '9:16'), scenes });
     const thumb = row.platform === 'youtube' && row.format === 'video' ? thumbnailIndex(row) : null;
     if (thumb !== null && thumb !== undefined) jobs.push({ id: 'thumbnail', kind: 'image', index: thumb, title: 'Thumbnail', ratio: '16:9', heading: thumbnailHeadline(row), sub: '' });
