@@ -1511,3 +1511,7 @@ proposed and not built.
   summary, and earlier remarks in the Remark dialog. Refusals read as words ("Panel refused it (422): …"); a test call
   gets no remark; "NA" from Muktam's extraction is empty. Backend `feature/calling-panel-history`, panel
   `feature/ai-call-history`; n8n needs Set up n8n again for `ai_call` and `whatsapp`.
+- **2026-10-23 (Call purposes in a dialog):** AI calling → Settings → Call purposes is a list; Add a purpose and Edit open a
+  dialog with Write with AI beside the name, which now also drafts who is called when it is empty (`draftAudience`: what
+  the person typed always wins). The dialog saves that purpose on its own, against the settings as last saved, so other
+  unsaved edits on the screen stay unsaved.

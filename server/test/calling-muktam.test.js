@@ -523,6 +523,14 @@ describe('calling: "Write with AI" for a call purpose', () => {
     assert.match(result.error, /fill in \[what they get for each referral\] before saving/);
   });
 
+  test('who is called: what the person typed wins; else the draft\'s, on one line, within the limit', async () => {
+    const { draftAudience } = await import('../src/services/calling/purposeDraft.js');
+    assert.equal(draftAudience('Clinic owners', 'Owners and doctors of veterinary clinics'), 'Clinic owners');
+    assert.equal(draftAudience('', 'Owners and doctors of\n veterinary clinics.'), 'Owners and doctors of veterinary clinics');
+    assert.ok(draftAudience('', 'word '.repeat(60)).length <= 120);
+    assert.equal(draftAudience('', ''), '');
+  });
+
   test('without a name, or without an AI provider, nothing is drafted and nothing is spent', async () => {
     const { draftPurpose } = await import('../src/services/calling/purposeDraft.js');
     const site = { id: 'site-x', name: 'Acme', domain: 'acme.example.com', categories: [] };
