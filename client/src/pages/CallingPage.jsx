@@ -325,7 +325,7 @@ function SiteCalling({ siteId, sites }) {
       {tab === 'calls' && <CallsTab siteId={siteId} calls={calls} callbacks={callbacks} onChange={load} />}
       {tab === 'suggestions' && <SuggestionsTab siteId={siteId} suggestions={suggestions} calls={calls} purposes={status.profile?.purposes ?? []} onChange={load} />}
       {tab === 'knowledge' && <KnowledgeTab siteId={siteId} onChange={load} />}
-      {tab === 'settings' && <SettingsTab siteId={siteId} profile={status.profile} onSaved={load} />}
+      {tab === 'settings' && <SettingsTab siteId={siteId} profile={status.profile} maleVoiceSet={status.maleVoice} onSaved={load} />}
       {tab === 'setup' && <SetupTab siteId={siteId} status={status} />}
 
       <TestCallDialog open={testOpen} onOpenChange={setTestOpen} siteId={siteId} categories={site?.categories ?? []} purposes={status?.profile?.purposes ?? []} onPlaced={load} />
@@ -745,6 +745,21 @@ function CallDetail({ call, callback = null, onCallback, busy = null, onListen, 
             <>
               <dt className="text-muted-foreground">Voice</dt>
               <dd>{call.context.voice === 'male' ? 'Male' : 'Female'}{call.context.gender && call.context.gender !== 'unknown' ? ` (name read as ${call.context.gender})` : ''}</dd>
+            </>
+          )}
+          {call.context?.agentName && (
+            <>
+              <dt className="text-muted-foreground">Agent's name</dt>
+              <dd>{call.context.agentName}</dd>
+            </>
+          )}
+          {call.context?.language && (
+            <>
+              <dt className="text-muted-foreground">Opened in</dt>
+              <dd className="[overflow-wrap:anywhere]">
+                {CALL_LANGUAGE_LABELS[call.context.language] ?? call.context.language}
+                {call.context.languageWhy && <span className="text-xs text-muted-foreground"> ({call.context.languageWhy})</span>}
+              </dd>
             </>
           )}
           <dt className="text-muted-foreground">Language</dt>
@@ -1465,19 +1480,171 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
   );
 }
 
+/** The languages a call can open in (server: calling/locale.js CALL_LANGUAGES), by Muktam's code. */
+const CALL_LANGUAGE_LABELS = { en: 'English', hi: 'Hindi', mr: 'Marathi', gu: 'Gujarati', ta: 'Tamil', te: 'Telugu', kn: 'Kannada', bn: 'Bengali' };
+const REGIONAL = Object.keys(CALL_LANGUAGE_LABELS).filter((code) => code !== 'en');
+const METROS_BUILT_IN = '110 Delhi, 400 Mumbai, 560 Bengaluru, 600 Chennai, 700 Kolkata, 500 Hyderabad, 411 Pune, 380 Ahmedabad';
+
+/** An agent name being edited on screen: `key` is only React's; `groupsText` is the comma list as typed. */
+let personaKeys = 0;
+const editablePersona = (persona = {}) => ({
+  key: `n${(personaKeys += 1)}`,
+  name: persona.name ?? '',
+  voice: persona.voice === 'male' ? 'male' : 'female',
+  groupsText: (persona.groups ?? []).join(', '),
+  agentId: persona.agentId ?? '',
+});
+
+/**
+ * Who calls: the voice is the opposite of the customer's; among that voice's names, the one whose groups the
+ * customer's name suits (the server's guess, used for the choice only and never kept), else the voice's name for
+ * everyone else; each name can have its own Muktam agent, i.e. its own voice. The language can follow the PIN code.
+ */
+function PersonaPanel({ personas, onPersonas, local, onLocal, maleVoiceSet }) {
+  const toggleLanguage = (code) =>
+    onLocal({ ...local, languages: local.languages.includes(code) ? local.languages.filter((item) => item !== code) : [...local.languages, code] });
+  const update = (key, patch) => onPersonas(personas.map((persona) => (persona.key === key ? { ...persona, ...patch } : persona)));
+  const remove = async (persona) => {
+    const ok = await confirmAction({
+      title: `Remove "${persona.name || 'this name'}"?`,
+      description: 'Once you save, calls stop using it. Calls already made keep the name they used.',
+      confirmLabel: 'Remove',
+    });
+    if (ok) onPersonas(personas.filter((item) => item.key !== persona.key));
+  };
+  const missingDefault = ['female', 'male'].filter((voice) => personas.some((persona) => persona.voice === voice) && !personas.some((persona) => persona.voice === voice && !persona.groupsText.trim()));
+  return (
+    <Panel>
+      <PanelHeader
+        title="Voice, name and language"
+        info={null}
+        description="A man hears a female voice and a woman a male one (from Mr/Ms, else the first name). Among that voice's names, the agent introduces itself with the one your customer's name suits."
+        actions={
+          <Button type="button" size="sm" variant="outline" needs="admin" disabled={personas.length >= 20} onClick={() => onPersonas([...personas, editablePersona()])}>
+            <Plus className="size-3.5" /> Add a name
+          </Button>
+        }
+      />
+      <div className="space-y-5 px-4 pt-4 pb-4">
+        <div className="space-y-3">
+          {!personas.length && (
+            <p className="text-[13px] text-muted-foreground">No names yet: every call uses the main agent and its own greeting. Add your agents' names, each with its voice and the customers it suits.</p>
+          )}
+          {personas.map((persona) => (
+            <div key={persona.key} className="grid items-end gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.3fr)_minmax(0,1.6fr)_auto]">
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Name</Label>
+                <Input value={persona.name} maxLength={40} onChange={(event) => update(persona.key, { name: event.target.value })} placeholder="e.g. Sakina" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Voice</Label>
+                <Select value={persona.voice} onValueChange={(voice) => update(persona.key, { voice })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="female">Female</SelectItem>
+                    <SelectItem value="male">Male</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Suits customers whose names are usually</Label>
+                <Input value={persona.groupsText} onChange={(event) => update(persona.key, { groupsText: event.target.value })} placeholder="e.g. Muslim (empty: everyone else)" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Its Muktam agent ID (its voice)</Label>
+                <Input value={persona.agentId} onChange={(event) => update(persona.key, { agentId: event.target.value.trim() })} placeholder="Empty: the main agent for this voice" />
+              </div>
+              <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(persona)}>
+                <Trash2 className="size-3.5" /> Remove
+              </Button>
+            </div>
+          ))}
+          {missingDefault.length > 0 && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              Add a {missingDefault.join(' and a ')} name with no group for everyone else: a customer whose name suits no group, or could be anyone, gets it.
+            </p>
+          )}
+          {!maleVoiceSet && !personas.some((persona) => persona.voice === 'male' && persona.agentId.trim()) && personas.some((persona) => persona.voice === 'male') && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              No male voice is set up yet: give a male name its Muktam agent ID, or set Settings → AI calling → Muktam agent ID (male voice). Until then everyone hears a female voice.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Groups are your own words (e.g. Hindu, Muslim, Sikh, Christian); separate several with commas. For each call an AI reads the customer's full name and says which group it
+            usually belongs to, or that it can't tell; that guess only picks the name and is never saved, shown or said. The name is sent to Muktam as {'{{agent_name}}'}, and a
+            name with its own agent ID is called through that agent, so it speaks in that agent's voice. The agent still says it is an AI assistant whenever asked.
+          </p>
+        </div>
+        <div className="space-y-2 border-t pt-4">
+          <label className="flex items-center gap-2 text-[13px] font-medium">
+            <Switch checked={local.enabled} onCheckedChange={(enabled) => onLocal({ ...local, enabled })} /> Open in the customer's regional language (from their PIN code)
+          </label>
+          {local.enabled && (
+            <div className="space-y-3 pl-1">
+              <div className="space-y-1">
+                <Label className="text-xs">Regional languages to use</Label>
+                <div className="flex flex-wrap gap-1">
+                  {REGIONAL.map((code) => {
+                    const on = local.languages.includes(code);
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => toggleLanguage(code)}
+                        className={cn('rounded-md border px-2.5 py-1 text-xs', on ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground')}
+                      >
+                        {CALL_LANGUAGE_LABELS[code]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  A lead whose PIN code is where a ticked language is spoken (e.g. Satara 415 → Marathi) hears it; everyone else, and leads with no PIN code, get the starting language
+                  (Settings → AI calling). The greeting stays as written in Muktam; the agent speaks the language from its next line.
+                </p>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Metro and Tier 1 cities (always English): first three digits of their PIN codes</Label>
+                <Input value={local.metroText} onChange={(event) => onLocal({ ...local, metroText: event.target.value })} placeholder={`Empty: the built-in list (${METROS_BUILT_IN})`} />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 /** The Settings form as the screen edits it, from a saved profile. */
 const formOf = (profile) => ({
   ...profile,
   categoriesText: (profile.categories ?? []).join(', '),
   purposes: (profile.purposes ?? []).map(editablePurpose),
   advisors: (profile.advisors ?? []).map(editableAdvisor),
+  agentPersonas: (profile.agentPersonas ?? []).map(editablePersona),
+  localLanguage: {
+    enabled: Boolean(profile.localLanguage?.enabled),
+    languages: profile.localLanguage?.languages ?? [],
+    metroText: (profile.localLanguage?.metroPrefixes ?? []).join(', '),
+  },
 });
 
 /** What Save sends (and what "unsaved changes" compares): the form without screen-only fields. */
 function payloadOf(form) {
-  const { categoriesText, excludedUrls, purposes, advisors, ...rest } = form;
+  const { categoriesText, excludedUrls, purposes, advisors, agentPersonas, localLanguage, ...rest } = form;
   return {
     ...rest,
+    agentPersonas: (agentPersonas ?? []).map(({ name, voice, groupsText, agentId }) => ({
+      name: name.trim(),
+      voice,
+      groups: groupsText.split(',').map((group) => group.trim()).filter(Boolean),
+      agentId: agentId.trim(),
+    })),
+    localLanguage: {
+      enabled: Boolean(localLanguage?.enabled),
+      languages: localLanguage?.languages ?? [],
+      metroPrefixes: String(localLanguage?.metroText ?? '').split(/[\s,]+/).map((value) => value.trim()).filter(Boolean),
+    },
     categories: categoriesText.split(',').map((value) => value.trim()).filter(Boolean),
     purposes: purposes.map(({ id, name, audience, opening, brief }) => ({ ...(id ? { id } : {}), name, audience, opening, brief })),
     advisors: (advisors ?? []).map(({ id, name, phone, email }) => ({ ...(id ? { id } : {}), name, phone, email })),
@@ -1492,7 +1659,7 @@ function payloadOf(form) {
 /** How many settings differ between two payloads (a purpose list counts as one). Pure. */
 const changedCount = (now, saved) => Object.keys({ ...now, ...saved }).filter((key) => JSON.stringify(now[key]) !== JSON.stringify(saved[key])).length;
 
-function SettingsTab({ siteId, profile, onSaved }) {
+function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
   const [form, setForm] = useState(() => formOf(profile));
   // What was last saved, to count unsaved changes against (as Settings → App settings shows them)
   const [saved, setSaved] = useState(() => payloadOf(formOf(profile)));
@@ -1619,17 +1786,20 @@ function SettingsTab({ siteId, profile, onSaved }) {
       <Panel>
         <PanelHeader title="What the agent says" />
         <div className="grid gap-4 px-4 pt-4 pb-4 sm:grid-cols-3">
-          <div className="space-y-1">
-            <Label className="text-xs">Agent's name (optional)</Label>
-            <Input value={form.agentName} onChange={(event) => set({ agentName: event.target.value })} placeholder="e.g. Asha" />
-            <p className="text-xs text-muted-foreground">It always says it is an AI assistant.</p>
-          </div>
-          <div className="space-y-1 sm:col-span-2">
+          <div className="space-y-1 sm:col-span-3">
             <Label className="text-xs">Fallback line, said word for word when the answer is not in the knowledge base</Label>
             <Textarea value={form.fallbackLine} onChange={(event) => set({ fallbackLine: event.target.value })} rows={2} />
           </div>
         </div>
       </Panel>
+
+      <PersonaPanel
+        personas={form.agentPersonas}
+        onPersonas={(agentPersonas) => set({ agentPersonas })}
+        local={form.localLanguage}
+        onLocal={(localLanguage) => set({ localLanguage })}
+        maleVoiceSet={maleVoiceSet}
+      />
 
       <PurposesPanel purposes={form.purposes} saving={savingPurposes} onEdit={setEditing} onRemove={removePurpose} />
       <PurposeDialog siteId={siteId} purpose={editing} onClose={() => setEditing(undefined)} onSave={savePurpose} />
@@ -1848,8 +2018,9 @@ function MuktamSteps({ status }) {
     <>
       <Step done={status.muktam} title="1. Muktam: the agent, its API key and its ID">
         <p className="text-muted-foreground">
-          Build the agent in Muktam with its knowledge file (Files) attached. RankScope sends {'{{customer_name}}'}, {'{{intro_line}}'} (why we are calling: a website journey, a callback
-          request, an enquiry), {'{{insurance_type}}'} and {'{{call_id}}'} with every call. Then Webhook Trigger → Get your API key, and copy the ID at the end of its API endpoint. Put both
+          Build the agent in Muktam with its knowledge file (Files) attached. RankScope sends {'{{customer_name}}'}, {'{{agent_name}}'} (the name for this call's voice and language,
+          Settings tab → Voice, name and language), {'{{call_language}}'}, {'{{intro_line}}'} (why we are calling: a website journey, a callback request, an enquiry),
+          {'{{insurance_type}}'} and {'{{call_id}}'} with every call. Then Webhook Trigger → Get your API key, and copy the ID at the end of its API endpoint. Put both
           in Settings → AI calling, with Voice engine = muktam.
         </p>
         <CopyLine label="Greeting (English; the agent follows the customer's language after it)" value={MUKTAM_GREETING} />
@@ -1858,9 +2029,12 @@ function MuktamSteps({ status }) {
           brief otherwise. Add this to the agent&apos;s prompt, above its own instructions:
         </p>
         <CopyLine label="Add to Muktam's agent prompt" value={MUKTAM_BRIEF_RULE} />
+        <p className="text-muted-foreground">So the agent speaks the customer's regional language (Settings tab → Voice, name and language), add this line to the prompt too:</p>
+        <CopyLine label="Add to Muktam's agent prompt (language)" value={MUKTAM_LANGUAGE_RULE} />
         <p className="text-muted-foreground">
-          Optional, a second voice: copy the agent with a male voice and name, and put its ID in Settings → AI calling → Muktam agent ID (male voice). Customers whose names read as a
-          woman&apos;s then get that agent; everyone else, and names that could be either, the main one. Both agents must say they are an AI assistant whenever asked.
+          More voices: Muktam cannot change a voice per call, so each voice is a copy of the agent (Duplicate, then choose the voice in its workflow settings). Put each copy&apos;s
+          ID next to its name in the Settings tab → Voice, name and language (or one male copy in Settings → AI calling → Muktam agent ID (male voice)). Every copy uses the same
+          greeting with {'{{agent_name}}'} and the same prompt: paste a prompt change into each copy, then publish them all.
         </p>
       </Step>
       <Step done={false} title="2. Muktam: what it notes from each call">
@@ -1911,7 +2085,11 @@ function SmartfloSteps({ status }) {
 }
 
 /** The greeting for Muktam's Start box: its name, the business, then why we are calling ({{intro_line}}, built by RankScope). */
-const MUKTAM_GREETING = 'Hi {{customer_name}}, this is <agent name> from <your company>. {{intro_line}} Is this a good time to talk for two minutes?';
+const MUKTAM_GREETING = 'Hi {{customer_name}}, this is {{agent_name}} from <your company>. {{intro_line}} Is this a good time to talk for two minutes?';
+
+/** What Muktam's prompt needs so the call continues in the language chosen from the customer's PIN code. */
+const MUKTAM_LANGUAGE_RULE =
+  'LANGUAGE: after the greeting, speak {{call_language}}. If the customer answers in another language or asks for one, switch to theirs and stay in it. Keep product names and the word "pet" in English letters.';
 
 /** What Muktam's prompt needs so a call purpose's brief ({{call_brief}}) changes the pitch. */
 const MUKTAM_BRIEF_RULE = [
@@ -1947,7 +2125,7 @@ const META_TEMPLATES = [
 const NO_PURPOSE = 'enquiry';
 
 function TestCallDialog({ open, onOpenChange, siteId, categories, purposes = [], onPlaced }) {
-  const [form, setForm] = useState({ phone: '', name: '', category: '', purpose: NO_PURPOSE });
+  const [form, setForm] = useState({ phone: '', name: '', category: '', purpose: NO_PURPOSE, pincode: '' });
   const [busy, setBusy] = useState(false);
 
   const submit = async (event) => {
@@ -1982,6 +2160,11 @@ function TestCallDialog({ open, onOpenChange, siteId, categories, purposes = [],
           <div className="space-y-1">
             <Label className="text-xs">Name the agent greets</Label>
             <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Your name" />
+            <p className="text-xs text-muted-foreground">Add Mr or Ms to hear the voice that customer would get.</p>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">PIN code (optional)</Label>
+            <Input value={form.pincode} onChange={(event) => setForm({ ...form, pincode: event.target.value })} placeholder="e.g. 415001 to hear a Satara lead's call" inputMode="numeric" maxLength={7} />
           </div>
           {purposes.length > 0 && (
             <div className="space-y-1">

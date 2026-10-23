@@ -114,12 +114,13 @@ export const callingController = {
     res.json(await syncPending(await findSite(req.params.id), req.actor));
   },
 
-  /** POST /test `{ phone, name?, category?, purpose? }` — a real call to a person's own phone, any time. */
+  /** POST /test `{ phone, name?, category?, purpose?, pincode? }` — a real call to a person's own phone, any time. */
   async test(req, res) {
     const site = await findSite(req.params.id);
-    const { phone, name, category, purpose } = req.body ?? {};
-    // With a call purpose the test rings as that list would be called: its opening line and its brief
-    const result = await receiveEnquiry(site, { phone, name, category, purpose, message: 'Test call from RankScope' }, { source: 'test', actor: req.actor, test: true });
+    const { phone, name, category, purpose, pincode } = req.body ?? {};
+    // With a call purpose the test rings as that list would be called: its opening line and its brief; with a
+    // PIN code, in the language a lead from there would hear
+    const result = await receiveEnquiry(site, { phone, name, category, purpose, pincode, message: 'Test call from RankScope' }, { source: 'test', actor: req.actor, test: true });
     res.json({ ...result, call: result.callId ? await getCall(site, result.callId) : null });
   },
 

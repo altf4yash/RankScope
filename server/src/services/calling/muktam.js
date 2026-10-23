@@ -1,5 +1,6 @@
 import { config } from '../../config/index.js';
 import { assertPublicUrl } from '../../utils/ssrf.js';
+import { CALL_LANGUAGES } from './locale.js';
 import { OUTCOMES } from './rules.js';
 
 /**
@@ -22,16 +23,22 @@ export const isMuktamConfigured = () => Boolean(config.calling.muktamApiKey && c
  * The request body for one call. Pure. The agent's greeting reads {{customer_name}} and {{intro_line}}
  * (calling/intro.js: why we are calling, from where the enquiry came from); {{insurance_type}} stays for
  * prompts that use it, {{call_brief}} carries a call purpose, and {{call_id}} comes back in the Webhook node.
+ * {{agent_name}} is the name for this call's voice and language, and {{call_language}} the language it opens in
+ * (calling/locale.js): Muktam cannot change a voice per call, but it can take both of these.
  */
-export function muktamRequest({ phone, callId, name, category, introLine = '', brief = '' }) {
+export function muktamRequest({ phone, callId, name, category, introLine = '', brief = '', language = null, agentName = '' }) {
   const digits = String(phone ?? '').replace(/\D/g, '');
+  const code = CALL_LANGUAGES[language] ? language : CALL_LANGUAGES[config.calling.muktamLanguage] ? config.calling.muktamLanguage : 'en';
   return {
     phone_number: `+91${digits.slice(-10)}`,
-    // The language Muktam listens for first (Settings → AI calling); it follows the customer from there
-    language: config.calling.muktamLanguage || 'en',
+    // The language Muktam listens for first: the call's own (from the PIN code), else Settings → AI calling;
+    // it follows the customer from there
+    language: code,
     initial_context: {
       call_id: String(callId),
       customer_name: name || '',
+      agent_name: agentName || '',
+      call_language: CALL_LANGUAGES[code],
       insurance_type: category || '',
       intro_line: introLine || '',
       // A call purpose's brief (rules.js callBrief), empty for an enquiry: the agent's prompt follows
@@ -55,7 +62,7 @@ export async function placeMuktamCall(input, { fetchImpl = fetch } = {}) {
   if (!isMuktamConfigured()) return { ok: false, ambiguous: false, error: 'Muktam is not set up (Settings → AI calling: Muktam API key and agent ID).' };
   let res;
   try {
-    res = await fetchImpl(`${BASE}/api/v1/public/agent/${encodeURIComponent(muktamAgentFor(input.voice))}`, {
+    res = await fetchImpl(`${BASE}/api/v1/public/agent/${encodeURIComponent(input.agentId || muktamAgentFor(input.voice))}`, {
       method: 'POST',
       headers: { 'x-api-key': config.calling.muktamApiKey, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(muktamRequest(input)),

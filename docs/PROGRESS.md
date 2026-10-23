@@ -1527,3 +1527,12 @@ proposed and not built.
   Display and Fredoka bundled). First paid test ($0.105): both posts agency-level; a left-out badge label is now a note,
   not a redraw, and a code-lettered picture draws no divider. The fal bill: 39 Nano Banana Pro images ($5.85) from the
   old automatic fallback (removed 2026-10-22) cost more than 97 Seedream ones ($3.40). 892 tests pass; client builds.
+- **2026-10-23 (Who calls: voice, name and language):** AI calling → Settings → Voice, name and language. The voice stays
+  the opposite of the customer's (built 2026-10-16); the business lists its agent names (e.g. 4 female, 4 male), each with
+  its voice, the customer groups it suits and its own Muktam agent; a cached AI guess from the customer's full name picks
+  the name (`calling/persona.js`; the guess is never stored or shown) and the call goes through that name's agent, sent as
+  `{{agent_name}}`; with "Open in the customer's regional language" on, the lead's PIN code picks the language
+  (`calling/locale.js`: India Post prefixes, metros in English, only ticked languages), sent as Muktam's `language` and
+  `{{call_language}}`. The call shows the name and "Opened in … (why)"; a test call takes a PIN code. Backend
+  `feature/calling-pincode` sends `pincode` with each enquiry. Muktam: greeting with `{{agent_name}}` and the language line
+  (Setup step 1) in every agent copy.

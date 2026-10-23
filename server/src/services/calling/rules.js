@@ -1,4 +1,6 @@
 import { isValidTime, offsetMinutes, utcToZoned, zonedToUtc } from '../marketing/publishing/time.js';
+import { REGIONAL_LANGUAGES, pinCode } from './locale.js';
+import { parsePersonas } from './persona.js';
 
 /**
  * The AI calling agent's decisions, in code. Pure.
@@ -44,6 +46,10 @@ export const DEFAULT_PROFILE = Object.freeze({
   // Call purposes (2026-10-19): what an uploaded list is called about when it is not an enquiry, e.g. a vet
   // clinic partnership. Written once here, picked in the panel's upload dialog, sent to the agent as its brief
   purposes: [],
+  // Who calls (2026-10-23): the business's agent names, each with its voice, the customer groups it suits and its own
+  // Muktam agent (persona.js), sent as {{agent_name}}; and the language a call opens in, from the PIN code (locale.js)
+  agentPersonas: [],
+  localLanguage: { enabled: false, languages: [], metroPrefixes: [] },
 });
 
 /** At most this many saved purposes per site, each with these limits. */
@@ -66,6 +72,7 @@ export function resolveProfile(stored = {}) {
   merged.hours = { ...base.hours, ...(stored?.hours ?? {}) };
   merged.followups = { ...base.followups, ...(stored?.followups ?? {}) };
   merged.advisorAlerts = { ...base.advisorAlerts, ...(stored?.advisorAlerts ?? {}) };
+  merged.localLanguage = { ...base.localLanguage, ...(stored?.localLanguage ?? {}) };
   return merged;
 }
 
@@ -110,6 +117,25 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
   if (problem) return { error: problem };
 
   if (has('agentName')) next.agentName = clip(body.agentName, 40);
+  if (has('agentPersonas')) {
+    const parsed = parsePersonas(body.agentPersonas);
+    if (parsed.error) return { error: parsed.error };
+    next.agentPersonas = parsed.personas;
+    // The single name the older engine (our own voice agent) reads: the female name for everyone else, else the first
+    const everyone = parsed.personas.find((persona) => persona.voice === 'female' && !persona.groups.length) ?? parsed.personas[0];
+    if (everyone) next.agentName = everyone.name;
+  }
+  if (has('localLanguage')) {
+    const given = body.localLanguage ?? {};
+    const languages = [...new Set((Array.isArray(given.languages) ? given.languages : []).filter((code) => REGIONAL_LANGUAGES.includes(code)))];
+    const prefixes = (Array.isArray(given.metroPrefixes) ? given.metroPrefixes : String(given.metroPrefixes ?? '').split(/[\s,]+/))
+      .map((value) => String(value).trim())
+      .filter(Boolean);
+    const bad = prefixes.find((prefix) => !/^[1-9]\d{2}$/.test(prefix));
+    if (bad) return { error: `"${bad}" is not a PIN prefix: metro cities are the first three digits of their PIN code, e.g. 400 for Mumbai.` };
+    next.localLanguage = { enabled: Boolean(given.enabled), languages, metroPrefixes: [...new Set(prefixes)].slice(0, 40) };
+  }
+
   if (has('categories')) next.categories = [...new Set((Array.isArray(body.categories) ? body.categories : []).map((value) => clip(value, 80).toLowerCase()).filter(Boolean))].slice(0, 30);
   if (has('fallbackLine')) {
     const line = clip(body.fallbackLine, 300);
@@ -481,6 +507,8 @@ export function parseEnquiry(body = {}) {
       ['title', clip(pick('title'), 190)],
       ['reference', clip(pick('reference', 'reference_name', 'lead_by'), 100)],
       ['salutation', clip(pick('salutation', 'title_prefix'), 10)],
+      // Where they are: the language the call opens in can follow it (locale.js)
+      ['pincode', pinCode(pick('pincode', 'pin_code', 'pin', 'postal_code', 'zip'))],
       // A saved call purpose's id (Calling → Settings → Call purposes), chosen in the panel's upload dialog
       ['purpose', clip(pick('purpose', 'purpose_id', 'purposeId'), 40)],
     ].filter(([, value]) => value),

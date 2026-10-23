@@ -824,8 +824,16 @@ client/src/
   enquiry came from (`context.source`: form | website-request | website-journey | upload/agent with `reference`). The rules
   still make it say it is an AI whenever asked and never claim to be a person; keep that. With a second Muktam agent set
   (`calling.muktamAgentIdMale`), a name that reads as a woman's gets the male voice: a salutation wins, else a cached AI guess
-  from the first name, "unknown" → the main agent. Nothing else may be inferred from a name (a religion-based persona was
-  asked for and declined: profiling). What was chosen is kept in `calling_calls.context` (migration 026).
+  from the first name, "unknown" → the main agent. What was chosen is kept in `calling_calls.context` (migration 026).
+  **The agent's name (2026-10-23, `calling/persona.js`, the business's decision after being told the risks):** the business
+  lists its names (`agentPersonas`: name, voice, the customer groups it suits in its own words, its own Muktam agent ID), e.g.
+  4 female and 4 male voices. A cached AI guess reads the customer's full name against those groups (`guessGroup`, "unknown"
+  when unsure) and `pickPersona` takes the voice's name for that group, else its no-group name. **The guessed group is used for
+  that choice only: never stored, shown, logged or said**; only `agentName`/`agentId` go on the call. A name with an agent ID
+  is dialled through that agent (Muktam cannot switch a voice per call, so a voice is a workflow copy; the name is
+  `{{agent_name}}`). **Language from the PIN code** (`calling/locale.js`) when `localLanguage` is on: India Post prefixes →
+  region → language, only the ticked ones, metros (first three PIN digits) in English; sent as Muktam's `language` and
+  `{{call_language}}`. The backend sends `pincode` with each enquiry.
   The panel's backend sends `source` with each enquiry: its website-leads work (`services/websiteLeads.js`) adds sales
   support tickets and website journeys left 30 minutes unfinished (`/api/applications`, built there) to `quotes`.
   **Uploads and agents' leads wait for a free line** (2026-10-16): the panel's Upload Excel (only with "Call these leads with
