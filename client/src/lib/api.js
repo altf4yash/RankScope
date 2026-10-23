@@ -283,6 +283,11 @@ export const api = {
   uploadBrandMusic: (id, file, { mood = 'warm', source = '', licence = '' } = {}, onProgress) =>
     uploadFile(`/sites/${id}/marketing/brand-kit/music?${new URLSearchParams({ mood, source, licence })}`, file, onProgress),
   uploadBrandLogo: (id, file, onProgress) => uploadFile(`/sites/${id}/marketing/brand-kit/logo`, file, onProgress),
+  /** Reference designs: agency posts the brand chose, each read once into its design recipe (~2¢ each) */
+  designReferences: (id) => request(`/sites/${id}/marketing/brand-kit/references`).then((data) => data.references),
+  addDesignReference: (id, file, onProgress) => uploadFile(`/sites/${id}/marketing/brand-kit/references`, file, onProgress).then((data) => data.reference),
+  addDesignReferenceLink: (id, url) => request(`/sites/${id}/marketing/brand-kit/references/link`, { method: 'POST', body: JSON.stringify({ url }) }).then((data) => data.reference),
+  removeDesignReference: (id, refId) => request(`/sites/${id}/marketing/brand-kit/references/${refId}`, { method: 'DELETE' }).then((data) => data.references),
   /** A sample card in the (unsaved) kit, as an object URL to show in an <img>; revoke it when done. */
   previewBrandKit: async (id, body) => {
     const res = await fetch(`/api/sites/${id}/marketing/brand-kit/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -296,6 +301,18 @@ export const api = {
   premiumVoices: (id) => request(`/sites/${id}/marketing/premium/voices`),
   // The media agent again, now, for a piece it could not finish: { mediaAgent, media }
   retryAutoMedia: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/auto-media`, { method: 'POST', body: '{}' }),
+  /** The Manual tab: polished prompts for making the piece's pictures and video by hand (one AI call) */
+  writeManualPrompts: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/manual-prompts`, { method: 'POST', body: '{}' }).then((data) => data.content),
+  /** A hand-made picture or video for one slot; `brand` adds the logo and contact strip (and a slide's text) */
+  uploadManualMedia: (id, contentId, index, file, { brand = false } = {}, onProgress) =>
+    uploadFile(`/sites/${id}/marketing/content/${contentId}/manual/${index}/upload${brand ? '?brand=1' : ''}`, file, onProgress).then((data) => data.content),
+  /** The Manual tab's video: a person's own clip for one scene, taking it off, and joining them into the video */
+  uploadSceneClip: (id, contentId, number, file, onProgress) => uploadFile(`/sites/${id}/marketing/content/${contentId}/manual/scene/${number}/upload`, file, onProgress).then((data) => data.content),
+  removeSceneClip: (id, contentId, number) => request(`/sites/${id}/marketing/content/${contentId}/manual/scene/${number}`, { method: 'DELETE' }).then((data) => data.content),
+  makeManualVideo: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/manual/video`, { method: 'POST', body: '{}' }).then((data) => data.job),
+  /** A picture dragged in from another tab, fetched by its link */
+  manualFromLink: (id, contentId, index, url, { brand = false } = {}) =>
+    request(`/sites/${id}/marketing/content/${contentId}/manual/${index}/link`, { method: 'POST', body: JSON.stringify({ url, brand }) }).then((data) => data.content),
   /** A kept AI design (paid for, passed or refused by the check) goes on the piece */
   useDesignOption: (id, contentId, optionId) => request(`/sites/${id}/marketing/content/${contentId}/design-options/${optionId}/use`, { method: 'POST', body: '{}' }),
   startVideo: (id, contentId, body = {}) => request(`/sites/${id}/marketing/content/${contentId}/video`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.job),

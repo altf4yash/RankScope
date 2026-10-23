@@ -18,6 +18,7 @@ import { PlatformBadge } from './PlanCalendar';
 import { LOCKED_STATUSES, MediaList, PublishingHistory, ReachSection, scriptSlotShown, WorkflowPanel } from './PublishPanel';
 import { VisualsPanel } from './VisualsPanel';
 import { DesignOptions } from './DesignOptions';
+import { ManualMaker } from './ManualMaker';
 import { PlatformPreview, previewKind } from './PlatformPreview';
 import { hasVideoScript, VideoMaker } from './VideoMaker';
 import { confirmAction } from '@/components/confirm';
@@ -522,6 +523,7 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                     <TabsList className="h-8">
                       <TabsTrigger value="preview" className="text-[13px]">Preview</TabsTrigger>
                       {editable && <TabsTrigger value="edit" className="text-[13px]">Edit</TabsTrigger>}
+                      {spec?.route === 'social' && <TabsTrigger value="manual" className="text-[13px]">Manual</TabsTrigger>}
                       <TabsTrigger value="review" className="text-[13px]">
                         AI review {content.quality ? `(${content.quality.score})` : ''}
                       </TabsTrigger>
@@ -547,6 +549,7 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                     <ReachSection reach={view.reach} last={content.quality?.reach} />
                   </div>
                 )}
+                {tab === 'manual' && spec?.route === 'social' && <ManualMaker key={content.id} siteId={siteId} content={content} editable={editable} onChanged={refresh} />}
                 {tab === 'history' && <History siteId={siteId} contentId={content.id} versions={view.versions} />}
                 {tab === 'publishing' && <PublishingHistory view={view} />}
 

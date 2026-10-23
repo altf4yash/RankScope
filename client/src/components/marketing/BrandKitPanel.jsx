@@ -9,13 +9,14 @@ import { useBlockedReason } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { PremiumKitSection, usePremiumStatus, VoiceChoice } from './PremiumKitSection';
 import { MusicLibrarySection } from './MusicLibrarySection';
+import { ReferenceDesigns } from './ReferenceDesigns';
 import { confirmAction } from '@/components/confirm';
 import { useAssistantFields, useDataChanged } from '@/lib/assistant';
 
 /**
- * Brand → Brand kit (M8), in four tabs: Look (logo, colours, fonts; the preview is drawn by the server from
+ * Brand → Brand kit (M8), in five tabs: Look (logo, colours, fonts; the preview is drawn by the server from
  * the unsaved kit, with the code that draws the real slides and cards), Automatic media, Video (voice, captions,
- * music) and Premium (the paid budget).
+ * music), Premium (the paid budget) and Design references (agency posts the designs follow; saved on their own).
  */
 
 const COLORS = [
@@ -31,6 +32,7 @@ const SECTIONS = [
   { id: 'auto', label: 'Automatic media' },
   { id: 'video', label: 'Video' },
   { id: 'premium', label: 'Premium' },
+  { id: 'references', label: 'Design references' },
 ];
 const field = 'h-8 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-[13px]';
 const editable = (kit) => ({
@@ -585,6 +587,8 @@ export function BrandKitPanel({ siteId }) {
           />
         </div>
       )}
+
+      {section === 'references' && <ReferenceDesigns siteId={siteId} />}
 
       {section === 'premium' && (
         <div className="max-w-3xl p-4">

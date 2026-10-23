@@ -37,6 +37,8 @@ function shell({ width, height, assets, body, background, ink }) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face { font-family: 'Heading'; src: url(${assets.fonts.heading}) format('woff2'); font-weight: 100 900; }
 @font-face { font-family: 'Body'; src: url(${assets.fonts.body}) format('woff2'); font-weight: 100 900; }
+${assets.fonts.serif ? `@font-face { font-family: 'Serif'; src: url(${assets.fonts.serif}) format('woff2'); font-weight: 400 900; }` : ''}
+${assets.fonts.rounded ? `@font-face { font-family: 'Rounded'; src: url(${assets.fonts.rounded}) format('woff2'); font-weight: 300 700; }` : ''}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: ${width}px; height: ${height}px; overflow: hidden; }
 body { background: ${background}; color: ${ink}; font-family: 'Body', sans-serif; -webkit-font-smoothing: antialiased; }
@@ -349,6 +351,103 @@ export function designLayout({ width, height }, { logo = false, footer = false, 
   return { pad, logoH, top, footH, footGap, bottom, panelH, art, reserved };
 }
 
+/** The mean detail and brightness of a detail map's cells inside a box in pixels. Pure. */
+function regionOf(map, { width, height }, box) {
+  const cells = [];
+  for (let row = 0; row < map.rows; row += 1) {
+    for (let col = 0; col < map.cols; col += 1) {
+      const x = ((col + 0.5) / map.cols) * width;
+      const y = ((row + 0.5) / map.rows) * height;
+      if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) cells.push(row * map.cols + col);
+    }
+  }
+  const mean = (list) => (cells.length ? cells.reduce((sum, at) => sum + (list?.[at] ?? 0), 0) / cells.length : 0);
+  return { detail: mean(map.values), light: mean(map.light) };
+}
+
+/**
+ * Where code letters a headline on a picture drawn without words (found 2026-10-22: Seedream misspelt "crackers" as
+ * "spackers" and "diyas" as "divas", and a redraw misspelt them again): the calmest of the top band under the logo,
+ * the band above the contact strip (not on a slide, whose text card is there) or, on a landscape picture, a side,
+ * from the picture's own detail map; `tone` is the ink that reads on it ('dark' on a light area, 'light' on a dark
+ * one). Pure.
+ */
+export function letteringPlacement(size, { logo = false, footer = false, panel = false } = {}, map) {
+  const { width, height } = size;
+  const px = (n) => Math.round((n * width) / 1080);
+  const layout = designLayout(size, { logo, footer, panel });
+  const landscape = width > height * 1.1;
+  const pad = layout.pad;
+  const band = Math.round(height * 0.3);
+  const candidates = landscape
+    ? [
+        { at: 'left', box: { x: pad, y: layout.top, w: Math.round(width * 0.5), h: height - layout.top - layout.bottom } },
+        { at: 'right', box: { x: Math.round(width * 0.5) - pad, y: layout.top, w: Math.round(width * 0.5), h: height - layout.top - layout.bottom } },
+      ]
+    : [
+        { at: 'top', box: { x: pad, y: layout.top + px(8), w: width - pad * 2, h: band } },
+        ...(panel ? [] : [{ at: 'bottom', box: { x: pad, y: height - layout.bottom - band - px(8), w: width - pad * 2, h: band } }]),
+      ];
+  const scored = candidates.map((candidate) => ({ ...candidate, ...(map ? regionOf(map, size, candidate.box) : { detail: 0, light: 255 }) }));
+  const best = scored.reduce((winner, candidate) => (candidate.detail < winner.detail - 1 ? candidate : winner));
+  return { at: best.at, box: best.box, tone: best.light >= 140 ? 'dark' : 'light' };
+}
+
+/** The small icons a lettered headline's divider can carry (the art director's `ornament`). */
+export const ORNAMENTS = {
+  paw: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><ellipse cx="12" cy="16.2" rx="4.6" ry="3.9"/><ellipse cx="5.4" cy="10.6" rx="2" ry="2.5"/><ellipse cx="9.4" cy="6.4" rx="2" ry="2.6"/><ellipse cx="14.6" cy="6.4" rx="2" ry="2.6"/><ellipse cx="18.6" cy="10.6" rx="2" ry="2.5"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 5.3 3.2 1.7-2 3.2-3.2 5.3-3.2 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg>',
+  star: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>',
+  leaf: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5C10 3.5 4 9 4 16c0 1.5.3 2.8.8 4l1.6-1.3C9 13 13 10 17 8.5c-4 2.4-7.3 6.2-9 11.2 1.2.5 2.5.8 4 .8 7 0 8.5-8 8.5-17z"/></svg>',
+  sparkle: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M12 1.5c.7 5.2 3.3 7.8 8.5 8.5-5.2.7-7.8 3.3-8.5 8.5-.7-5.2-3.3-7.8-8.5-8.5 5.2-.7 7.8-3.3 8.5-8.5z"/><path d="M19 15.5c.3 2.2 1.3 3.2 3.5 3.5-2.2.3-3.2 1.3-3.5 3.5-.3-2.2-1.3-3.2-3.5-3.5 2.2-.3 3.2-1.3 3.5-3.5z"/></svg>',
+};
+
+/**
+ * A short greeting set as an agency does ("Happy" small and light over a big bold "Dussehra"): the lead words and
+ * the big word(s), or null when the headline is too long to stack and is set as one two-tone headline. Pure.
+ */
+export function stackParts(heading) {
+  const parts = headlineParts(heading);
+  if (parts.length === 2 && !parts[0].mark && parts[1].mark) {
+    const lead = parts[0].text.trim();
+    if (lead && lead.split(' ').length <= 3 && parts[1].text.trim().split(' ').length <= 3) return { lead, big: parts[1].text.trim() };
+    return null;
+  }
+  const words = String(heading ?? '').replace(/\*/g, '').replace(/\s+/g, ' ').trim().split(' ');
+  if (words.length < 2 || words.length > 3) return null;
+  return { lead: words.slice(0, -1).join(' '), big: words[words.length - 1] };
+}
+
+/**
+ * A code-lettered headline (and line under it), fitted to its box, set like an agency's (the user, 2026-10-23: the
+ * agency posts set "Happy" light over a big bold serif "Dussehra", a short divider with a paw, the line in a regular
+ * weight). `style` is the art director's: 'serif' for a festival or greeting (a light lead word over a big coloured
+ * word when the headline is short: stackParts), 'rounded' for a playful hook, 'sans' (the brand's heading font) for
+ * tips and numbers; `ornament` a small icon on the divider, or 'none'. Pure.
+ */
+function letteringHtml({ kit, u, lettering }) {
+  const { box, tone, heading, sub = '', style = 'sans', ornament = 'none' } = lettering;
+  const { primary, accent, dark } = kit.colors;
+  const onLight = tone === 'dark';
+  const rest = onLight ? (contrast('#ffffff', primary) >= 3 ? primary : dark) : '#ffffff';
+  const mark = onLight ? markColor({ ...kit.colors, light: '#ffffff' }) : contrast('#1a1a1a', accent) >= 3 ? accent : '#ffd166';
+  const shadow = onLight ? 'text-shadow:0 0 18px rgba(255,255,255,.65)' : 'text-shadow:0 2px 14px rgba(0,0,0,.5)';
+  const family = { serif: "'Serif', serif", rounded: "'Rounded', sans-serif" }[style] ?? "'Heading', sans-serif";
+  const weight = { serif: 800, rounded: 600 }[style] ?? 800;
+  const stack = style === 'serif' ? stackParts(heading) : null;
+  const title = stack
+    ? `<span style="display:block;font-size:.5em;font-weight:500;color:${rest}">${escape(stack.lead)}</span><span style="display:block;color:${mark}">${escape(stack.big)}</span>`
+    : headlineParts(heading).map((part) => `<span style="color:${part.mark ? mark : rest}">${escape(part.text)}</span>`).join('');
+  const icon = ORNAMENTS[ornament];
+  const rule = `<span style="flex:1;height:2px;border-radius:2px;background:${rest};opacity:.55"></span>`;
+  const divider = icon ? `<div style="display:flex;align-items:center;gap:.45em;width:5.5em;margin-top:.55em;color:${mark};font-size:.8em">${rule}${icon}${rule}</div>` : '';
+  return `<div class="text" data-fit=".45" style="position:absolute;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;font-size:${u(46)};justify-content:flex-start"><div class="inner">
+    <h1 class="heading" data-trim style="font-family:${family};font-size:${stack ? '3em' : '2.3em'};font-weight:${weight};line-height:${stack ? '1' : '1.04'};letter-spacing:${style === 'serif' ? '0' : '-0.02em'};${shadow}">${title}</h1>
+    ${divider}
+    ${sub ? `<p class="copy" data-optional style="font-size:.82em;margin-top:.55em;font-weight:500;line-height:1.35;max-width:24em;color:${onLight ? dark : '#ffffff'};${shadow}">${escape(sub)}</p>` : ''}
+  </div></div>`;
+}
+
 /** Where the logo, the slide number and the contact bar go when nothing says otherwise. */
 export const DEFAULT_PLACE = { logo: { align: 'left', scale: 1, tagline: true }, counter: 'right', bar: 'full' };
 
@@ -459,7 +558,7 @@ export function designBackground(kit) {
  * slide's number ("2/4") and its body text on a panel. `art` is a data URI; `place` is where the logo, number and
  * contact bar go (brandPlacement). Pure.
  */
-export function designedHtml({ kit, size, assets, art, body = '', counter = '', place = DEFAULT_PLACE }) {
+export function designedHtml({ kit, size, assets, art, body = '', counter = '', place = DEFAULT_PLACE, lettering = null }) {
   const { width, height } = size;
   const u = unit(width);
   const px = (n) => Math.round((n * width) / 1080);
@@ -499,7 +598,7 @@ export function designedHtml({ kit, size, assets, art, body = '', counter = '', 
     assets,
     background: light,
     ink: dark,
-    body: `<div class="canvas">${artwork}${logo}${number}${panel}${hasFooter(kit) ? contactBar(kit, u, layout, inBar ? 'full' : place?.bar ?? 'full', barLogo) : ''}</div>`,
+    body: `<div class="canvas">${artwork}${lettering ? letteringHtml({ kit, u, lettering }) : ''}${logo}${number}${panel}${hasFooter(kit) ? contactBar(kit, u, layout, inBar ? 'full' : place?.bar ?? 'full', barLogo) : ''}</div>`,
   });
 }
 

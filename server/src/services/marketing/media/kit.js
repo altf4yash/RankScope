@@ -14,7 +14,12 @@ export const FONTS = {
   outfit: { label: 'Outfit', file: 'outfit.woff2' },
   'plus-jakarta-sans': { label: 'Plus Jakarta Sans', file: 'plus-jakarta-sans.woff2' },
   geist: { label: 'Geist', file: 'geist.woff2' },
+  'playfair-display': { label: 'Playfair Display (serif)', file: 'playfair-display.woff2' },
+  fredoka: { label: 'Fredoka (rounded)', file: 'fredoka.woff2' },
 };
+
+/** The type styles code letters a headline in (the art director's `typeStyle`) and the font each uses. */
+export const TYPE_STYLES = { serif: 'playfair-display', rounded: 'fredoka' };
 
 /**
  * The kit's colours. `primary` fills bold slides and badges, `accent` marks highlights, `dark` is

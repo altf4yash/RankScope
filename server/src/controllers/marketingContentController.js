@@ -56,7 +56,12 @@ export const marketingContentController = {
       // A video being made shows its progress on the piece's row, the piece open or not
       content: content.map((row) => {
         const video = videoJob(row.id);
-        return video && ['queued', 'running'].includes(video.status) ? { ...row, video: { status: video.status, step: video.step, progress: video.progress } } : row;
+        if (video && ['queued', 'running'].includes(video.status)) return { ...row, video: { status: video.status, step: video.step, progress: video.progress } };
+        // The media agent drawing a picture or slides shows on the row too (found 2026-10-22: only the open piece said
+        // "Being made"); 45 minutes, as the screen and the media task treat an older "working" as interrupted
+        const agent = row.mediaAgent;
+        const working = agent?.status === 'working' && Date.now() - Date.parse(agent.at ?? 0) < 45 * 60_000;
+        return working ? { ...row, making: { kind: agent.kind ?? 'card' } } : row;
       }),
       spent: await contentSpend(site),
       // How many pieces are in each status, whatever the filter: the screen shows a rare status's tab

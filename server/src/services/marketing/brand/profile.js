@@ -202,6 +202,10 @@ export function parseContentPreferences(value) {
     ).filter(Boolean),
     topicsToPrioritize: list(prefs.topicsToPrioritize, 'contentPreferences.topicsToPrioritize', { maxItems: 20, maxLength: 120 }),
     topicsToAvoid: list(prefs.topicsToAvoid, 'contentPreferences.topicsToAvoid', { maxItems: 20, maxLength: 120 }),
+    // The reference category (the senior's proposal, 2026-10-22: motor and health posts should still carry the pet
+    // brand): posts on other categories carry it in this share, chosen by code (planning/blend.js)
+    referenceCategory: text(prefs.referenceCategory, 'contentPreferences.referenceCategory', 60),
+    referenceShare: integer(prefs.referenceShare, 'contentPreferences.referenceShare', { min: 0, max: 100 }),
   };
 }
 

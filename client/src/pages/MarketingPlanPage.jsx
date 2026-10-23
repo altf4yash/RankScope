@@ -4,6 +4,7 @@ import { AlertTriangle, CalendarDays, Loader2, Telescope, Wand2 } from 'lucide-r
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CampaignsPanel } from '@/components/marketing/CampaignsPanel';
@@ -63,6 +64,8 @@ function SitePlan({ siteId, sites }) {
   const [runId, setRunId] = useState(null);
   const [run, setRun] = useState(null);
   const [weeks, setWeeks] = useState(1);
+  // A theme or direction for the whole plan ("Forest + Pet"): every idea, piece and picture follows it
+  const [theme, setTheme] = useState('');
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
@@ -139,7 +142,10 @@ function SitePlan({ siteId, sites }) {
   const plan = async ({ replace = false } = {}) => {
     setBusy(replace ? 'regenerate' : 'plan');
     try {
-      const body = replace && view ? { weekStart: view.plan.periodStart, weeks: Math.round((new Date(view.plan.periodEnd) - new Date(view.plan.periodStart)) / 6048e5) || 1, replace: true } : { weeks };
+      const body =
+        replace && view
+          ? { weekStart: view.plan.periodStart, weeks: Math.round((new Date(view.plan.periodEnd) - new Date(view.plan.periodStart)) / 6048e5) || 1, replace: true, theme: theme.trim() || view.plan.theme || null }
+          : { weeks, theme: theme.trim() || null };
       const result = await api.generatePlan(siteId, body);
       toast.success(`Planned ${result.items.length} posts for ${periodLabel(result.plan)}`);
       for (const warning of result.plan.warnings ?? []) toast.warning(warning);
@@ -178,6 +184,14 @@ function SitePlan({ siteId, sites }) {
             {busy === 'research' ? <Loader2 className="size-3.5 animate-spin" /> : <Telescope className="size-3.5" />}
             Run research
           </Button>
+          <Input
+            aria-label="Theme for the plan (optional)"
+            placeholder="Theme (optional), e.g. Forest + Pet"
+            value={theme}
+            maxLength={300}
+            onChange={(event) => setTheme(event.target.value)}
+            className="h-8 w-full text-[13px] sm:w-64"
+          />
           <div className="flex items-center">
             <select
               aria-label="Weeks to plan"

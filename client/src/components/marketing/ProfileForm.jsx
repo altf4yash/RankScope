@@ -64,6 +64,8 @@ const toForm = (profile) => ({
   hashtags: toCommas(profile.contentPreferences?.hashtags),
   topicsToPrioritize: toLines(profile.contentPreferences?.topicsToPrioritize),
   topicsToAvoid: toLines(profile.contentPreferences?.topicsToAvoid),
+  referenceCategory: profile.contentPreferences?.referenceCategory ?? '',
+  referenceShare: profile.contentPreferences?.referenceShare == null ? '' : String(profile.contentPreferences.referenceShare),
   regulator: profile.compliance?.regulator ?? '',
   disclaimers: toLines(profile.compliance?.disclaimers),
   bannedClaims: toLines(profile.compliance?.bannedClaims),
@@ -154,6 +156,8 @@ const toPatch = (form) => ({
     hashtags: fromCommas(form.hashtags),
     topicsToPrioritize: fromLines(form.topicsToPrioritize),
     topicsToAvoid: fromLines(form.topicsToAvoid),
+    referenceCategory: form.referenceCategory.trim() || null,
+    referenceShare: form.referenceShare === '' ? null : Number(form.referenceShare),
   },
   compliance: {
     regulator: form.regulator || null,
@@ -260,6 +264,8 @@ export function ProfileForm({ profile, options, suggestion, onSave }) {
     text('ctas', 'Calls to action (one per line)', 1000),
     text('topicsToPrioritize', 'Topics to prioritise (one per line)', 2000),
     text('topicsToAvoid', 'Topics to avoid (one per line)', 2000),
+    text('referenceCategory', 'Reference category (carried in posts about other categories)', 60),
+    text('referenceShare', 'Share of those posts that carry it (a whole number of percent, 0 to 100)', 3),
     text('regulator', 'Regulator', 120),
     text('disclaimers', 'Disclaimers (one per line)', 2000),
     text('bannedClaims', 'Banned claims (one per line)', 2000),
@@ -473,6 +479,24 @@ export function ProfileForm({ profile, options, suggestion, onSave }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <AreaField id="topicsToPrioritize" label="Topics to prioritise" value={form.topicsToPrioritize} onChange={set('topicsToPrioritize')} rows={3} />
             <AreaField id="topicsToAvoid" label="Topics to avoid" value={form.topicsToAvoid} onChange={set('topicsToAvoid')} rows={3} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              id="referenceCategory"
+              label="Reference category"
+              value={form.referenceCategory}
+              onChange={set('referenceCategory')}
+              placeholder="Pet"
+              hint="Posts about your other categories also carry this one (e.g. a pet in a motor or health post)."
+            />
+            <TextField
+              id="referenceShare"
+              label="Share of those posts (%)"
+              value={form.referenceShare}
+              onChange={(value) => set('referenceShare')(String(value ?? '').replace(/\D/g, '').slice(0, 3))}
+              placeholder="30"
+              hint="The planner picks which posts, spread across the plan. Empty or 0 turns it off."
+            />
           </div>
         </FormSection>
 

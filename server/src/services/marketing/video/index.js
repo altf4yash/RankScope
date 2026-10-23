@@ -64,7 +64,7 @@ export function _useVideoServices(overrides) {
  * default applies only when its service is set up. Premium is estimated and checked against the month's
  * budget here, so an over-budget video is refused at once rather than failing half-way.
  */
-export async function startVideo(site, contentId, actor, { voice, captions, hook, music, onFinish = null } = {}) {
+export async function startVideo(site, contentId, actor, { voice, captions, hook, music, onFinish = null, ownClips = null } = {}) {
   const { row } = await editableContent(site, contentId);
   const plan = videoPlan(row, { categories: site.categories ?? [] });
   const running = jobs.get(contentId);
@@ -80,7 +80,9 @@ export async function startVideo(site, contentId, actor, { voice, captions, hook
   let withCaptions = captions === undefined ? kit.videoCaptions !== false : Boolean(captions);
   // A silent video without captions would say nothing
   if (voiceSkipped) withCaptions = true;
-  const withHook = hook === undefined ? Boolean(kit.videoHookClip) && isFalConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(hook);
+  // A person's own opening clip (the Manual tab) is the opening: no paid AI clip in its place
+  const ownOpening = Boolean(ownClips?.[plan.scenes[0]?.index]);
+  const withHook = ownOpening ? false : hook === undefined ? Boolean(kit.videoHookClip) && isFalConfigured() && kit.premiumMonthlyUsd > 0 : Boolean(hook);
   // Music: a track from the site's own library (free), or an original one by ElevenLabs (paid)
   const musicSource = musicSourceFor(kit, music, { eleven: isElevenConfigured() && kit.premiumMonthlyUsd > 0, fal: isFalConfigured() && kit.premiumMonthlyUsd > 0 });
   if (musicSource === 'missing') throw new HttpError(409, 'Background music needs tracks in the music library (Brand → Brand kit → Video → Music for videos), or the fal.ai or ElevenLabs key and a premium budget.');
@@ -116,7 +118,7 @@ export async function startVideo(site, contentId, actor, { voice, captions, hook
       estimateUsd = unvoiced;
     }
   }
-  const job = { id: randomUUID(), contentId, status: 'queued', step: 'Waiting for the video before it', progress: 0, error: null, startedAt: new Date().toISOString(), finishedAt: null, voice: withVoice, autoVoice, voiceSkipped, captions: withCaptions, hook: withHook, music: withMusic, musicSource, track, estimateUsd, spentUsd: 0, onFinish };
+  const job = { id: randomUUID(), contentId, status: 'queued', step: 'Waiting for the video before it', progress: 0, error: null, startedAt: new Date().toISOString(), finishedAt: null, voice: withVoice, autoVoice, voiceSkipped, captions: withCaptions, hook: withHook, music: withMusic, musicSource, track, estimateUsd, spentUsd: 0, onFinish, ownClips: ownClips ?? {} };
   jobs.set(contentId, job);
   queue = queue.then(() => run(job, site, contentId, plan, actor)).catch(() => {});
   return publicJob(job);
@@ -284,7 +286,9 @@ async function run(job, site, contentId, plan, actor) {
         job.voiceSkipped = err.message.replace(/\.$/, '');
       }
     }
-    const chosen = await pickScenes(site, contentId, plan, kit, actor, { search: services.searchClips, photoSearch: services.searchPhotos, photoDownload: services.downloadPhoto });
+    // Scenes with a person's own clip need no stock search (Pixabay allows ~100 calls a minute)
+    const own = job.ownClips ?? {};
+    const chosen = await pickScenes(site, contentId, { ...plan, scenes: plan.scenes.filter((scene) => !own[scene.index]) }, kit, actor, { search: services.searchClips, photoSearch: services.searchPhotos, photoDownload: services.downloadPhoto });
     // Motion (HyperFrames) for a vertical video when the kit chose it; Standard (ffmpeg) otherwise, and whenever a
     // Motion render fails: both assemble the same gathered scenes, so nothing is fetched or paid for twice
     job.style = videoStyleFor(kit, frame);
@@ -333,7 +337,11 @@ async function run(job, site, contentId, plan, actor) {
       const stillFile = pick.image ? await mediaFile(String(pick.image.url).split('/').pop()) : null;
       // What the scene shows: footage (stock, or the AI opening clip), a still the camera moves over, or the backdrop
       let source;
-      if (job.hook && index === 0) {
+      const mine = own[scene.index];
+      if (mine) {
+        // A person's own clip (the Manual tab): it takes the scene; voice, captions, logo and music are added as usual
+        source = { kind: 'clips', clips: [{ file: mine.file, width: mine.width || frame.width, height: mine.height || frame.height, seconds: duration, length: mine.seconds || duration }] };
+      } else if (job.hook && index === 0) {
         // Premium: the opening scene's footage made by AI from what the scene says is filmed
         step(job, 'Scene 1: the AI opening clip (can take a few minutes)', share(0.6));
         const clipSeconds = Number.parseInt(clipDuration(duration), 10);
@@ -430,7 +438,7 @@ async function run(job, site, contentId, plan, actor) {
           type: base.type || 'video',
           aspectRatio: frame.aspect,
           ...stored,
-          drawn: { template: 'video', style: job.style, ...(job.styleFallback ? { styleFallback: job.styleFallback } : {}), scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, ...(job.voiceSkipped ? { voiceSkipped: job.voiceSkipped } : {}), captions: job.captions, characters, clips: clipIds, photos: stockPhotos, aiScenes, ...(job.music && job.musicSource === 'library' ? { music: { source: 'library', name: job.track.name, mood: job.track.mood, from: job.track.source || null, licenceUrl: job.track.licenceUrl || null } } : {}), ...(job.music && job.musicSource === 'fal' ? { music: { source: 'fal', model: config.media.falMusicModel, mood: job.mood, aiGenerated: true } } : {}), ...(job.hook || (job.music && ['elevenlabs', 'fal'].includes(job.musicSource)) || job.spentUsd ? { premium: { hook: job.hook, music: job.music && ['elevenlabs', 'fal'].includes(job.musicSource), costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
+          drawn: { template: 'video', style: job.style, ...(job.styleFallback ? { styleFallback: job.styleFallback } : {}), scenes: plan.scenes.length, seconds: stored.seconds, voice: job.voice ? kit.voice : null, ...(job.voiceSkipped ? { voiceSkipped: job.voiceSkipped } : {}), captions: job.captions, characters, clips: clipIds, photos: stockPhotos, aiScenes, ...(Object.keys(job.ownClips ?? {}).length ? { ownClips: Object.keys(job.ownClips).length } : {}), ...(job.music && job.musicSource === 'library' ? { music: { source: 'library', name: job.track.name, mood: job.track.mood, from: job.track.source || null, licenceUrl: job.track.licenceUrl || null } } : {}), ...(job.music && job.musicSource === 'fal' ? { music: { source: 'fal', model: config.media.falMusicModel, mood: job.mood, aiGenerated: true } } : {}), ...(job.hook || (job.music && ['elevenlabs', 'fal'].includes(job.musicSource)) || job.spentUsd ? { premium: { hook: job.hook, music: job.music && ['elevenlabs', 'fal'].includes(job.musicSource), costUsd: Number((job.spentUsd ?? 0).toFixed(4)) } } : {}) },
           // An AI-made clip is marked: Meta and YouTube ask for realistic AI media to be labelled
           ...(job.hook || aiScenes ? { aiGenerated: true } : {}),
           ...(clipIds.length || stockPhotos.length ? { credit: { source: 'Pixabay' } } : {}),
