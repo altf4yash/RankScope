@@ -209,6 +209,54 @@ function ItemEditor({ siteId, plan, item, idea, options, onClose, onChanged }) {
   );
 }
 
+/**
+ * The plan's theme: the person's, or the one the agent chose from the evidence (an occasion, the season, a trend).
+ * Editable in place; pieces written after the edit carry the new theme.
+ */
+function PlanTheme({ siteId, plan, readOnly, onChanged }) {
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await api.updatePlan(siteId, plan.id, { theme: draft.trim() });
+      toast.success(draft.trim() ? 'Theme saved; pieces written from now on carry it' : 'Theme removed');
+      setDraft(null);
+      onChanged();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (draft !== null) {
+    return (
+      <div className="flex max-w-xl flex-wrap items-center gap-2">
+        <Input autoFocus value={draft} maxLength={300} onChange={(event) => setDraft(event.target.value)} placeholder="Forest + Pet" className="h-8 min-w-0 flex-1 text-[13px]" />
+        <Button size="sm" className="h-8" needs="write" disabled={saving} onClick={save}>
+          {saving ? <Loader2 className="animate-spin" /> : <Check />} Save
+        </Button>
+        <Button size="sm" variant="ghost" className="h-8" onClick={() => setDraft(null)}>
+          Cancel
+        </Button>
+      </div>
+    );
+  }
+  if (!plan.theme && readOnly) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+      <span className="font-medium">Theme:</span>
+      {plan.theme ? <span className="text-muted-foreground">{plan.theme}</span> : <span className="text-muted-foreground">none</span>}
+      {plan.themeBy === 'agent' && <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">chosen by the agent</span>}
+      {!readOnly && (
+        <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs text-muted-foreground" needs="write" onClick={() => setDraft(plan.theme ?? '')}>
+          <PenLine className="size-3" /> {plan.theme ? 'Edit' : 'Add a theme'}
+        </Button>
+      )}
+    </p>
+  );
+}
+
 export function PlanCalendar({ siteId, view, options, onChanged, onRegenerate, regenerating }) {
   const { plan, items, ideas } = view;
   const [editing, setEditing] = useState(null); // an item, or { scheduledDate } for a new one
@@ -320,6 +368,7 @@ export function PlanCalendar({ siteId, view, options, onChanged, onRegenerate, r
               )}
             </div>
           </div>
+          <PlanTheme siteId={siteId} plan={plan} readOnly={readOnly} onChanged={onChanged} />
           {plan.summary && <p className="max-w-3xl text-[13px] leading-relaxed">{plan.summary}</p>}
           {plan.warnings?.length > 0 && (
             <Alert>

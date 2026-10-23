@@ -90,6 +90,12 @@ export function createMarketingRouter() {
   router.post('/content/:contentId/visuals', media.visuals);
   router.post('/content/:contentId/visuals/ai-options', media.aiPhotoOptions);
   router.post('/content/:contentId/design-options/:optionId/use', media.useDesignOption);
+  router.post('/content/:contentId/manual-prompts', media.manualPrompts);
+  router.post('/content/:contentId/manual/:index/upload', media.manualUpload);
+  router.post('/content/:contentId/manual/:index/link', media.manualLink);
+  router.post('/content/:contentId/manual/scene/:number/upload', media.manualSceneUpload);
+  router.delete('/content/:contentId/manual/scene/:number', media.manualSceneRemove);
+  router.post('/content/:contentId/manual/video', media.manualVideo);
   router.post('/content/:contentId/video', media.startVideo);
   router.post('/content/:contentId/auto-media', media.autoMedia);
   router.get('/content/:contentId/photos', media.suggestPhotos);
@@ -100,6 +106,10 @@ export function createMarketingRouter() {
   router.put('/brand-kit', media.saveKit);
   router.post('/brand-kit/logo', media.uploadLogo);
   router.post('/brand-kit/music', media.uploadMusic);
+  router.get('/brand-kit/references', media.references);
+  router.post('/brand-kit/references', media.addReference);
+  router.post('/brand-kit/references/link', media.addReferenceLink);
+  router.delete('/brand-kit/references/:refId', media.removeReference);
   router.post('/brand-kit/preview', media.preview);
   router.get('/media/photos', media.photos);
   router.get('/premium', media.premium);

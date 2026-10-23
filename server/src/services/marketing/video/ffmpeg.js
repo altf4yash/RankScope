@@ -72,7 +72,13 @@ export async function mediaSeconds(file) {
   });
   const match = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
   if (!match) return null;
-  return { seconds: Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]), audio: /Stream #\S+.*Audio:/.test(stderr) };
+  // The picture's size from its video stream ("Video: h264 …, 1080x1920"), when it has one
+  const size = stderr.match(/Stream #\S+.*Video:.*?\b(\d{2,5})x(\d{2,5})\b/);
+  return {
+    seconds: Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]),
+    audio: /Stream #\S+.*Audio:/.test(stderr),
+    ...(size ? { width: Number(size[1]), height: Number(size[2]) } : {}),
+  };
 }
 
 /**

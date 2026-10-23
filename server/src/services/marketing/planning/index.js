@@ -99,7 +99,7 @@ async function planInBatches(site, ctx, { cadence, backlog }) {
   const weeks = Math.round((new Date(`${ctx.period.end}T00:00:00Z`) - new Date(`${ctx.period.start}T00:00:00Z`)) / 86_400_000 + 1) / 7;
   if (ctx.count <= IDEAS_PER_CALL || weeks <= 1) return planWithAi(ctx);
 
-  const out = { summary: null, campaigns: [], ideas: [], dropped: [], provider: null, model: null, costUsd: 0 };
+  const out = { summary: null, theme: null, campaigns: [], ideas: [], dropped: [], provider: null, model: null, costUsd: 0 };
   const summaries = [];
   // Backlog ideas fill the first slots; the weeks share what is left
   let left = ctx.count;
@@ -109,6 +109,8 @@ async function planInBatches(site, ctx, { cadence, backlog }) {
     const count = week === weeks - 1 ? left : Math.min(left, Math.ceil(ctx.count / weeks));
     const answer = await planWithAi({
       ...ctx,
+      // The first week's theme (the person's, or the one the agent chose) carries the whole plan
+      theme: ctx.theme ?? out.theme,
       period: { start, end },
       count,
       perPlatform: cadence ? slotsPerPlatform({ start, weeks: 1, cadence }) : null,
@@ -120,6 +122,7 @@ async function planInBatches(site, ctx, { cadence, backlog }) {
     out.ideas.push(...answer.ideas.map((idea) => ({ ...idea, campaignIndex: idea.campaignIndex == null ? null : idea.campaignIndex + offset })));
     out.dropped.push(...answer.dropped);
     if (answer.summary) summaries.push(answer.summary);
+    out.theme ??= answer.theme ?? null;
     out.provider = answer.provider;
     out.model = answer.model;
     out.costUsd += answer.costUsd ?? 0;
@@ -206,6 +209,7 @@ export async function generatePlan(site, body = {}, actor = null) {
   };
 
   ctx.learnings = learned.lines;
+  ctx.theme = request.theme;
   if (cadence) ctx.perPlatform = slotsPerPlatform({ start: period.start, weeks: request.weeks, cadence });
 
   let proposal = { summary: null, campaigns: [], ideas: [], dropped: [] };
@@ -242,6 +246,9 @@ export async function generatePlan(site, body = {}, actor = null) {
     periodEnd: period.end,
     status: 'draft',
     summary: proposal.summary,
+    // The person's theme, else the one the agent chose from the evidence (an occasion, the season, a trend)
+    theme: request.theme ?? proposal.theme ?? null,
+    themeBy: request.theme ? 'person' : proposal.theme ? 'agent' : null,
     warnings,
     source,
     provider: proposal.provider ?? null,

@@ -1,4 +1,7 @@
-import { aiPhotoOptions, uploadMusic, drawCard, drawSlides, drawStory, getKit, previewKit, saveKit, suggestPhotos, uploadLogo, useDesignOption } from '../services/marketing/media/index.js';
+import { aiPhotoOptions, uploadMusic, drawCard, drawSlides, drawStory, getKit, jpegForUploads, previewKit, saveKit, suggestPhotos, uploadLogo, useDesignOption } from '../services/marketing/media/index.js';
+import { makeManualVideo, manualUpload, removeSceneClip, storeFromLink, uploadSceneClip, writeManualPrompts } from '../services/marketing/media/manual.js';
+import { storeUpload } from '../services/marketing/publishing/uploads.js';
+import { addReference, listReferences, removeReference } from '../services/marketing/media/references.js';
 import { photoPreview, searchPhotos } from '../services/marketing/media/pixabay.js';
 import { startVideo, videoJob } from '../services/marketing/video/index.js';
 import { premiumStatus } from '../services/marketing/premium/index.js';
@@ -48,6 +51,31 @@ export const marketingMediaController = {
   async uploadLogo(req, res) {
     const site = await findSite(req.params.id);
     res.json(await uploadLogo(site, req, { declaredType: req.get('content-type') ?? '', name: req.get('x-file-name') }, req.actor));
+  },
+
+  /** GET /brand-kit/references — the agency posts this brand chose as its design standard, each with its recipe */
+  async references(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ references: await listReferences(site) });
+  },
+
+  /** POST /brand-kit/references — a reference design as the body (a picture), read once into its recipe (~2¢) */
+  async addReference(req, res) {
+    const site = await findSite(req.params.id);
+    const upload = () => storeUpload(req, { declaredType: req.get('content-type') ?? '', name: req.get('x-file-name'), toJpeg: jpegForUploads });
+    res.status(201).json({ reference: await addReference(site, upload, req.actor) });
+  },
+
+  /** POST /brand-kit/references/link `{ url }` — a reference design dragged in from another tab, fetched by its link */
+  async addReferenceLink(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(201).json({ reference: await addReference(site, () => storeFromLink(req.body?.url), req.actor) });
+  },
+
+  /** DELETE /brand-kit/references/:refId */
+  async removeReference(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ references: await removeReference(site, req.params.refId, req.actor) });
   },
 
   /** POST /brand-kit/preview `{ kit?, template?, aspect? }` — a sample card as image/jpeg (nothing stored) */
@@ -116,6 +144,44 @@ export const marketingMediaController = {
   async aiPhotoOptions(req, res) {
     const site = await findSite(req.params.id);
     res.json(await aiPhotoOptions(site, req.params.contentId, req.body ?? {}, req.actor));
+  },
+
+  /** POST /content/:contentId/manual-prompts: the Manual tab's prompts for making the piece's media by hand (one AI call) */
+  async manualPrompts(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ content: await writeManualPrompts(site, req.params.contentId, req.actor) });
+  },
+
+  /** POST /content/:contentId/manual/:index/upload?brand=1 — a hand-made picture or video as the body; brand adds the logo and contact strip */
+  async manualUpload(req, res) {
+    const site = await findSite(req.params.id);
+    const upload = () => storeUpload(req, { declaredType: req.get('content-type') ?? '', name: req.get('x-file-name'), toJpeg: jpegForUploads });
+    res.json({ content: await manualUpload(site, req.params.contentId, req.params.index, { brand: req.query.brand === '1' }, req.actor, upload) });
+  },
+
+  /** POST /content/:contentId/manual/:index/link `{ url, brand? }` — a picture dragged in from another tab, fetched by its link */
+  async manualLink(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ content: await manualUpload(site, req.params.contentId, req.params.index, { brand: req.body?.brand === true }, req.actor, () => storeFromLink(req.body?.url)) });
+  },
+
+  /** POST /content/:contentId/manual/scene/:number/upload — a person's own clip for one scene of the video (the body) */
+  async manualSceneUpload(req, res) {
+    const site = await findSite(req.params.id);
+    const upload = () => storeUpload(req, { declaredType: req.get('content-type') ?? '', name: req.get('x-file-name') });
+    res.json({ content: await uploadSceneClip(site, req.params.contentId, req.params.number, req.actor, upload) });
+  },
+
+  /** DELETE /content/:contentId/manual/scene/:number — the scene goes back to stock footage or a picture */
+  async manualSceneRemove(req, res) {
+    const site = await findSite(req.params.id);
+    res.json({ content: await removeSceneClip(site, req.params.contentId, req.params.number, req.actor) });
+  },
+
+  /** POST /content/:contentId/manual/video — join the person's clips into the finished video (voice, captions, logo, music) */
+  async manualVideo(req, res) {
+    const site = await findSite(req.params.id);
+    res.status(202).json({ job: await makeManualVideo(site, req.params.contentId, req.actor) });
   },
 
   /** POST /content/:contentId/design-options/:optionId/use: a kept AI design (paid for, passed or not) goes on the piece */

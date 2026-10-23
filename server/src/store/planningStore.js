@@ -39,6 +39,10 @@ const plans = defineTable({
     periodEnd: { column: 'period_end', type: 'date' },
     status: { column: 'status' },
     summary: { column: 'summary' },
+    // Migration 033: the person's theme or direction for the plan
+    theme: { column: 'theme' },
+    // Migration 034: 'person' | 'agent'
+    themeBy: { column: 'theme_by' },
     warnings: { column: 'warnings', type: 'json', fallback: [] },
     source: { column: 'source' },
     provider: { column: 'provider' },

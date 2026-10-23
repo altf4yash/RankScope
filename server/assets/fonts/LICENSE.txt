@@ -1,9 +1,11 @@
 Fonts used to draw the marketing agent's images (services/marketing/media). Latin subset, variable weight.
-All three are licensed under the SIL Open Font License 1.1 (copied below once).
+All five are licensed under the SIL Open Font License 1.1 (copied below once).
 
 outfit.woff2             Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
 plus-jakarta-sans.woff2  Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans) PlusJakartaSans-Italic[wght].ttf: Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
 geist.woff2              Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) Geist-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+playfair-display.woff2   Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair)
+fredoka.woff2            Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka)
 
 -----
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

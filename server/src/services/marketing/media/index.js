@@ -9,7 +9,7 @@ import { imageInfo } from '../publishing/media.js';
 import { readStored, storeAudio, storeBuffer, storeUpload } from '../publishing/uploads.js';
 import { mediaSeconds } from '../video/ffmpeg.js';
 import { MUSIC_MOODS, MUSIC_SOURCES } from '../video/music.js';
-import { CAPTION_STYLES, VIDEO_STYLES, MUSIC_MAX, PHOTO_SOURCES, cleanKit, defaultKit, FONTS, kitWarnings, PLACES, SARVAM_SPEAKERS, sizeFor, SIZES, voiceBlocker, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
+import { CAPTION_STYLES, VIDEO_STYLES, MUSIC_MAX, PHOTO_SOURCES, cleanKit, defaultKit, FONTS, TYPE_STYLES, kitWarnings, PLACES, SARVAM_SPEAKERS, sizeFor, SIZES, voiceBlocker, VOICE_GENDERS, VOICE_LANGUAGES, VOICE_PROVIDERS } from './kit.js';
 import { config } from '../../../config/index.js';
 import { downloadPhoto, isPixabayConfigured, searchPhotos } from './pixabay.js';
 import { assertBudget, freePhotosToday, prices, recordSpend } from '../premium/index.js';
@@ -65,7 +65,7 @@ const dataUri = (buffer) => {
 export async function assetsFor(kit, photo = null) {
   const logo = kit.logo?.url ? await readStored(kit.logo.url).catch(() => null) : null;
   return {
-    fonts: { heading: await fontUri(kit.fonts.heading), body: await fontUri(kit.fonts.body) },
+    fonts: { heading: await fontUri(kit.fonts.heading), body: await fontUri(kit.fonts.body), serif: await fontUri(TYPE_STYLES.serif), rounded: await fontUri(TYPE_STYLES.rounded) },
     logo: logo ? dataUri(logo) : null,
     photo: photo ? dataUri(photo) : null,
   };
@@ -335,7 +335,7 @@ export async function useDesignOption(site, contentId, { optionId } = {}, actor)
 }
 
 /** What this brand's earlier designs teach the art director (designHistory), leaving out the piece being drawn. */
-async function historyFor(site, contentId) {
+export async function historyFor(site, contentId) {
   const [rows, lessons] = await Promise.all([
     contentStore.items.find({ siteId: site.id }, { fields: ['id', 'media', 'status', 'approvalStatus', 'updatedAt'] }),
     designLessonsFor(site),
@@ -343,7 +343,7 @@ async function historyFor(site, contentId) {
   const history = designHistory(rows.filter((row) => row.id !== contentId));
   // The weekly lessons (lessons.js) win over the plain approved list once they have examples: they rank by real results
   const best = (lessons?.best ?? []).filter((entry) => entry.contentId !== contentId);
-  return { recent: history.recent, liked: best.length ? best : history.liked, avoid: lessons?.avoid ?? [], leading: lessons?.formats ?? [], market: freshNotes(lessons?.market) };
+  return { recent: history.recent, liked: best.length ? best : history.liked, avoid: lessons?.avoid ?? [], leading: lessons?.formats ?? [], market: freshNotes(lessons?.market), references: (lessons?.references ?? []).map(({ name, format, recipe }) => ({ name, format, recipe })) };
 }
 
 /** The slides of a carousel, one drawn image each; they become the piece's media. */
@@ -376,7 +376,7 @@ export async function drawSlides(site, contentId, { photoId = null, designed = f
         let designedSlide = null;
         if (designing) {
           try {
-            designedSlide = await designImage(site, contentId, { kit, assets: { ...assets, photo: null }, heading, body, counter: `${index + 1}/${slides.length}`, theme: pieceTheme(row), post: pieceText(row), subject: (index > 0 && slide.visual) || subjectOfText(`${row.title ?? ''} ${heading}`), size, ...history, keep, onDrawn: (design) => keepDesignOption(site, contentId, design, { kind: 'slide', index, heading, body }) }, actor);
+            designedSlide = await designImage(site, contentId, { kit, assets: { ...assets, photo: null }, heading, body, counter: `${index + 1}/${slides.length}`, theme: pieceTheme(row), post: pieceText(row), direction: row.brief?.theme ?? '', blend: row.brief?.blend ?? '', subject: (index > 0 && slide.visual) || subjectOfText(`${row.title ?? ''} ${heading}`), size, ...history, keep, onDrawn: (design) => keepDesignOption(site, contentId, design, { kind: 'slide', index, heading, body }) }, actor);
             keep ||= designedSlide.format;
             defectsInRow = 0;
           } catch (err) {
@@ -399,7 +399,7 @@ export async function drawSlides(site, contentId, { photoId = null, designed = f
           altText: [slide.heading, slide.body].filter(Boolean).join('. ').slice(0, 300),
           ...stored,
           ...(designedSlide
-            ? { drawn: { template: 'designed', index, model: designedSlide.model, checked: true, format: designedSlide.format, ...(designedSlide.notes?.length ? { notes: designedSlide.notes } : {}), ...(designedSlide.labels?.length ? { labels: designedSlide.labels } : {}), ...(designedSlide.brief ? { brief: designedSlide.brief } : {}) }, credit: { source: 'AI', model: designedSlide.model }, aiGenerated: true }
+            ? { drawn: { template: 'designed', index, model: designedSlide.model, checked: true, format: designedSlide.format, lettering: designedSlide.lettering ?? 'ai', ...(designedSlide.notes?.length ? { notes: designedSlide.notes } : {}), ...(designedSlide.labels?.length ? { labels: designedSlide.labels } : {}), ...(designedSlide.brief ? { brief: designedSlide.brief } : {}) }, credit: { source: 'AI', model: designedSlide.model }, aiGenerated: true }
             : {
                 drawn: { template: 'slide', index, ...(index === 0 && photo ? { photo: photo.photo.id } : {}) },
                 ...(index === 0 && photo ? { credit: { source: 'Pixabay', user: photo.photo.user, pageUrl: photo.photo.pageUrl } } : {}),
@@ -552,14 +552,14 @@ export async function drawCard(site, contentId, input = {}, actor) {
       if (template === 'designed') {
         // The whole design by AI, its words checked, the logo and footer stamped by code (designed.js)
         const typed = clean(input.subject, 300, 'What the picture shows');
-        const designed = await designImage(site, contentId, { kit, assets: await assetsFor(kit), heading, sub: body, subject: photoSubjectFor(slot, heading, row, typed), theme: pieceTheme(row), post: pieceText(row), size, ...(await historyFor(site, contentId)), onDrawn: (design) => keepDesignOption(site, contentId, design, { kind: 'card', index: position, heading, body }) }, actor);
+        const designed = await designImage(site, contentId, { kit, assets: await assetsFor(kit), heading, sub: body, subject: photoSubjectFor(slot, heading, row, typed), theme: pieceTheme(row), post: pieceText(row), direction: row.brief?.theme ?? '', blend: row.brief?.blend ?? '', size, ...(await historyFor(site, contentId)), onDrawn: (design) => keepDesignOption(site, contentId, design, { kind: 'card', index: position, heading, body }) }, actor);
         made = await storeBuffer(designed.buffer, { name: 'designed-card.jpg', format: 'jpg', ...size });
         const item = {
           ...stripAttachment(slot),
           aspectRatio: slot.aspectRatio || size.aspect,
           altText: slot.altText || [heading, body].filter(Boolean).join('. ').slice(0, 300),
           ...made,
-          drawn: { template, heading, body, photo: 'ai', model: designed.model, checked: true, format: designed.format, ...(designed.notes?.length ? { notes: designed.notes } : {}), ...(designed.labels?.length ? { labels: designed.labels } : {}), ...(designed.story ? { story: designed.story } : {}), ...(designed.brief ? { brief: designed.brief } : {}) },
+          drawn: { template, heading, body, photo: 'ai', model: designed.model, checked: true, format: designed.format, lettering: designed.lettering ?? 'ai', ...(designed.notes?.length ? { notes: designed.notes } : {}), ...(designed.labels?.length ? { labels: designed.labels } : {}), ...(designed.story ? { story: designed.story } : {}), ...(designed.brief ? { brief: designed.brief } : {}) },
           credit: { source: 'AI', model: designed.model },
           aiGenerated: true,
         };

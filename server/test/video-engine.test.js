@@ -9,7 +9,7 @@ import { getBrowser } from '../src/services/crawler/renderer.js';
 import { cardHeadline, hasPlannedMedia, MAX_ATTEMPTS, mediaDue, plannedMedia } from '../src/services/marketing/media/auto.js';
 import { voiceBlocker } from '../src/services/marketing/media/kit.js';
 import { backgroundArgs, concatList, frameFilter, joinArgs, sceneArgs } from '../src/services/marketing/video/compose.js';
-import { findFfmpeg } from '../src/services/marketing/video/ffmpeg.js';
+import { ffmpeg, findFfmpeg } from '../src/services/marketing/video/ffmpeg.js';
 import { _useVideoServices, _videosSettled, rankClips, startVideo, videoJob } from '../src/services/marketing/video/index.js';
 import { captionChunks, LANDSCAPE, stockQueries, subjectFallbacks, VERTICAL, videoPlan } from '../src/services/marketing/video/plan.js';
 import { chooseVoice, SAMPLE_RATE, splitScript, wavOf } from '../src/services/marketing/video/tts.js';
@@ -219,6 +219,27 @@ describe('making a video (ffmpeg + headless Chrome; stand-in voice, no footage)'
     assert.deepEqual([plain.drawn.voice, plain.drawn.captions], [null, false]);
     assert.equal(plain.seconds, 3 + 5 + 2.5, 'silent and uncaptioned, the script\'s own lengths');
     assert.equal(spoken, 0);
+    _useVideoServices({
+      synthesize: async (text) => ({ wav: wavOf(Buffer.alloc(Math.round(text.length * 0.05 * SAMPLE_RATE) * 2)), seconds: text.length * 0.05, characters: text.length, voice: { name: 'test' } }),
+      searchClips: async () => [],
+    });
+  });
+
+  test('a person’s own clip (the Manual tab) takes its scene: no stock search for it, the rest as usual, and the video says so', { skip: !ffmpegFound && 'ffmpeg is not installed' }, async () => {
+    // A 2-second landscape test clip, as a person would make in a clip tool
+    const clip = path.join(dir, 'my-scene.mp4');
+    await ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=red:s=640x360:d=2', '-pix_fmt', 'yuv420p', clip]);
+    const searched = [];
+    _useVideoServices({ searchClips: async (query) => (searched.push(String(query)), []) });
+    const media = [{ type: 'video', description: 'The Reel', aspectRatio: '9:16', altText: '' }];
+    const row = await contentStore.items.insert({ siteId: site.id, ...reel(), body: { ...reel().body, media }, text: 'x', media, hashtags: [], quality: { passed: true }, status: 'pending_approval', approvalStatus: 'pending', version: 1 });
+    await startVideo(site, row.id, null, { voice: false, captions: false, ownClips: { 0: { file: clip, width: 640, height: 360, seconds: 2 } } });
+    await _videosSettled();
+    assert.equal(videoJob(row.id).status, 'done', videoJob(row.id).error ?? '');
+    const video = (await contentStore.items.get(site.id, row.id)).media[0];
+    assert.equal(video.drawn.ownClips, 1);
+    assert.ok(searched.length > 0, 'the second scene still looks for footage');
+    assert.ok(!searched.some((query) => /clinic/i.test(query)), `the first scene is never searched for: ${searched.join(' | ')}`);
     _useVideoServices({
       synthesize: async (text) => ({ wav: wavOf(Buffer.alloc(Math.round(text.length * 0.05 * SAMPLE_RATE) * 2)), seconds: text.length * 0.05, characters: text.length, voice: { name: 'test' } }),
       searchClips: async () => [],

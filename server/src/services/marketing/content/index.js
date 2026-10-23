@@ -28,6 +28,7 @@ import { decideReach, newFigures, newNames, reachPrompt, reachSchema, reachScore
 import { ensureDisclaimers, finishPiece, titleOf, writePiece } from './engine.js';
 import { listSpecs, specFor } from './platforms.js';
 import { bodyFromText } from '../tools/rewrite.js';
+import { blendPicks } from '../planning/blend.js';
 
 /**
  * The content engine as a service: what gets written, from what, and what happens to it after.
@@ -100,10 +101,14 @@ export const forgetBrand = (siteId) => brandCache.delete(siteId);
  * What one piece is written from. Pure.
  * @param {object} parts `{ title, item, idea, campaign, persona, offering, profile, extra }`
  */
-export function briefFrom({ title, item = null, idea = null, campaign = null, persona = null, offering = null, profile = {}, extra = {} }) {
+export function briefFrom({ title, item = null, idea = null, campaign = null, persona = null, offering = null, profile = {}, extra = {}, theme = null, blend = null }) {
   const prefs = profile.contentPreferences ?? {};
   return {
     title: title ?? item?.title ?? idea?.title ?? 'Untitled',
+    // A person's theme or direction (the plan's, or typed for one piece): the writer and the art director follow it
+    theme: theme ?? extra.theme ?? null,
+    // The brand's reference category this post also carries (planning/blend.js picks which posts), or null
+    blend: blend ?? null,
     angle: idea?.angle ?? extra.angle ?? null,
     rationale: idea?.rationale ?? null,
     evidence: idea?.opportunity?.reasons ?? [],
@@ -416,6 +421,9 @@ export async function writePlan(site, planId, actor, { itemId = null } = {}) {
   ]);
   const todo = items.filter((item) => item.status === 'planned' && !item.contentId && (!itemId || item.id === itemId));
   if (itemId && !todo.length) throw new HttpError(409, 'That post already has content, or was cancelled.');
+  // Which posts also carry the brand's reference category, picked over the whole plan so batches agree
+  const prefs = ctx.profile?.contentPreferences ?? {};
+  const blended = blendPicks(items, ideas, { category: prefs.referenceCategory, share: prefs.referenceShare });
 
   const entries = [];
   let linked = 0;
@@ -449,6 +457,8 @@ export async function writePlan(site, planId, actor, { itemId = null } = {}) {
         persona: ctx.byId(ctx.personas, idea?.personaId ?? campaign?.personaId),
         offering: ctx.byId(ctx.offerings, idea?.offeringId ?? campaign?.offeringId),
         profile: ctx.profile,
+        theme: plan.theme ?? null,
+        blend: blended.has(item.id) ? prefs.referenceCategory : null,
       }),
     });
   }
@@ -534,6 +544,8 @@ export async function writeOne(site, body = {}, actor) {
   requireSpec(platform, format);
   const title = str(body.title, 'title', MAX_AD_HOC_TITLE, { required: true });
   const angle = str(body.angle, 'angle', 1000);
+  // A theme or direction for this one piece ("Forest + Pet"): the writer and the art director follow it
+  const theme = str(body.theme, 'theme', 300);
   const scheduledDate = body.scheduledDate ? str(body.scheduledDate, 'scheduledDate', 10) : null;
   if (scheduledDate && !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate)) throw new HttpError(400, '"scheduledDate" must be a date like 2026-10-05');
 
@@ -560,6 +572,7 @@ export async function writeOne(site, body = {}, actor) {
           offering: ctx.byId(ctx.offerings, body.offeringId ?? campaign?.offeringId),
           profile: ctx.profile,
           extra: { angle },
+          theme,
         }),
       },
     ],

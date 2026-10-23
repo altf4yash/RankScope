@@ -159,7 +159,8 @@ export async function runDesignLearning(site, { actor = agentActor('design-agent
   const stored = (await learningStore.designLessons.find({ siteId: site.id }))[0] ?? null;
   const changed = lessonKey(stored?.lessons) !== lessonKey(lessons);
   // The market notes come from their own task (designTrends.js) and are kept as they are
-  const saved = stored?.lessons?.market ? { ...lessons, market: stored.lessons.market } : lessons;
+  // The market notes (designTrends.js) and the reference designs (references.js) come from elsewhere: kept as they are
+  const saved = { ...lessons, ...(stored?.lessons?.market ? { market: stored.lessons.market } : {}), ...(stored?.lessons?.references ? { references: stored.lessons.references } : {}) };
   if (stored) await learningStore.designLessons.update(site.id, stored.id, { lessons: saved, summary: summary.slice(0, 500) });
   else await learningStore.designLessons.insert({ siteId: site.id, lessons, summary: summary.slice(0, 500) });
   if (changed) {

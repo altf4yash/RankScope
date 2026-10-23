@@ -7,7 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { getBrowser } from '../src/services/crawler/renderer.js';
 import { autoMedia, cardSubline } from '../src/services/marketing/media/auto.js';
-import { checkWords, designInput, designModels, designPrompt, designProblem, designWords, iconFor, isScene, judgeDesign, nearestRatio, occasionOf, pieceTheme, briefProblem, EXAMPLE_BRIEFS, reservedSentence, frameSentence, designHistory, DESIGN_FORMATS, postLabels, pieceText } from '../src/services/marketing/media/designed.js';
+import { checkWords, designInput, designModels, designPrompt, designProblem, designWords, iconFor, isScene, judgeDesign, nearestRatio, occasionOf, pieceTheme, briefProblem, EXAMPLE_BRIEFS, reservedSentence, frameSentence, designHistory, DESIGN_FORMATS, postLabels, pieceText, letteringRisk } from '../src/services/marketing/media/designed.js';
 import { designAspect, drawCard, drawSlides, saveKit, useDesignOption } from '../src/services/marketing/media/index.js';
 import { cleanKit, defaultKit, sizeFor } from '../src/services/marketing/media/kit.js';
 import { renderJpeg } from '../src/services/marketing/media/render.js';
@@ -139,6 +139,13 @@ describe('the design prompt and its checks (pure)', () => {
     assert.match(soft.notes.join(' | '), /unfinished.*\| it does not show what the post is about.*\| it also shows the post's own words: policy/);
     const invented = judgeDesign(['Plans compared'], { ...clean, text: ['Plans compared', 'Get a quote'] }, { allowed: 'Compare the policy.' });
     assert.deepEqual([invented.usable, invented.hard], [false, ['words not asked for: get, a, quote']], 'a word nobody approved is a real defect');
+    // Found 2026-10-23: a Diwali design lettered perfectly was refused (and paid for again) for leaving out its badges
+    const expected = ['Diwali can be noisy.', 'Indoors', 'Quiet corner', 'Secure'];
+    const left = judgeDesign(expected, { ...clean, text: ['Diwali can be noisy.'] }, { optional: ['Indoors', 'Quiet corner', 'Secure'] });
+    assert.deepEqual([left.usable, left.hard, left.notes], [true, [], ['it left out the badge words: indoors, quiet, corner, secure']], 'a left-out badge is a note');
+    const misspelt = judgeDesign(expected, { ...clean, text: ['Diwali can be noisy.', 'Indoors', 'Quiet corner', 'Secrue'] }, { optional: ['Indoors', 'Quiet corner', 'Secure'] });
+    assert.equal(misspelt.usable, false, 'a misspelt badge is still a real defect');
+    assert.deepEqual(judgeDesign(expected, { ...clean, text: ['Diwali can', 'Indoors', 'Quiet corner', 'Secure'] }, { optional: ['Indoors', 'Quiet corner', 'Secure'] }).hard, ['missing or misspelt: be, noisy'], 'the headline is never optional');
     assert.equal(judgeDesign(['Plans compared'], { ...clean, malformed: true }).usable, false);
     assert.equal(judgeDesign(['Plans compared'], null).ok, false, 'no report is a failed check');
     assert.deepEqual(judgeDesign(['Plans compared'], { ...clean, unfinished: true }).problems, ['it looks unfinished (empty areas, a boxed photo, a cut-off subject or a lone object)'], 'found 2026-10-21: a boxed photo read as cut off; judged as finish, not as one style');
@@ -267,7 +274,9 @@ function stubServices({ reads = [], brief = null, labels = null } = {}) {
       calls.designs.push(u.replace('https://queue.fal.run/', ''));
       calls.prompts.push(body.prompt);
       // The prompt's last sentence lists the allowed words
-      words = [...new Set(body.prompt.split('These are the only words in the image, each spelled exactly: ')[1].split('. No other words')[0].match(/"([^"]+)"/g).map((quoted) => quoted.slice(1, -1)))];
+      // (a picture lettered by code is asked for no words at all)
+      const listed = body.prompt.split('These are the only words in the image, each spelled exactly: ')[1];
+      words = listed ? [...new Set(listed.split('. No other words')[0].match(/"([^"]+)"/g).map((quoted) => quoted.slice(1, -1)))] : [];
       return Response.json({ request_id: 'r1', status_url: 'https://queue.fal.run/x/requests/r1/status', response_url: 'https://queue.fal.run/x/requests/r1' });
     }
     if (u.endsWith('/requests/r1/status')) return Response.json({ status: 'COMPLETED' });
@@ -329,7 +338,20 @@ describe('AI-designed posts in a piece (headless Chrome, stubbed fal and check)'
     assert.equal(updated.media[0].drawn.model, seed, 'a misspelt headline is a real defect: one more drawing');
     assert.deepEqual(again.designs, [seed, seed]);
     assert.deepEqual((await mediaSpendStore.find({ siteId: site.id, contentId: row.id })).map((entry) => entry.costUsd), [0.035, 0.035], 'both tries were paid for and recorded');
-    assert.match(again.asked[1], /Your last prompt for this post was drawn and failed its check \(missing or misspelt: health/, 'the art director is told what was wrong');
+    // Found 2026-10-22: paying to letter a misspelt headline again misspelt it again; the redraw has no words and code letters it
+    assert.match(again.asked[1], /The headline is lettered by the app over your picture, not by the image model: Their health deserves a safety net\./);
+    assert.match(again.prompts[1], /No words, letters, numbers, logos, signatures or watermarks anywhere in the image\.$/);
+    assert.equal(updated.media[0].drawn.lettering, 'code');
+
+    // A risky headline (a list, cut off) is lettered by code from the first drawing: nothing is paid to misspell it
+    const risky = stubServices();
+    const riskyRow = await post();
+    const riskyCard = (await drawCard(site, riskyRow.id, { template: 'designed', heading: 'Diyas, fairy lights, candles, crackers…' }, person)).media[0];
+    assert.deepEqual([riskyCard.drawn.lettering, risky.designs.length], ['code', 1]);
+    assert.doesNotMatch(risky.prompts[0], /These are the only words/);
+    assert.deepEqual(letteringRisk({ heading: 'Diyas, fairy lights, candles, crackers…' }), ['a list', 'a cut-off headline']);
+    assert.deepEqual(letteringRisk({ heading: 'Their *health* deserves a safety net.', sub: 'Cover for happier tomorrows.' }), [], 'a short, plain headline is lettered by the AI, as on the agency posts');
+    assert.deepEqual(letteringRisk({ heading: 'Know your deductibles', sub: 'x'.repeat(80) }), ['a long word', 'a long line under it']);
 
     // Found 2026-10-22: judgement calls redrew good designs and emptied the fal balance; now they are notes
     const noted = stubServices({ reads: [{ unfinished: true, offTopic: true }] });

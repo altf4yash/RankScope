@@ -39,7 +39,7 @@ const STATUS_FILTERS = [
 ];
 
 function NewPiece({ siteId, formats, campaigns, open, onClose, onQueued }) {
-  const [form, setForm] = useState({ format: 'linkedin/post', title: '', angle: '', campaignId: '', scheduledDate: '' });
+  const [form, setForm] = useState({ format: 'linkedin/post', title: '', angle: '', theme: '', campaignId: '', scheduledDate: '' });
   const [busy, setBusy] = useState(false);
   const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value ?? '' }));
 
@@ -53,6 +53,7 @@ function NewPiece({ siteId, formats, campaigns, open, onClose, onQueued }) {
         format,
         title: form.title,
         angle: form.angle || null,
+        theme: form.theme.trim() || null,
         campaignId: form.campaignId || null,
         scheduledDate: form.scheduledDate || null,
       });
@@ -77,6 +78,7 @@ function NewPiece({ siteId, formats, campaigns, open, onClose, onQueued }) {
           <FormatPicker formats={formats} value={form.format} onChange={set('format')} />
           <TextField id="piece-title" label="What it is about" value={form.title} onChange={set('title')} placeholder="Three questions to ask before buying dog insurance" />
           <AreaField id="piece-angle" label="Angle (optional)" value={form.angle} onChange={set('angle')} rows={2} hint="What it should show or argue." />
+          <TextField id="piece-theme" label="Theme (optional)" value={form.theme} onChange={set('theme')} placeholder="Forest + Pet" />
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label htmlFor="piece-campaign" className="text-sm font-medium">
@@ -137,6 +139,9 @@ export function MarketingContentPage() {
   return <SiteContent key={siteId} siteId={siteId} sites={sites} />;
 }
 
+/** What the media agent is making for a row, while it works (the server's `making`). */
+const MAKING_WORDS = { card: 'Making the picture', slides: 'Making the slides', story: 'Making the Story frames', video: 'Making the video' };
+
 const PLATFORM_NAMES = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', youtube: 'YouTube', x: 'X', blog: 'Blog', google_business: 'Google Business' };
 
 function SiteContent({ siteId, sites }) {
@@ -184,7 +189,7 @@ function SiteContent({ siteId, sites }) {
 
   // Pieces are written, and videos made, in the background: refresh while any are under way
   const pending = rows?.some((row) => row.status === 'generating');
-  const makingVideo = rows?.some((row) => row.video);
+  const makingVideo = rows?.some((row) => row.video || row.making);
   useEffect(() => {
     if (!pending && !makingVideo) return undefined;
     const timer = setInterval(load, makingVideo ? 3000 : 5000);
@@ -352,6 +357,11 @@ function SiteContent({ siteId, sites }) {
                         <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-muted">
                           <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${row.video.progress}%` }} />
                         </div>
+                      </div>
+                    )}
+                    {row.making && !row.video && (
+                      <div className="mt-1 flex items-center gap-1 text-[11px] text-primary">
+                        <Loader2 className="size-3 animate-spin" /> {MAKING_WORDS[row.making.kind] ?? 'Making the media'}…
                       </div>
                     )}
                     {row.quality?.issues?.length > 0 && (

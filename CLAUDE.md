@@ -532,9 +532,60 @@ client/src/
   search for how posts in the industry and country are designed now; a note is kept only with a source among the
   pages the engine read, nothing frightening, quotes stripped; stored as `lessons.market` (the lessons task keeps it)
   and shown to the art director as ideas, not rules, for 45 days (`freshNotes`).
+  **A risky headline is lettered by code, not the image model** (`letteringRisk`: a list, "…", 10+ words, a word
+  over 10 letters, a long line under it; 2026-10-22 "Diyas, fairy lights, candles, crackers…" came out "Divas …
+  spackers", and the paid redraw "cxackers"). The picture is then drawn with no words and code letters the headline in
+  the brand's fonts on the calmest band (`letteringPlacement` from `detailMap`'s `light`/`values`; ink by brightness).
+  After a spelling defect the one redraw always switches to code lettering (`spellingDefect`). This is how agencies
+  work too: AI for the picture, a designer (here code) for the words. `drawn.lettering` is 'ai' | 'code'.
   **Every paid design is kept** (`design_options`, migration 029, `keepDesignOption`
   via `onDrawn`), passed or refused, newest first, across regenerated versions; "Use this" (`useDesignOption`, through
   `setMedia`) puts one on the piece. The user, 2026-10-21: "we paid for this", never throw one away.
+- **The prompt was the gap, not the model (2026-10-23).** Given an agency's post, ChatGPT and Gemini each wrote a prompt that
+  drew a 99% match; ours were one paragraph. Their prompts are a senior designer's brief in **labelled sections** (Canvas &
+  format, Main visual with the camera angle, Light & colour grade, Composition, Typography, Decorative details, Mood &
+  finish), so the art director now writes that shape (`EXAMPLE_BRIEFS` are sectioned; lines are kept, `briefProblem` allows
+  4000 characters), and so do the Manual tab's prompts. **Reference designs** (Brand kit → Design references,
+  `media/references.js`): an agency post the brand likes is read once by a vision model (~2¢) into its recipe (those sections,
+  no words: quotes stripped, never its subject, brand or logo), kept in `lessons.references` (max 8; `runDesignLearning`
+  keeps them and `market`), and offered to the art director (`historyFor`) and the Manual prompts; with references the
+  built-in examples are dropped. **Code lettering is set like an agency's**: the art director picks `typeStyle`
+  (serif for a festival/greeting: a light lead word over a big coloured word, `stackParts`; rounded for a playful hook;
+  sans = the kit's heading font) and `ornament` (a small icon on a short divider, `ORNAMENTS`); Playfair Display and Fredoka
+  (OFL) are bundled for it. Gemini's own advice matches ours: draw the photo without words and letter it afterwards.
+  First paid test (2026-10-23, $0.105, Diwali + "compare dog insurance"): both agency-level when Seedream lettered. Two fixes
+  from it: a **badge label the art director added and the model left out is a note** (`judgeDesign` `optional`; a misspelt
+  one still shows as an invented word, the headline is never optional), since a perfect design was refused and redrawn for
+  it; and a **code-lettered brief asks for no Typography section, divider or icon** (the picture drew its own paw divider
+  under ours), its examples are shown without those lines.
+- **No automatic Nano Banana.** On 2026-10-21 the old fallback drew 39 Nano Banana Pro images at $0.15 ($5.85 of the $10 fal
+  balance, more than the 97 Seedream drawings at $3.40). `designModels()` returns the main model twice; Nano Banana is used
+  only if someone sets it as the design model in Settings. fal's usage page lists each model separately.
+- **The Manual tab** (a piece's dialog → Manual; `media/manual.js`, migration 032 `manual_prompts`, the user, 2026-10-22):
+  when the APIs' result is not liked, anyone can make the media by hand. "Write the prompts" (one AI call, ~1–2¢) gives a
+  polished prompt per picture, slide and video scene (the art director's rules; code checks each, else its own
+  template) plus the voiceover; free tools are listed with what their free plan gives and its business-use catch
+  (`client/src/lib/manualTools.js`: every link opened first; Kling's free clips may not be for business use, Pika's
+  are; Sora's app shut down in April 2026). The upload puts the file in its slot; "Add my logo and contact strip"
+  stamps the brand by code (`stampBrand`, free), and on a slide its approved text card and number too. The upload box
+  takes a dropped file, a picture dragged from another tab (often only its link arrives: `storeFromLink` fetches a public
+  one, every hop SSRF-checked; ChatGPT/Gemini keep theirs private or as blob: links, so the box says to right-click →
+  Copy image and press Ctrl+V, which always works), or a paste. **A video is made from the person's own clips by our
+  engine**, not an editing app (the user, 2026-10-23): each scene card takes its clip (`uploadSceneClip`, kept in
+  `manualPrompts` with ffmpeg's measured length and size, kept through "Write them again"); "Make my video"
+  (`makeManualVideo` → `startVideo({ ownClips })`, keyed by the engine's plan index `planIndex`: a long video's chapters
+  follow its title scene) puts each clip in its scene ahead of stock footage and the paid AI opening clip, with no stock
+  search for it, and adds voice, captions, logo, music and the end card as usual (`drawn.ownClips`). A finished video
+  made elsewhere can still be uploaded from a small link.
+- **A theme for the plan or one piece, and the reference-category share** (the senior's demo, 2026-10-22): a plan's
+  `theme` (migration 033) and "Write a piece"'s theme go into each piece's brief (`brief.theme`) for the planner, the
+  writer and the art director. With no theme typed (the weekly plan task, or Plan with the box empty), the planner
+  chooses one from the evidence (an occasion in the period, the season, a trend; `theme` in its schema, kept only when
+  none was given; a multi-week plan keeps the first week's) and the plan records `themeBy` 'agent' (migration 034);
+  editing it on the plan makes it 'person'. Brand → Channels: `referenceCategory` + `referenceShare` (%); `planning/blend.js`
+  `blendPicks` (code, deterministic over the whole plan, by the category's own label words, any business) picks which
+  posts on other categories also carry it (`brief.blend`).
+- **The content list shows media being made** (`making` on a row while the media agent works, like a video's progress).
 - **Pictures with words are drawn by code, never by an AI model** (`services/marketing/media`): the approved words and any
   disclaimer must come out exactly. A template is a pure function returning HTML whose fonts, logo and photo are data URIs;
   the renderer refuses every network request but data:. Text fits by shrinking until the text's own box (`.inner`) fits the

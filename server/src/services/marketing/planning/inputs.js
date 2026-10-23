@@ -82,7 +82,18 @@ export function parsePlanRequest(body = {}, today) {
     weeks,
     researchRunId: id(body.researchRunId, 'researchRunId'),
     replace: body.replace === true,
+    // A person's theme or direction for the whole plan ("Forest + Pet"), carried to every piece written from it
+    theme: themeOf(body.theme),
   };
+}
+
+/** A theme or direction typed by a person: one line, at most 300 characters, or null. */
+export function themeOf(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string') throw new HttpError(400, '"theme" must be text');
+  const theme = value.replace(/\s+/g, ' ').trim();
+  if (theme.length > 300) throw new HttpError(400, 'Keep the theme to 300 characters');
+  return theme || null;
 }
 
 const addWeek = (iso) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
@@ -91,7 +102,12 @@ export function parsePlanPatch(body = {}) {
   const patch = {};
   if (body.status !== undefined) patch.status = oneOf(body.status, 'status', PLAN_STATUSES);
   if (body.summary !== undefined) patch.summary = text(body.summary, 'summary', 2000);
-  if (!Object.keys(patch).length) throw new HttpError(400, 'Nothing to update. Send "status" or "summary".');
+  // A person editing the theme (the agent's, or their own) makes it theirs; empty clears it
+  if (body.theme !== undefined) {
+    patch.theme = themeOf(body.theme);
+    patch.themeBy = patch.theme ? 'person' : null;
+  }
+  if (!Object.keys(patch).length) throw new HttpError(400, 'Nothing to update. Send "status", "summary" or "theme".');
   return patch;
 }
 

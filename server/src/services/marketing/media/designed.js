@@ -8,7 +8,7 @@ import { imageInfo } from '../publishing/media.js';
 import { contrast } from '../tools/plan.js';
 import { animalsIn, hasAnimal, withoutPeople } from './photoPrompt.js';
 import { convertToJpeg, detailMap, renderJpeg } from './render.js';
-import { brandPlacement, DEFAULT_PLACE, designedHtml, designLayout, headlineParts, markColor } from './templates.js';
+import { brandPlacement, DEFAULT_PLACE, designedHtml, designLayout, headlineParts, letteringPlacement, markColor } from './templates.js';
 
 /**
  * AI-designed images (premium, fal.ai): the model draws the whole design, its artwork and its headline in
@@ -140,7 +140,7 @@ export function nearestRatio(width, height) {
   return ASPECTS.reduce((best, entry) => (Math.abs(Math.log(entry[1] / ratio)) < Math.abs(Math.log(best[1] / ratio)) ? entry : best))[0];
 }
 
-const shapeWords = (width, height) => (width > height * 1.1 ? 'landscape' : height > width * 1.1 ? 'portrait' : 'square');
+export const shapeWords = (width, height) => (width > height * 1.1 ? 'landscape' : height > width * 1.1 ? 'portrait' : 'square');
 
 /**
  * The prompt for one design. `layout` is designLayout's (the areas code draws into); `subject` what the artwork
@@ -280,12 +280,20 @@ const HARD = new Set(['sharpTools', 'bloodOrInjury', 'frightening', 'malformed',
  * all; `usable` has no hard one. `allowed` is the post's own text: an extra word from it is a note, an invented one
  * is hard (it would put words on the post nobody approved). Pure.
  */
-export function judgeDesign(expected, report, { allowed = '' } = {}) {
+export function judgeDesign(expected, report, { allowed = '', optional = [] } = {}) {
   const hard = [];
   const notes = [];
   for (const [key, why] of Object.entries(PROBLEMS)) if (report?.[key] === true) (HARD.has(key) ? hard : notes).push(why);
   const words = checkWords(expected, report?.text ?? []);
-  if (words.missing.length) hard.push(`missing or misspelt: ${words.missing.join(', ')}`);
+  // A badge label the art director added (`optional`) that was left out is a note, not a paid redraw (found 2026-10-23:
+  // a Diwali design lettered perfectly was refused for leaving out "indoors, quiet corner, secure"); a misspelt label
+  // still shows as a word not asked for, below
+  const labels = new Set(optional.map((label) => tokens(label).join(' ')));
+  const required = new Set(expected.filter((entry) => !labels.has(tokens(entry).join(' '))).flatMap(tokens));
+  const skipped = words.missing.filter((word) => !required.has(word) && optional.some((label) => tokens(label).includes(word)));
+  const missing = words.missing.filter((word) => !skipped.includes(word));
+  if (missing.length) hard.push(`missing or misspelt: ${missing.join(', ')}`);
+  if (skipped.length) notes.push(`it left out the badge words: ${skipped.join(', ')}`);
   const known = new Set(tokens(allowed));
   const invented = words.extra.filter((word) => !known.has(word));
   const fromPost = words.extra.filter((word) => known.has(word));
@@ -365,6 +373,9 @@ export const isDesignReady = () => isFalConfigured() && visionProvider() != null
  * (briefProblem) and adds only what it must own: the only words, and the calm areas under the logo and contact
  * bars. Without a usable brief the code template (designPrompt) is drawn. A brief costs about a cent or two.
  */
+const TYPE_STYLE_NAMES = ['serif', 'sans', 'rounded'];
+const ORNAMENT_NAMES = ['none', 'paw', 'heart', 'star', 'leaf', 'sparkle'];
+
 export const BRIEF_SCHEMA = {
   type: 'object',
   properties: {
@@ -372,7 +383,9 @@ export const BRIEF_SCHEMA = {
     logoCorner: { type: 'string', enum: ['top-left', 'top-right'], description: 'The top corner left quiet for the logo badge, away from the headline' },
     format: { type: 'string', description: 'The format chosen: an id from the list, or a short kebab-case name for a new one' },
     labels: { type: 'array', items: { type: 'string' }, description: 'Optional: 2 or 3 short badge labels (1 or 2 common words each), word for word from the post' },
-    prompt: { type: 'string', description: 'The complete image prompt, one paragraph' },
+    prompt: { type: 'string', description: 'The complete design brief, in labelled sections' },
+    typeStyle: { type: 'string', enum: TYPE_STYLE_NAMES, description: 'How the headline is set: serif for a festival, greeting or emotional story, rounded for a playful hook, sans for tips, numbers and facts' },
+    ornament: { type: 'string', enum: ORNAMENT_NAMES, description: 'A small icon on a short divider under the headline, fitting this brand and post, or none' },
   },
   required: ['story', 'format', 'prompt'],
 };
@@ -430,27 +443,68 @@ export const DESIGN_FORMATS = [
 export const EXAMPLE_BRIEFS = [
   {
     format: 'lifestyle-photo',
-    prompt: 'A premium Instagram post design, portrait 4:5, one full-bleed photograph covering the whole canvas edge to edge: a bright, warm living room in India in soft morning window light, a cream sofa and a leafy plant softly out of focus. Exactly one golden retriever and exactly one tabby cat cuddle on a fluffy cream rug, big, filling the lower right half, photorealistic, sharp, happy and relaxed. The upper left is a calm, light, softly blurred wall where a big, flat, heavy sans-serif headline sits in three tight lines, left-aligned, reading exactly "Their Health Deserves A Safety Net." with the words "Health" and "A Safety Net." in red #d82813 and the other words in deep green #0a773c; under it, in small dark grey text, exactly "Pet insurance for happier, healthier tomorrows." Two small hand-drawn red hearts float beside the animals.',
-  },
-  {
-    format: 'colour-block-cutout',
-    prompt: 'A premium Instagram post design, portrait 4:5, a bold, playful graphic poster filling the whole canvas: a rich deep green #0a773c background with soft rounded cream shapes, a few hand-drawn white doodles (small stars, curved lines) and a subtle paper texture. Exactly one fluffy white puppy, photorealistic and cleanly cut out with a soft shadow beneath it, sits big in the lower centre looking up with bright curious eyes, its whole body inside the canvas. Across the upper part, a huge, flat, heavy sans-serif headline in three tight lines, left-aligned, reading exactly "What Pet Insurance Covers" with the word "Insurance" in warm yellow #f5b301 and the other words in white. Around the puppy, three round cream icon badges, each a simple flat icon with a one-word label under it in white, reading exactly "Illness" (a thermometer), "Accident" (a first-aid kit) and "Surgery" (a stethoscope).',
+    prompt: [
+      'A premium Instagram post design for a pet insurance brand in India.',
+      'Canvas & format: portrait 4:5, 1080×1350, one full-bleed photograph covering the whole canvas edge to edge.',
+      'Main visual: a bright, warm living room in India; exactly one golden retriever and exactly one tabby cat cuddle on a fluffy cream rug in the lower right half, big and close, photorealistic, sharp, happy and relaxed, the dog looking at the viewer.',
+      'Light & colour: soft morning window light from the left, warm creamy highlights, gentle shadows; palette of cream, soft green and the brand green #0a773c with red #d82813 accents.',
+      'Composition: the headline block in the calm upper left over a softly blurred cream wall; the animals lower right; a leafy plant and a sofa softly out of focus behind; shallow depth of field.',
+      'Typography: a bold, modern geometric sans-serif headline in three tight lines, left-aligned, reading exactly "Their Health Deserves A Safety Net." with "Health" and "A Safety Net." in red #d82813 and the rest in deep green #0a773c; under it, in a light sans-serif in dark grey, exactly "Pet insurance for happier, healthier tomorrows."',
+      'Decorative details: two small hand-drawn red hearts floating beside the animals, a thin soft shadow under the headline block.',
+      'Mood & finish: caring, reassuring and premium, like a high-end advertising photograph, crisp detail.',
+    ].join('\n'),
   },
   {
     format: 'festive-greeting',
-    prompt: 'A premium Instagram post design, portrait 4:5, a bright festive photograph filling the whole canvas: an Indian home decorated for Navratri, marigold garlands, a glowing brass lamp and soft golden string lights out of focus. Exactly one golden retriever in a red and gold festive scarf and exactly one tabby cat in a matching bandana sit side by side on a richly patterned rug in the lower half, big and close, the dog smiling at the viewer, photorealistic and sharp. In the calm upper left, a big, flat, heavy headline in two lines, left-aligned, reading exactly "Happy Navratri" with the word "Navratri" in red #d82813 and the other word in deep green #0a773c; under it, in small dark grey text, exactly "Nine nights of joy with your furry family." A few tiny warm sparkles in the air.',
+    prompt: [
+      'A premium, heartwarming Instagram festival greeting for a pet brand in India.',
+      'Canvas & format: portrait 4:5, 1080×1350, high-resolution photorealistic advertising quality.',
+      'Main visual: exactly one young Indian boy in a red kurta with subtle golden patterns sits on green grass with his arm wrapped around exactly one fluffy golden retriever, both seen from behind, looking towards a beautifully decorated Dussehra effigy in the distance with a festive crowd and warm glowing lights.',
+      'Light & colour: golden-hour sunset, a pastel peach-and-golden sky, warm rim light on the dog\'s fur, cinematic colour grade.',
+      'Composition: the boy and the dog big in the lower left third; the effigy and the glow on the right, softly out of focus; the headline block in the calm upper left over the soft sky; shallow depth of field.',
+      'Typography: "Happy" in a deep green elegant serif, medium weight, above a very large bold red serif "Dussehra"; under them a short thin divider with a tiny paw icon in the middle, then exactly "Let\'s celebrate the victory of care, kindness and a safer tomorrow for every furry friend." in a clean dark green sans-serif, left-aligned.',
+      'Decorative details: the slim divider with the paw, a few warm sparkles in the air.',
+      'Mood & finish: love, safety, hope and celebration; premium festive campaign photography, crisp and emotional.',
+    ].join('\n'),
   },
   {
     format: 'story-prop',
-    prompt: 'A premium Instagram post design, portrait 4:5, one bright, warm photograph filling the whole canvas: a sunlit Indian home office, a wooden desk, a leafy plant and a cream wall softly out of focus. Exactly one happy golden retriever rests its front paws on the desk beside a big white calculator, looking straight at the viewer with a curious, playful face, big and close, filling the lower half, photorealistic and sharp. The calculator tells the story at a glance: this post is about what owning a dog really costs. In the calm upper left, a big, flat, heavy sans-serif headline in three tight lines, left-aligned, reading exactly "Pet Parenthood By The Numbers" with the words "By The Numbers" in red #d82813 and the other words in deep green #0a773c; under it, in small dark grey text, exactly "What owning a dog in India really costs."',
+    prompt: [
+      'A premium Instagram post design for a pet insurance brand in India.',
+      'Canvas & format: portrait 4:5, 1080×1350, one bright full-bleed photograph.',
+      'Main visual: exactly one happy golden retriever rests its front paws on a wooden desk beside a big white calculator, looking straight at the viewer with a curious, playful face, big and close in the lower right half; a notebook and a pen on the desk.',
+      'Light & colour: bright airy daylight from a window, warm whites and soft wood tones, brand green and red only in the lettering.',
+      'Composition: the headline block in the calm upper left over a softly blurred white wall and shelves; the dog and the calculator lower right; shallow depth of field.',
+      'Typography: a bold geometric sans-serif headline in three tight lines, left-aligned, reading exactly "Pet Parenthood By The Numbers" with "By The Numbers" in red #d82813 and the rest in deep green #0a773c; under it, in a regular dark grey sans-serif, exactly "What owning a dog in India really costs."',
+      'Decorative details: none beyond a soft shadow; the calculator tells the story.',
+      'Mood & finish: friendly, honest and premium, crisp lifestyle advertising photography.',
+    ].join('\n'),
   },
   {
     format: 'checklist',
-    prompt: 'A premium Instagram post design, portrait 4:5, a bright, airy photograph filling the whole canvas: a sunny Indian living room in soft morning light, a cream sofa softly out of focus. Exactly one golden retriever and exactly one tabby kitten snuggle under a soft green blanket on a fluffy rug in the lower left, both big and close, the dog smiling at the viewer. On the right stands a large green clipboard card with a white paw-print shield at its top and four neat rows, each a round mint icon and a label in deep green, reading exactly "Vet visits" (a stethoscope), "Treatments" (a medicine bottle), "Accidents" (a bandage) and "Surgeries" (a medical cross). In the upper left, a big, flat, heavy sans-serif headline in two tight lines, left-aligned, reading exactly "What Pet Insurance Covers" with the word "Covers" in red #d82813 and the other words in deep green #0a773c.',
+    prompt: [
+      'A premium Instagram post design for a pet insurance brand in India.',
+      'Canvas & format: portrait 4:5, 1080×1350, one bright photograph filling the whole canvas.',
+      'Main visual: exactly one golden retriever and exactly one tabby kitten snuggle under a soft green blanket on a fluffy rug in the lower left, both big and close, the dog smiling at the viewer.',
+      'Light & colour: warm sunny morning light, cream and soft green palette, the brand green #0a773c on the card.',
+      'Composition: the headline across the calm top; a large green clipboard card standing on the right with four neat rows; the animals lower left; the room softly out of focus.',
+      'Typography: a big rounded bold sans-serif headline in two lines reading exactly "What Pet Insurance Covers" with "Covers" in red #d82813 and the rest in deep green #0a773c; on the card, four rows each with a round mint icon and a label in deep green bold sans-serif reading exactly "Vet visits" (a stethoscope), "Treatments" (a medicine bottle), "Accidents" (a bandage) and "Surgeries" (a medical cross).',
+      'Decorative details: a white paw-print shield at the top of the clipboard, soft drop shadows under the card.',
+      'Mood & finish: clear, reassuring and premium, a polished brand graphic over real photography.',
+    ].join('\n'),
   },
   {
     format: 'question-hook',
-    prompt: 'A premium Instagram post design, portrait 4:5, one bright, warm photograph filling the whole canvas: a cosy Indian living room with a big window and a leafy plant, softly out of focus. Exactly one fluffy brown dog sits on a woven rug in the lower right, big and close, its head tilted, looking straight at the viewer with a puzzled, curious face, photorealistic and sharp. Two playful round badges with big question marks, one orange and one sky blue, float beside its head. In the calm upper left, a big, flat, heavy sans-serif headline in three tight lines, left-aligned, reading exactly "Is Your Pet Covered Right For Its Age?" with the word "Covered" in red #d82813 and the other words in deep green #0a773c. Three small round pastel badges near the bottom left, each a simple flat icon with a label, reading exactly "Puppy" (a small paw), "Adult" (a bone) and "Senior" (a heart).',
+    prompt: [
+      'A premium Instagram post design for a pet insurance brand in India.',
+      'Canvas & format: portrait 4:5, 1080×1350, one warm photograph filling the whole canvas.',
+      'Main visual: exactly one fluffy brown dog sits on a woven rug in the lower right, big and close, its head tilted, looking straight at the viewer with a puzzled, curious face.',
+      'Light & colour: warm afternoon light through a big window, honey and cream tones.',
+      'Composition: the headline block in the calm upper left over a softly blurred wall; the dog lower right; two playful round question-mark badges beside its head.',
+      'Typography: a bold geometric sans-serif headline in three tight lines reading exactly "Is Your Pet Covered Right For Its Age?" with "Covered" in red #d82813 and the rest in deep green #0a773c; three small round pastel badges near the bottom left, each a simple flat icon with a bold label reading exactly "Puppy" (a small paw), "Adult" (a bone) and "Senior" (a heart).',
+      'Decorative details: the two question-mark badges, one orange and one sky blue.',
+      'Mood & finish: curious, friendly and premium lifestyle photography.',
+    ].join('\n'),
   },
 ];
 
@@ -468,7 +522,7 @@ const quoted = (text) => [...String(text ?? '').matchAll(/"([^"]{1,200})"/g)].ma
 export function briefProblem(brief, { words = [], brand = '' } = {}) {
   const text = squash(brief);
   if (text.length < 200) return 'too short';
-  if (text.length > 2400) return 'too long';
+  if (text.length > 4000) return 'too long';
   const allowed = new Set(words.flatMap(tokens));
   const headline = tokens(words[0] ?? '').join(' ');
   const quotes = quoted(text);
@@ -511,6 +565,26 @@ export function designHistory(rows, { recentLimit = 6, likedLimit = 3 } = {}) {
   };
 }
 
+/**
+ * Why a headline is risky for an image model to letter, or [] when it may: found 2026-10-22, "Diyas, fairy lights,
+ * candles, crackers…" came out as "Divas … spackers" and the paid redraw as "cxackers". Lists, a cut-off headline,
+ * long headlines, long words and a long line under it are where image models misspell. Such a headline is lettered
+ * by code on a picture drawn without words (letteringPlacement), so a paid drawing is never lost to spelling. Pure.
+ */
+export function letteringRisk({ heading = '', sub = '' } = {}) {
+  const head = squash(heading).replace(/\*/g, '');
+  const reasons = [];
+  if ((head.match(/,/g) ?? []).length >= 2) reasons.push('a list');
+  if (/…|\.\.\./.test(head)) reasons.push('a cut-off headline');
+  if (head.split(' ').length > 9) reasons.push('over 9 words');
+  if (tokens(`${head} ${sub}`).some((word) => word.length > 10)) reasons.push('a long word');
+  if (squash(sub).length > 70) reasons.push('a long line under it');
+  return reasons;
+}
+
+/** A spelling or lettering defect (judgeDesign's hard problems): the next drawing is lettered by code. Pure. */
+export const spellingDefect = (problems = []) => problems.some((problem) => /missing or misspelt|words not asked for|garbled/.test(problem));
+
 /** The two corners a logo may take, as the art director names them. */
 export const LOGO_CORNERS = ['top-left', 'top-right'];
 
@@ -548,7 +622,7 @@ export function frameSentence(layout, { counter = false } = {}) {
  * carousel to its first slide's format; `previous` ({ prompt, problems }) is a drawn brief that failed its check,
  * to be rewritten so the next try fixes what went wrong. Never throws.
  */
-export async function artDirectorBrief(site, contentId, { kit, heading, sub = '', items = [], subject = '', theme = '', post = '', size, layout, counter = false, recent = [], liked = [], avoid = [], leading = [], market = [], keep = '', previous = null }) {
+export async function artDirectorBrief(site, contentId, { kit, heading, sub = '', items = [], subject = '', theme = '', post = '', size, layout, counter = false, recent = [], liked = [], avoid = [], leading = [], market = [], keep = '', previous = null, lettering = 'ai', direction = '', blend = '', references = [] }) {
   if (!isAiConfigured()) return null;
   const { primary, light } = kit.colors;
   const mark = markColor(kit.colors);
@@ -556,19 +630,26 @@ export async function artDirectorBrief(site, contentId, { kit, heading, sub = ''
   const parts = headlineParts(heading);
   const plain = parts.map((part) => part.text).join('').replace(/\s+/g, ' ').trim();
   const marked = parts.filter((part) => part.mark).map((part) => squash(part.text)).join(' ');
-  const words = designWords({ heading: plain, sub, items });
+  // Lettered by code: the picture carries no words at all
+  const byCode = lettering === 'code';
+  const words = byCode ? [] : designWords({ heading: plain, sub, items });
   const occasion = occasionOf(`${theme} ${heading} ${sub}`);
   const icon = !sub && !items.length && plain.split(' ').length <= 2 && iconFor(plain) !== 'a simple friendly icon' ? iconFor(plain) : null;
   try {
     const { data } = await generateJson({
-      system: 'You are the creative director of the best social media design studio in the world. For each post you choose the design that will stop the scroll and make the brand look premium, and you write the prompt an image model uses to draw the complete design, its headline lettering included. Your prompts are concrete and visual, like the examples you are shown, and no two posts in a feed look the same.',
+      system: 'You are the creative director of the best social media design studio in the world. For each post you choose the design that will stop the scroll and make the brand look premium, and you write the full design brief an image model uses to draw it, section by section (canvas, main visual, light and colour grade, composition, typography, decorative details, mood), as specific as a senior designer\'s brief. No two posts in a feed look the same.',
       prompt: [
-        'Design this post and write its image prompt.',
-        `Headline (drawn exactly, these words only): "${plain}"${marked && marked !== plain ? `; the words "${marked}" stand out (brand accent ${mark}), the rest in a strong brand colour such as ${rest}` : `; in a strong brand colour such as ${rest}`}.`,
-        sub ? `Line under the headline (exactly): "${squash(sub)}".` : '',
-        items.length ? `Icon badges, each with its label (exactly) and this icon: ${items.map((item) => `"${squash(item)}" (${iconFor(item)})`).join(', ')}.` : '',
+        'Design this post and write its design brief (the image prompt).',
+        references.length ? `This brand's reference designs, the standard to match (agency posts it chose; each is its design system, not its subject or words). Pick the one that fits this post best and follow its typography, layout, light, colour and ornaments closely, adapted to this post: ${references.map((entry, index) => `${index + 1}. [${entry.name}${entry.format ? `, ${entry.format}` : ''}] ${squash(entry.recipe).slice(0, 1400)}`).join(' ')}` : '',
+        byCode
+          ? `The headline is lettered by the app over your picture, not by the image model: ${plain}${sub ? ` (and under it: ${squash(sub)})` : ''}. Draw no words, letters or numbers at all, and keep the upper part of the picture calm and uncluttered for it (a soft wall, sky or blurred background). Choose how it is set (typeStyle) and the small icon on its divider (ornament, or none) for this post and brand; the app draws the headline, its divider and that icon, so the brief has no Typography section and asks for no dividers, lines, icons, badges, frames or cards: that calm area holds only the picture's own soft background.`
+          : `Headline (drawn exactly, these words only): "${plain}"${marked && marked !== plain ? `; the words "${marked}" stand out (brand accent ${mark}), the rest in a strong brand colour such as ${rest}` : `; in a strong brand colour such as ${rest}`}.`,
+        sub && !byCode ? `Line under the headline (exactly): "${squash(sub)}".` : '',
+        items.length && !byCode ? `Icon badges, each with its label (exactly) and this icon: ${items.map((item) => `"${squash(item)}" (${iconFor(item)})`).join(', ')}.` : '',
         icon ? `A big round badge near the headline with ${icon}.` : '',
         theme || post ? `The post: ${squash(post || theme).slice(0, 1500)}` : '',
+        direction ? `The person's theme for this post (the picture must follow it): ${squash(direction).slice(0, 300)}` : '',
+        blend ? `Also show ${squash(blend)} (the brand's reference category) naturally in the picture, without changing what the post is about.` : '',
         subject ? `The writer's idea for the picture (use it, improve it or replace it): ${squash(subject)}` : '',
         occasion ? `Occasion: ${occasion.name} (touches such as ${occasion.decor}).` : '',
         kit.setting ? `Country: ${kit.setting}.` : '',
@@ -584,22 +665,28 @@ export async function artDirectorBrief(site, contentId, { kit, heading, sub = ''
         previous ? `Your last prompt for this post was drawn and failed its check (${previous.problems.join('; ')}). Rewrite it so the next drawing fixes exactly that, keeping what worked. The last prompt: ${squash(previous.prompt).slice(0, 2000)}` : '',
         frameSentence(layout, { counter }),
         'Rules:',
-        '- One paragraph of 90 to 220 words, concrete and visual, in the style of the examples: the format, the background, the hero (who or what, doing what, with what expression), the headline (style, size, place, colours), any badges and small touches.',
+        byCode
+          ? '- Write the brief in labelled sections, 150 to 380 words in all, like a senior designer\'s: "Canvas & format:" (the shape and size); "Main visual:" (who or what, doing what, where, the camera angle, how big in the frame); "Light & colour:" (the light and the colour grade, e.g. golden hour and cinematic, or bright airy daylight; the palette with the brand colours); "Composition:" (the calm, softly lit area left empty for the app\'s headline, where the hero sits, depth of field); "Decorative details:" (only touches in the scene itself, such as sparkles, petals or bokeh, away from the calm area); "Mood & finish:" (premium advertising photography, sharp, high detail).'
+          : '- Write the brief in labelled sections, 150 to 380 words in all, like a senior designer\'s: "Canvas & format:" (the shape and size); "Main visual:" (who or what, doing what, where, the camera angle, how big in the frame); "Light & colour:" (the light and the colour grade, e.g. golden hour and cinematic, or bright airy daylight; the palette with the brand colours); "Composition:" (where the headline block sits, where the hero sits, the calm areas, depth of field); "Typography:" (the exact words in quotes, the type style, weights and colours, line breaks, alignment); "Decorative details:" (a short divider with a small icon, subtle ornaments, badges); "Mood & finish:" (premium advertising photography, sharp, high detail).',
+        byCode
+          ? ''
+          : '- Typography like a top agency\'s, chosen for this post: an elegant high-contrast serif for a festival greeting, a bold geometric or rounded sans for tips and numbers, a playful 3D bubble style for a fun hook; mix a lighter word with a bold coloured word ("Happy" over a big "Dussehra"), and add a short divider with a small icon under the headline when it helps. The text sits on a calm, softly lit part of the picture with strong contrast.',
         '- Describe places in plain words (upper left, lower half); never give percentages and never divide the canvas into bands or strips: image models turn those into a split picture.',
         '- Tell the post at a glance: someone scrolling past must understand in one second what THIS post is about and want to open it, read it, like it. Show its specific point, never a generic pretty scene: the relatable moment itself, or a prop or symbol that names the topic (a calculator for costs, a bill for prices, a form for paperwork, a checklist clipboard for tips, question marks for a question, cross and tick badges for myths, the occasion\'s own symbols). Write that one-second message in `story` first, then design for it.',
         '- When the post is about a problem, show it gently and kindly, as relatable tension (a dog peeking out from under a soft blanket while colourful fireworks sparkle in the window, a cat eyeing a vet bill); never harm, injury, blood, an accident or anything gruesome, and never name those, not even to exclude them.',
-        '- The hero is big and close, filling about half the canvas or more, sharp and expressive; an animal looks at the viewer unless the story needs otherwise. Bright, warm, high-key light, unless the post\'s mood clearly needs otherwise.',
+        '- The hero is big and close, filling about half the canvas or more, sharp and expressive; an animal looks at the viewer unless the story needs otherwise. Light that fits the post: golden-hour and cinematic for a festival or an emotional story, bright airy daylight for tips and everyday care.',
         '- Labels: when short icon badges would help a scroller get the post\'s points (tips, what is covered, steps), give 2 or 3 in `labels`, each 1 or 2 short, common words (no word over 10 letters) taken word for word from the post, and quote each in the prompt as a badge with a simple, friendly icon, its label big and bold, never small text: image models misspell small and long words.',
         '- A finished design filling the whole canvas: no photograph sitting in a box on a blank page, no large empty areas, and the hero fully inside the canvas (only an intended close-up may crop it).',
         '- The headline is big, two or three tight lines, easy to read in one second on a phone, and stands on a calm area with strong contrast, never over a busy part.',
         '- At most two animals, or one person with one animal; write "exactly one" for each one shown.',
         '- Quote only the headline, the line under it, the badge labels given above and your own `labels`, each exactly. Never quote anything else and never ask for other words, numbers, logos or brand names.',
         '- Do not name the brand or any company.',
-        ...(liked.length >= 3
+        ...(liked.length >= 3 || references.length
           ? []
           : [
               'Examples of the standard, modelled on the agency posts this brand admires (each a different format, all for a pet insurance brand; never copy one, design this post):',
-              ...EXAMPLE_BRIEFS.map((example, index) => `${index + 1}. [${example.format}] ${example.prompt}`),
+              // Lettered by code: the examples without their lettering, so the picture is not asked for any
+              ...EXAMPLE_BRIEFS.map((example, index) => `${index + 1}. [${example.format}] ${byCode ? example.prompt.split('\n').filter((line) => !/^(Typography|Decorative details):/.test(line)).join('\n') : example.prompt}`),
             ]),
       ]
         .filter(Boolean)
@@ -609,16 +696,16 @@ export async function artDirectorBrief(site, contentId, { kit, heading, sub = ''
       label: 'media:design-brief',
       spend: { siteId: site.id, feature: 'media', entityType: 'marketing_content', entityId: contentId },
     });
-    const prompt = squash(data?.prompt);
+    const prompt = String(data?.prompt ?? '').split('\n').map(squash).filter(Boolean).join('\n');
     // Its own labels only when none were given, and only in the post's own words
-    const labels = items.length ? [] : postLabels(data?.labels, post || theme);
+    const labels = items.length || byCode ? [] : postLabels(data?.labels, post || theme);
     const problem = briefProblem(prompt, { words: [...words, ...labels], brand: site.name });
     if (problem) {
       logger.warn(`AI design for ${contentId}: the art director's brief was not used (${problem})`);
       return null;
     }
     const logoCorner = LOGO_CORNERS.includes(data?.logoCorner) ? data.logoCorner : previous?.logoCorner ?? 'top-left';
-    return { format: formatName(keep || data?.format || previous?.format) || 'own', prompt, labels, story: squash(data?.story).slice(0, 200), logoCorner };
+    return { format: formatName(keep || data?.format || previous?.format) || 'own', prompt, labels, story: squash(data?.story).slice(0, 200), logoCorner, typeStyle: TYPE_STYLE_NAMES.includes(data?.typeStyle) ? data.typeStyle : 'sans', ornament: ORNAMENT_NAMES.includes(data?.ornament) ? data.ornament : 'none' };
   } catch (err) {
     logger.warn(`AI design for ${contentId}: no art director's brief (${err.message})`);
     return null;
@@ -652,15 +739,25 @@ export function busyFromDetail({ cols, rows, values } = {}, threshold = DETAIL_B
  * second look confirms nothing is covered. Returns `{ ok, problems, buffer, place }`: `buffer` is the branded JPEG,
  * made even when the design fails (it was paid for, and a person may still choose it: keepDesignOption).
  */
-export async function finishDesign(site, contentId, { raw, kit, assets, size, body = '', counter = '', expected, topic = '', allowed = '', corner = 'top-left' }) {
+export async function finishDesign(site, contentId, { raw, kit, assets, size, body = '', counter = '', expected, optional = [], topic = '', allowed = '', corner = 'top-left', lettering = null }) {
   const report = await inspect(site, contentId, raw, topic);
-  const verdict = judgeDesign(expected, report, { allowed });
+  const verdict = judgeDesign(expected, report, { allowed, optional });
+  const footer = Boolean(kit.phone || kit.footer || kit.handle);
+  const map = await detailMap(dataUri(raw));
+  const busy = busyFromDetail(map);
+  // A headline lettered by code (letteringRisk): on the calmest band, and the logo kept clear of it
+  let letters = null;
+  if (lettering?.heading) {
+    const spot = letteringPlacement(size, { logo: Boolean(assets.logo), footer, panel: Boolean(body) }, map);
+    letters = { ...lettering, box: spot.box, tone: spot.tone };
+    busy.push({ top: (spot.box.y / size.height) * 100, bottom: ((spot.box.y + spot.box.h) / size.height) * 100, left: (spot.box.x / size.width) * 100, right: ((spot.box.x + spot.box.w) / size.width) * 100 });
+  }
   const place = brandPlacement(
     size,
-    { logoAspect: logoAspectOf(assets.logo), clear: /^data:image\/(png|webp|svg)/.test(assets.logo ?? ''), tagline: kit.tagline, footer: Boolean(kit.phone || kit.footer || kit.handle), panel: Boolean(body), counter: Boolean(counter), prefer: corner === 'top-right' ? 'right' : 'left' },
-    busyFromDetail(await detailMap(dataUri(raw))),
+    { logoAspect: logoAspectOf(assets.logo), clear: /^data:image\/(png|webp|svg)/.test(assets.logo ?? ''), tagline: kit.tagline, footer, panel: Boolean(body), counter: Boolean(counter), prefer: corner === 'top-right' ? 'right' : 'left' },
+    busy,
   );
-  const buffer = await renderJpeg(designedHtml({ kit, size, assets, art: dataUri(raw), body, counter, place: place ?? DEFAULT_PLACE }), size);
+  const buffer = await renderJpeg(designedHtml({ kit, size, assets, art: dataUri(raw), body, counter, place: place ?? DEFAULT_PLACE, lettering: letters }), size);
   // A hard defect: worth a redraw, no need to look at the branding
   if (!verdict.usable) return { ...verdict, buffer, place };
   // The branding is code's: where it could not keep clear, a note for the approver, never a paid redraw
@@ -668,6 +765,20 @@ export async function finishDesign(site, contentId, { raw, kit, assets, size, bo
   else if ((await inspectCover(site, contentId, buffer))?.coversBrandAreas === true) verdict.notes.push(PROBLEMS.coversBrandAreas);
   const problems = [...verdict.hard, ...verdict.notes];
   return { ...verdict, ok: !problems.length, problems, buffer, place };
+}
+
+/**
+ * Puts the brand on any picture (a person's own upload from the Manual tab): the logo, the contact strip, and a
+ * slide's text card and number, placed around what is in it by its pixels (brandPlacement). Free: no AI call.
+ * Returns the JPEG at `size`.
+ */
+export async function stampBrand({ kit, assets, size, raw, body = '', counter = '' }) {
+  const place = brandPlacement(
+    size,
+    { logoAspect: logoAspectOf(assets.logo), clear: /^data:image\/(png|webp|svg)/.test(assets.logo ?? ''), tagline: kit.tagline, footer: Boolean(kit.phone || kit.footer || kit.handle), panel: Boolean(body), counter: Boolean(counter), prefer: 'right' },
+    busyFromDetail(await detailMap(dataUri(raw))),
+  );
+  return renderJpeg(designedHtml({ kit, size, assets, art: dataUri(raw), body, counter, place: place ?? DEFAULT_PLACE }), size);
 }
 
 /**
@@ -679,21 +790,29 @@ export async function finishDesign(site, contentId, { raw, kit, assets, size, bo
  * problems, format, brief }), so nothing paid for is lost (the user, 2026-10-21); it never stops the design. `post` is
  * everything the piece says (pieceText): the art director reads it, and its badge labels must use its words.
  */
-export async function designImage(site, contentId, { kit, assets, heading, sub = '', items = [], body = '', counter = '', subject = '', theme = '', post = '', size, recent = [], liked = [], avoid = [], leading = [], market = [], keep = '', onDrawn = null }, actor) {
+export async function designImage(site, contentId, { kit, assets, heading, sub = '', items = [], body = '', counter = '', subject = '', theme = '', post = '', size, recent = [], liked = [], avoid = [], leading = [], market = [], keep = '', onDrawn = null, direction = '', blend = '', references = [] }, actor) {
   const problem = designProblem({ heading, sub, items });
   if (problem) throw new HttpError(400, `Not drawn as an AI design: ${problem}.`);
   if (!isFalConfigured()) throw new HttpError(409, 'Add the fal.ai API key in Settings → Marketing → Media for AI-designed posts.');
   const layout = designLayout(size, { logo: Boolean(assets.logo), footer: Boolean(kit.phone || kit.footer || kit.handle), panel: Boolean(body) });
-  const ask = { kit, heading, sub, items, subject, theme, post, size, layout, counter: Boolean(counter), recent, liked, avoid, leading, market, keep };
+  // A risky headline is lettered by code on a picture drawn without words; after a spelling defect, so is the redraw
+  let lettering = letteringRisk({ heading, sub }).length ? 'code' : 'ai';
+  const ask = { kit, heading, sub, items, subject, theme, post, size, layout, counter: Boolean(counter), recent, liked, avoid, leading, market, keep, direction, blend, references };
   // What the check asks the picture to show at a glance
   const topic = squash(theme || post).slice(0, 400);
-  let brief = await artDirectorBrief(site, contentId, ask);
-  // The words a try may letter: the given ones plus the art director's labels (the post's own words)
-  const wordsFor = (written) => designWords({ heading, sub, items: [...items, ...(written?.labels ?? [])] });
+  let brief = await artDirectorBrief(site, contentId, { ...ask, lettering });
+  // The words a try may letter: the given ones plus the art director's labels (the post's own words); none when code letters
+  const wordsFor = (written) => (lettering === 'code' ? [] : designWords({ heading, sub, items: [...items, ...(written?.labels ?? [])] }));
   // Code's rules close every prompt, whoever wrote the rest: the calm areas, and the only words allowed
   const promptFor = (written) => {
+    if (!written && lettering === 'code') {
+      return `A premium, bright, real photograph for a social media post about: ${squash(theme || subject).slice(0, 300)}. One clear subject, big and close, warm natural light, the upper part calm and uncluttered. ${reservedSentence(layout, { corner: 'top-right' })} No words, letters, numbers, logos or watermarks anywhere in the image.`;
+    }
     if (!written) return designPrompt({ kit, heading, sub, items, subject, theme, size, setting: kit.setting, layout });
-    const only = `These are the only words in the image, each spelled exactly: ${wordsFor(written).map((word) => `"${word}"`).join(', ')}. No other words, letters, numbers, logos, signatures or watermarks.`;
+    const words = wordsFor(written);
+    const only = words.length
+      ? `These are the only words in the image, each spelled exactly: ${words.map((word) => `"${word}"`).join(', ')}. No other words, letters, numbers, logos, signatures or watermarks.`
+      : 'No words, letters, numbers, logos, signatures or watermarks anywhere in the image.';
     return [written.prompt, reservedSentence(layout, { corner: written.logoCorner }), only].filter(Boolean).join(' ');
   };
   let prompt = promptFor(brief);
@@ -712,7 +831,7 @@ export async function designImage(site, contentId, { kit, assets, heading, sub =
       continue;
     }
     const raw = await falDownload(url);
-    const verdict = await finishDesign(site, contentId, { raw, kit, assets, size, body, counter, expected: wordsFor(brief), topic, allowed: post || theme, corner: brief?.logoCorner ?? 'top-right' });
+    const verdict = await finishDesign(site, contentId, { raw, kit, assets, size, body, counter, expected: wordsFor(brief), optional: lettering === 'code' ? [] : brief?.labels ?? [], topic, allowed: post || theme, corner: brief?.logoCorner ?? 'top-right', lettering: lettering === 'code' ? { heading, sub, style: brief?.typeStyle ?? 'sans', ornament: brief?.ornament ?? 'none' } : null });
     if (onDrawn) {
       try {
         await onDrawn({ buffer: verdict.buffer, raw: await asJpeg(raw), model, costUsd: cost, passed: verdict.ok, usable: verdict.usable, problems: verdict.problems, format: brief?.format ?? 'lifestyle-photo', brief: brief?.prompt ?? null, story: brief?.story ?? '', labels: brief?.labels ?? [] });
@@ -721,12 +840,16 @@ export async function designImage(site, contentId, { kit, assets, heading, sub =
       }
     }
     // Usable (no hard defect): this is the design, its notes go to the approver; no more money is spent on it
-    if (verdict.usable) return { buffer: verdict.buffer, model, costUsd, tries: index + 1, brief: brief?.prompt ?? null, format: brief?.format ?? 'lifestyle-photo', place: verdict.place, labels: brief?.labels ?? [], story: brief?.story ?? '', notes: verdict.notes };
+    if (verdict.usable) return { buffer: verdict.buffer, model, costUsd, tries: index + 1, brief: brief?.prompt ?? null, format: brief?.format ?? 'lifestyle-photo', place: verdict.place, labels: brief?.labels ?? [], story: brief?.story ?? '', notes: verdict.notes, lettering };
     logger.warn(`AI design for ${contentId} with ${model} has a hard defect: ${verdict.hard.join('; ')}`);
     failures.push(`${model.split('/').slice(-2).join('/')}: ${verdict.hard.join('; ')}`);
-    // The art director learns from the defect before the one more try (a cent or two), instead of the same prompt again
-    if (brief && index < models.length - 1) {
-      brief = (await artDirectorBrief(site, contentId, { ...ask, previous: { ...brief, problems: verdict.hard } })) ?? brief;
+    if (index < models.length - 1) {
+      // A misspelling will not be fixed by paying to letter it again: the redraw has no words and code letters it
+      const switched = lettering === 'ai' && spellingDefect(verdict.hard);
+      if (switched) lettering = 'code';
+      // The art director learns from the defect before the one more try (a cent or two), instead of the same prompt again
+      const revised = await artDirectorBrief(site, contentId, { ...ask, lettering, ...(brief && !switched ? { previous: { ...brief, problems: verdict.hard } } : {}) });
+      brief = revised ?? (switched ? null : brief);
       prompt = promptFor(brief);
     }
   }

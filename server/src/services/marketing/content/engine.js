@@ -43,6 +43,9 @@ const norm = (text) => String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '
 export function promptFor(brief, spec, { digest = '', revision = null } = {}) {
   const lines = [digest, '', `# The piece: ${spec.label}`, `Working title: ${brief.title}`];
   if (brief.angle) lines.push(`Angle: ${brief.angle}`);
+  // A person's direction: the examples, the scene and the image ideas follow it
+  if (brief.theme) lines.push(`Theme set by the person (carry it through the copy's examples and every image or scene idea): ${brief.theme}`);
+  if (brief.blend) lines.push(`Also carry ${brief.blend} (the brand's reference category) naturally in this piece, in an example or the visual, without changing its subject.`);
   if (brief.rationale) lines.push(`Why we are posting it: ${brief.rationale}`);
   if (brief.evidence?.length) lines.push(`Evidence behind it: ${brief.evidence.join('; ')}`);
   if (brief.campaign) {

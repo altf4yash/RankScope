@@ -90,7 +90,8 @@ export async function imagePalette(dataUri, { max = 6 } = {}) {
  * How much detail each part of an image has, measured from its pixels in the same sandboxed Chrome: the image is
  * drawn at `cols * cell` × `rows * cell`, turned to grey, and each cell gets its mean edge strength (0–255, the
  * difference to the right and lower neighbours). Lettering and a sharp subject are strong; a blurred background is
- * weak. Returns `{ cols, rows, values }` (row by row). Free and exact where a vision model's boxes are rough.
+ * weak. Returns `{ cols, rows, values, light }` (row by row; `light` is each cell's mean brightness, 0–255, so code can
+ * letter a headline in an ink that reads on it). Free and exact where a vision model's boxes are rough.
  */
 export async function detailMap(dataUri, { cols = 36, rows = 45, cell = 6 } = {}) {
   return withPage(64, 64, async (page) => {
@@ -111,21 +112,23 @@ export async function detailMap(dataUri, { cols = 36, rows = 45, cell = 6 } = {}
         const grey = new Float32Array(width * height);
         for (let at = 0; at < grey.length; at += 1) grey[at] = 0.299 * data[at * 4] + 0.587 * data[at * 4 + 1] + 0.114 * data[at * 4 + 2];
         const out = new Array(c * r).fill(0);
-        for (let y = 0; y < height - 1; y += 1) {
-          for (let x = 0; x < width - 1; x += 1) {
+        const lum = new Array(c * r).fill(0);
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
             const at = y * width + x;
-            const edge = Math.abs(grey[at] - grey[at + 1]) + Math.abs(grey[at] - grey[at + width]);
-            out[Math.floor(y / size) * c + Math.floor(x / size)] += edge;
+            const cellAt = Math.floor(y / size) * c + Math.floor(x / size);
+            lum[cellAt] += grey[at];
+            if (y < height - 1 && x < width - 1) out[cellAt] += Math.abs(grey[at] - grey[at + 1]) + Math.abs(grey[at] - grey[at + width]);
           }
         }
-        return out.map((sum) => sum / (size * size));
+        return { values: out.map((sum) => sum / (size * size)), light: lum.map((sum) => sum / (size * size)) };
       },
       dataUri,
       cols,
       rows,
       cell,
     );
-    return { cols, rows, values };
+    return { cols, rows, ...values };
   });
 }
 

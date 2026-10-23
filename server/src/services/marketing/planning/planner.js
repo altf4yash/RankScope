@@ -37,12 +37,16 @@ const SYSTEM = [
   '- `persona` and `offering` must be names from the lists given, or empty.',
   `- Up to ${MAX_CAMPAIGNS} campaigns, each grouping at least two ideas around one objective. None is fine.`,
   '- `summary`: two or three sentences a marketing lead would read to approve the week.',
+  '- `theme`: when the plan has no theme set by the person, choose one short creative theme (3 to 8 words) that ties',
+  '  the plan together, from the evidence: an occasion or festival inside the period, the season, or a strong trend.',
+  '  It guides every post\'s examples and pictures, so make it visual. Leave it empty when a theme is given.',
 ].join('\n');
 
 const SCHEMA = {
   type: 'object',
   properties: {
     summary: { type: 'string' },
+    theme: { type: 'string', description: 'A short creative theme for the plan when none was given, else empty' },
     campaigns: {
       type: 'array',
       items: {
@@ -82,7 +86,7 @@ const SCHEMA = {
   required: ['summary', 'campaigns', 'ideas'],
 };
 
-function promptFor({ digest, opportunities, period, count, platforms, formats, personas, offerings, taken, perPlatform = null, learnings = [] }) {
+function promptFor({ digest, opportunities, period, count, platforms, formats, personas, offerings, taken, perPlatform = null, learnings = [], theme = null, blend = null }) {
   const lines = [
     digest,
     '',
@@ -96,6 +100,9 @@ function promptFor({ digest, opportunities, period, count, platforms, formats, p
     lines.push('A platform posting most days needs variety: different opportunities, formats and openings across its week, never one topic twice.');
   }
   if (formats.length) lines.push(`Preferred formats: ${formats.join(', ')}`);
+  // A person's direction for this plan (the user, 2026-10-22: a theme like "Forest + Pet" should drive every post)
+  if (theme) lines.push(`Theme for this plan, set by the person (every idea carries it where it sensibly can, still built on the evidence below): ${theme}`);
+  if (blend) lines.push(`About ${blend.share}% of the ideas on other categories should also carry ${blend.category} (the brand's reference category) in their angle; code marks which ones.`);
   if (learnings.length) {
     lines.push('', '# Measured on this audience (our own posts; lean towards what works, away from what does not)');
     for (const line of learnings) lines.push(`- ${line}`);
@@ -177,6 +184,8 @@ export function cleanPlan(data, ctx) {
 
   return {
     summary: clean(data?.summary, 2000) || null,
+    // The agent's own theme, only when the person gave none (a short line; quotes go: they would be lettered)
+    theme: ctx.theme ? null : clean(String(data?.theme ?? '').replace(/["“”]/g, ''), 80) || null,
     campaigns: kept.map(({ campaign }) => campaign),
     ideas: ideas.slice(0, ctx.count).map((idea) => ({ ...idea, campaignIndex: idea.campaignIndex == null ? null : remap.get(idea.campaignIndex) ?? null })),
     dropped,

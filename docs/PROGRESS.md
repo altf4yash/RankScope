@@ -1515,3 +1515,15 @@ proposed and not built.
   dialog with Write with AI beside the name, which now also drafts who is called when it is empty (`draftAudience`: what
   the person typed always wins). The dialog saves that purpose on its own, against the settings as last saved, so other
   unsaved edits on the screen stay unsaved.
+- **2026-10-22/23 (Manual tab, plan themes, agency lettering, reference designs):** A piece's Manual tab writes polished
+  prompts (one AI call) for every picture, slide and video scene, lists free tools with their business-use catch, and takes
+  a dropped, dragged or pasted upload; code stamps the logo and contact strip, and a video is joined from the person's own
+  scene clips by our engine (migration 032). Plans and pieces take a theme, chosen by the agent when none is typed
+  (migrations 033, 034), and the reference-category share blends a category into other posts (`planning/blend.js`).
+  The content list shows media being made. Prompt quality: given an agency post, ChatGPT and Gemini wrote sectioned
+  prompts that matched it, so the art director now writes labelled sections; Brand kit → Design references reads an
+  agency post once (~2¢) into its recipe, which the art director and the Manual prompts follow; code lettering is set
+  like an agency's (serif / rounded / sans, a light word over a big coloured word, a divider with an icon; Playfair
+  Display and Fredoka bundled). First paid test ($0.105): both posts agency-level; a left-out badge label is now a note,
+  not a redraw, and a code-lettered picture draws no divider. The fal bill: 39 Nano Banana Pro images ($5.85) from the
+  old automatic fallback (removed 2026-10-22) cost more than 97 Seedream ones ($3.40). 892 tests pass; client builds.
