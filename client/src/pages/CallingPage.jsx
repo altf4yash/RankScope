@@ -1484,8 +1484,13 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
 const CALL_LANGUAGE_LABELS = { en: 'English', hi: 'Hindi', mr: 'Marathi', gu: 'Gujarati', ta: 'Tamil', te: 'Telugu', kn: 'Kannada', bn: 'Bengali' };
 const REGIONAL = Object.keys(CALL_LANGUAGE_LABELS).filter((code) => code !== 'en');
 const METROS_BUILT_IN = '110 Delhi, 400 Mumbai, 560 Bengaluru, 600 Chennai, 700 Kolkata, 500 Hyderabad, 411 Pune, 380 Ahmedabad';
+/** The groups names are read against when a site sets none (server: persona.js DEFAULT_GROUPS). */
+const GROUPS_BUILT_IN = 'Hindu, Muslim, Sikh, Christian';
 
-/** An agent name being edited on screen: `key` is only React's; `groupsText` is the comma list as typed. */
+/**
+ * An agent name being edited on screen: `key` is only React's; `groupsText` is the comma list as shown;
+ * `suggestedFor` is the name the AI last read (groups filled from it are marked until edited by hand).
+ */
 let personaKeys = 0;
 const editablePersona = (persona = {}) => ({
   key: `n${(personaKeys += 1)}`,
@@ -1493,26 +1498,60 @@ const editablePersona = (persona = {}) => ({
   voice: persona.voice === 'male' ? 'male' : 'female',
   groupsText: (persona.groups ?? []).join(', '),
   agentId: persona.agentId ?? '',
+  everyone: Boolean(persona.everyone),
+  suggestedFor: null,
 });
 
 /**
  * Who calls: the voice is the opposite of the customer's; among that voice's names, the one whose groups the
  * customer's name suits (the server's guess, used for the choice only and never kept), else the voice's name for
- * everyone else; each name can have its own Muktam agent, i.e. its own voice. The language can follow the PIN code.
+ * everyone else; each name can have its own Muktam agent, i.e. its own voice. A name's groups are suggested by AI
+ * from the name itself, against one shared list, and can be changed. The language can follow the PIN code.
  */
-function PersonaPanel({ personas, onPersonas, local, onLocal, maleVoiceSet }) {
+function PersonaPanel({ siteId, personas, onPersonas, groupsText, onGroups, local, onLocal, maleVoiceSet }) {
+  const [reading, setReading] = useState({});
   const toggleLanguage = (code) =>
     onLocal({ ...local, languages: local.languages.includes(code) ? local.languages.filter((item) => item !== code) : [...local.languages, code] });
-  const update = (key, patch) => onPersonas(personas.map((persona) => (persona.key === key ? { ...persona, ...patch } : persona)));
+  // `onPersonas` takes an updater: a suggestion arrives after the person may have typed elsewhere
+  const update = (key, patch) => onPersonas((current) => current.map((persona) => (persona.key === key ? { ...persona, ...patch } : persona)));
   const remove = async (persona) => {
     const ok = await confirmAction({
       title: `Remove "${persona.name || 'this name'}"?`,
       description: 'Once you save, calls stop using it. Calls already made keep the name they used.',
       confirmLabel: 'Remove',
     });
-    if (ok) onPersonas(personas.filter((item) => item.key !== persona.key));
+    if (ok) onPersonas((current) => current.filter((item) => item.key !== persona.key));
   };
-  const missingDefault = ['female', 'male'].filter((voice) => personas.some((persona) => persona.voice === voice) && !personas.some((persona) => persona.voice === voice && !persona.groupsText.trim()));
+
+  // The AI reads the agent name against the group list and fills its groups; a name common to most is "everyone else"
+  const suggest = async (persona, { force = false } = {}) => {
+    const name = persona.name.trim();
+    if (name.length < 2 || reading[persona.key]) return;
+    const handTyped = persona.groupsText.trim() && persona.suggestedFor === null;
+    if (!force && (handTyped || persona.suggestedFor === name)) return;
+    setReading((current) => ({ ...current, [persona.key]: true }));
+    try {
+      const result = await api.suggestPersonaGroups(siteId, { names: [name], groups: groupsText });
+      const answer = result.suggestions?.[0] ?? { groups: [], neutral: false };
+      onPersonas((current) => {
+        const othersEveryone = current.some((item) => item.key !== persona.key && item.voice === persona.voice && item.everyone);
+        return current.map((item) =>
+          item.key === persona.key
+            ? { ...item, groupsText: answer.groups.join(', '), suggestedFor: name, everyone: item.everyone || (answer.neutral && !othersEveryone) }
+            : item,
+        );
+      });
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setReading((current) => ({ ...current, [persona.key]: false }));
+    }
+  };
+
+  const missingDefault = ['female', 'male'].filter(
+    (voice) => personas.some((persona) => persona.voice === voice) && !personas.some((persona) => persona.voice === voice && (persona.everyone || !persona.groupsText.trim())),
+  );
+  const maleReady = maleVoiceSet || personas.some((persona) => persona.voice === 'male' && persona.agentId.trim());
   return (
     <Panel>
       <PanelHeader
@@ -1520,64 +1559,92 @@ function PersonaPanel({ personas, onPersonas, local, onLocal, maleVoiceSet }) {
         info={null}
         description="A man hears a female voice and a woman a male one (from Mr/Ms, else the first name). Among that voice's names, the agent introduces itself with the one your customer's name suits."
         actions={
-          <Button type="button" size="sm" variant="outline" needs="admin" disabled={personas.length >= 20} onClick={() => onPersonas([...personas, editablePersona()])}>
+          <Button type="button" size="sm" variant="outline" needs="admin" disabled={personas.length >= 20} onClick={() => onPersonas((current) => [...current, editablePersona()])}>
             <Plus className="size-3.5" /> Add a name
           </Button>
         }
       />
       <div className="space-y-5 px-4 pt-4 pb-4">
+        <div className="space-y-1">
+          <Label className="text-xs">Groups names are read against</Label>
+          <Input value={groupsText} onChange={(event) => onGroups(event.target.value)} placeholder={`Empty: ${GROUPS_BUILT_IN}`} />
+          <p className="text-xs text-muted-foreground">The AI fills each agent name&apos;s groups from this list, and reads each customer&apos;s name against the same list.</p>
+        </div>
         <div className="space-y-3">
           {!personas.length && (
-            <p className="text-[13px] text-muted-foreground">No names yet: every call uses the main agent and its own greeting. Add your agents' names, each with its voice and the customers it suits.</p>
+            <p className="text-[13px] text-muted-foreground">No names yet: every call uses the main agent and its own greeting. Add your agents&apos; names; the AI fills in who each one suits.</p>
           )}
           {personas.map((persona) => (
-            <div key={persona.key} className="grid items-end gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.3fr)_minmax(0,1.6fr)_auto]">
-              <div className="min-w-0 space-y-1">
-                <Label className="text-xs">Name</Label>
-                <Input value={persona.name} maxLength={40} onChange={(event) => update(persona.key, { name: event.target.value })} placeholder="e.g. Sakina" />
+            <div key={persona.key} className="space-y-2 rounded-lg border p-3">
+              <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1.3fr)_minmax(0,1.6fr)_auto]">
+                <div className="min-w-0 space-y-1">
+                  <Label className="text-xs">Name</Label>
+                  <Input value={persona.name} maxLength={40} onChange={(event) => update(persona.key, { name: event.target.value })} onBlur={() => suggest(persona)} placeholder="e.g. Sakina" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label className="text-xs">Voice</Label>
+                  <Select value={persona.voice} onValueChange={(voice) => update(persona.key, { voice })}>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="female">Female</SelectItem>
+                      <SelectItem value="male">Male</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label className="text-xs">Suits customers whose names are usually</Label>
+                  <div className="relative">
+                    <Input
+                      value={persona.groupsText}
+                      onChange={(event) => update(persona.key, { groupsText: event.target.value, suggestedFor: null })}
+                      placeholder={reading[persona.key] ? 'Reading the name…' : 'e.g. Muslim'}
+                      disabled={reading[persona.key]}
+                    />
+                    {reading[persona.key] && <Loader2 className="absolute top-1/2 right-3 size-3.5 -translate-y-1/2 animate-spin text-muted-foreground" />}
+                  </div>
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label className="text-xs">Its Muktam agent ID (its voice)</Label>
+                  <Input value={persona.agentId} onChange={(event) => update(persona.key, { agentId: event.target.value.trim() })} placeholder="Empty: the main agent for this voice" />
+                </div>
+                <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(persona)}>
+                  <Trash2 className="size-3.5" /> Remove
+                </Button>
               </div>
-              <div className="min-w-0 space-y-1">
-                <Label className="text-xs">Voice</Label>
-                <Select value={persona.voice} onValueChange={(voice) => update(persona.key, { voice })}>
-                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="female">Female</SelectItem>
-                    <SelectItem value="male">Male</SelectItem>
-                  </SelectContent>
-                </Select>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                <label className="flex items-center gap-2">
+                  <Switch checked={persona.everyone} onCheckedChange={(everyone) => update(persona.key, { everyone })} /> For everyone else (a name that suits no group, or could be anyone)
+                </label>
+                {persona.suggestedFor && persona.suggestedFor === persona.name.trim() && (
+                  <span className="text-muted-foreground">Groups suggested by AI from the name; change them if they are wrong.</span>
+                )}
+                {persona.name.trim().length >= 2 && (
+                  <button type="button" className="text-primary hover:underline disabled:opacity-50" disabled={reading[persona.key]} onClick={() => suggest(persona, { force: true })}>
+                    Suggest again
+                  </button>
+                )}
               </div>
-              <div className="min-w-0 space-y-1">
-                <Label className="text-xs">Suits customers whose names are usually</Label>
-                <Input value={persona.groupsText} onChange={(event) => update(persona.key, { groupsText: event.target.value })} placeholder="e.g. Muslim (empty: everyone else)" />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <Label className="text-xs">Its Muktam agent ID (its voice)</Label>
-                <Input value={persona.agentId} onChange={(event) => update(persona.key, { agentId: event.target.value.trim() })} placeholder="Empty: the main agent for this voice" />
-              </div>
-              <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(persona)}>
-                <Trash2 className="size-3.5" /> Remove
-              </Button>
             </div>
           ))}
           {missingDefault.length > 0 && (
             <p className="text-xs text-amber-700 dark:text-amber-400">
-              Add a {missingDefault.join(' and a ')} name with no group for everyone else: a customer whose name suits no group, or could be anyone, gets it.
+              Mark a {missingDefault.join(' and a ')} name &quot;For everyone else&quot;: a customer whose name suits no group, or could be anyone, gets it.
             </p>
           )}
-          {!maleVoiceSet && !personas.some((persona) => persona.voice === 'male' && persona.agentId.trim()) && personas.some((persona) => persona.voice === 'male') && (
+          {!maleReady && personas.some((persona) => persona.voice === 'male') && (
             <p className="text-xs text-amber-700 dark:text-amber-400">
               No male voice is set up yet: give a male name its Muktam agent ID, or set Settings → AI calling → Muktam agent ID (male voice). Until then everyone hears a female voice.
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Groups are your own words (e.g. Hindu, Muslim, Sikh, Christian); separate several with commas. For each call an AI reads the customer's full name and says which group it
-            usually belongs to, or that it can't tell; that guess only picks the name and is never saved, shown or said. The name is sent to Muktam as {'{{agent_name}}'}, and a
-            name with its own agent ID is called through that agent, so it speaks in that agent's voice. The agent still says it is an AI assistant whenever asked.
+            For each call an AI reads the customer&apos;s full name and says which group it usually belongs to, or that it can&apos;t tell; that guess only picks the name and is never saved,
+            shown or said. The name is sent to Muktam as {'{{agent_name}}'}, and a name with its own agent ID is called through that agent, so it speaks in that agent&apos;s voice. The
+            agent still says it is an AI assistant whenever asked.
           </p>
         </div>
         <div className="space-y-2 border-t pt-4">
           <label className="flex items-center gap-2 text-[13px] font-medium">
-            <Switch checked={local.enabled} onCheckedChange={(enabled) => onLocal({ ...local, enabled })} /> Open in the customer's regional language (from their PIN code)
+            <Switch checked={local.enabled} onCheckedChange={(enabled) => onLocal({ ...local, enabled })} /> Open in the customer&apos;s regional language (from their PIN code)
           </label>
           {local.enabled && (
             <div className="space-y-3 pl-1">
@@ -1622,6 +1689,7 @@ const formOf = (profile) => ({
   purposes: (profile.purposes ?? []).map(editablePurpose),
   advisors: (profile.advisors ?? []).map(editableAdvisor),
   agentPersonas: (profile.agentPersonas ?? []).map(editablePersona),
+  agentGroupsText: (profile.agentGroups ?? []).join(', '),
   localLanguage: {
     enabled: Boolean(profile.localLanguage?.enabled),
     languages: profile.localLanguage?.languages ?? [],
@@ -1631,15 +1699,17 @@ const formOf = (profile) => ({
 
 /** What Save sends (and what "unsaved changes" compares): the form without screen-only fields. */
 function payloadOf(form) {
-  const { categoriesText, excludedUrls, purposes, advisors, agentPersonas, localLanguage, ...rest } = form;
+  const { categoriesText, excludedUrls, purposes, advisors, agentPersonas, agentGroupsText, localLanguage, ...rest } = form;
   return {
     ...rest,
-    agentPersonas: (agentPersonas ?? []).map(({ name, voice, groupsText, agentId }) => ({
+    agentPersonas: (agentPersonas ?? []).map(({ name, voice, groupsText, agentId, everyone }) => ({
       name: name.trim(),
       voice,
       groups: groupsText.split(',').map((group) => group.trim()).filter(Boolean),
       agentId: agentId.trim(),
+      everyone: Boolean(everyone),
     })),
+    agentGroups: String(agentGroupsText ?? '').split(',').map((group) => group.trim()).filter(Boolean),
     localLanguage: {
       enabled: Boolean(localLanguage?.enabled),
       languages: localLanguage?.languages ?? [],
@@ -1794,8 +1864,11 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
       </Panel>
 
       <PersonaPanel
+        siteId={siteId}
         personas={form.agentPersonas}
-        onPersonas={(agentPersonas) => set({ agentPersonas })}
+        onPersonas={(next) => setForm((current) => ({ ...current, agentPersonas: typeof next === 'function' ? next(current.agentPersonas) : next }))}
+        groupsText={form.agentGroupsText}
+        onGroups={(agentGroupsText) => set({ agentGroupsText })}
         local={form.localLanguage}
         onLocal={(localLanguage) => set({ localLanguage })}
         maleVoiceSet={maleVoiceSet}

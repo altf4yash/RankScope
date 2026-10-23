@@ -826,8 +826,9 @@ client/src/
   (`calling.muktamAgentIdMale`), a name that reads as a woman's gets the male voice: a salutation wins, else a cached AI guess
   from the first name, "unknown" → the main agent. What was chosen is kept in `calling_calls.context` (migration 026).
   **The agent's name (2026-10-23, `calling/persona.js`, the business's decision after being told the risks):** the business
-  lists its names (`agentPersonas`: name, voice, the customer groups it suits in its own words, its own Muktam agent ID), e.g.
-  4 female and 4 male voices. A cached AI guess reads the customer's full name against those groups (`guessGroup`, "unknown"
+  lists its names (`agentPersonas`: name, voice, the groups it suits, its own Muktam agent ID, an "everyone else" switch), e.g.
+  4 female and 4 male voices. A name's groups are suggested by AI from the name (`suggestGroups`, `POST …/calling/personas/suggest`)
+  against one list (`agentGroups`, default Hindu, Muslim, Sikh, Christian), editable. A cached AI guess reads the customer's full name against those groups (`guessGroup`, "unknown"
   when unsure) and `pickPersona` takes the voice's name for that group, else its no-group name. **The guessed group is used for
   that choice only: never stored, shown, logged or said**; only `agentName`/`agentId` go on the call. A name with an agent ID
   is dialled through that agent (Muktam cannot switch a voice per call, so a voice is a workflow copy; the name is

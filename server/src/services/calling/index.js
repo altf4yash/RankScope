@@ -37,7 +37,8 @@ import { summarizeCall } from './summary.js';
 import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
 import { guessGender } from './gender.js';
 import { callLanguage } from './locale.js';
-import { guessGroup, hasMaleVoice, personaGroups, pickPersona } from './persona.js';
+import { DEFAULT_GROUPS, guessGroup, hasMaleVoice, parseGroupList, personaGroups, pickPersona, suggestGroups } from './persona.js';
+import { isAiConfigured } from '../ai/aiClient.js';
 import { introLine } from './intro.js';
 // advisor.js imports this module back; both only use each other inside functions, so the cycle is safe
 import { afterCall, runCallbacks, whatsappConsent } from './advisor.js';
@@ -231,6 +232,20 @@ export async function getCall(site, id) {
   const call = await callingStore.calls.get(site.id, id);
   if (!call) throw new HttpError(404, 'Call not found');
   return call;
+}
+
+/**
+ * "Suggest" for agent names (Settings → Voice, name and language): which groups each name is usually used in, read
+ * against the screen's group list (unsaved edits included), else the saved one, else DEFAULT_GROUPS. Nothing is saved.
+ */
+export async function suggestAgentGroups(site, body = {}) {
+  const profile = await getProfile(site);
+  const typed = parseGroupList(body.groups);
+  const groups = typed.length ? typed : profile.agentGroups?.length ? profile.agentGroups : DEFAULT_GROUPS;
+  const names = [...new Set((Array.isArray(body.names) ? body.names : []).map((name) => String(name ?? '').trim()).filter(Boolean))].slice(0, 20);
+  if (!names.length) throw new HttpError(400, 'Type an agent name first.');
+  if (!isAiConfigured()) throw new HttpError(503, 'No AI provider is set up (Settings → AI).');
+  return { groups, suggestions: await Promise.all(names.map((name) => suggestGroups(site, name, groups))) };
 }
 
 /**

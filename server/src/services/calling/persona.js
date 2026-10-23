@@ -42,10 +42,68 @@ export function parsePersonas(list) {
     if (groups.length > PERSONA_LIMITS.groups) return { error: `"${name}": at most ${PERSONA_LIMITS.groups} groups.` };
     const base = slug(`${name}-${voice}`) || `name-${personas.length + 1}`;
     const id = personas.some((persona) => persona.id === base) ? `${base}-${personas.length + 1}` : base;
-    personas.push({ id, name, voice, groups, agentId: agentId || '' });
+    // `everyone`: the name for customers whose name suits no group or could be anyone (a name with no groups is too)
+    personas.push({ id, name, voice, groups, agentId: agentId || '', everyone: Boolean(item?.everyone) });
   }
   return { personas };
 }
+
+/** The groups names are read against, unless a site sets its own (Settings → Voice, name and language). */
+export const DEFAULT_GROUPS = ['Hindu', 'Muslim', 'Sikh', 'Christian'];
+
+/** A site's group list as saved: short labels, no repeats (case-insensitive), at most 12; empty → the defaults. Pure. */
+export function parseGroupList(value) {
+  const given = Array.isArray(value) ? value : String(value ?? '').split(',');
+  const seen = new Map();
+  for (const item of given) {
+    const group = clip(item, PERSONA_LIMITS.group);
+    if (group && !seen.has(group.toLowerCase())) seen.set(group.toLowerCase(), group);
+  }
+  return [...seen.values()].slice(0, 12);
+}
+
+const suggested = new Map();
+
+/**
+ * Which of `groups` an agent name is usually associated with, for the Settings screen to fill in (the person can
+ * change it). A name common across most of them is "neutral" and gets none: it suits everyone, so it is offered as
+ * the everyone-else name. Returns `{ name, groups, neutral }`; never throws (no AI: no groups, not neutral).
+ */
+export async function suggestGroups(site, name, groups) {
+  const clean = clip(name, PERSONA_LIMITS.name);
+  const key = keyFor(clean, groups);
+  if (!clean || !groups.length) return { name: clean, groups: [], neutral: false };
+  if (suggested.has(key)) return suggested.get(key);
+  if (!isAiConfigured()) return { name: clean, groups: [], neutral: false };
+  try {
+    const { data } = await generateJson({
+      label: 'calling:persona-suggest',
+      system:
+        'A business in India names its phone agents so each customer hears a name they feel at home with. Given a first name, ' +
+        'list which of the given groups the name is commonly used in. A name used in several of them lists each. If it is used ' +
+        'across most of them, or you are not sure, set neutral to true and list none.',
+      prompt: `Groups: ${groups.join(', ')}\nName: ${clean}`,
+      schema: {
+        type: 'object',
+        properties: { groups: { type: 'array', items: { type: 'string', enum: groups } }, neutral: { type: 'boolean' } },
+        required: ['groups', 'neutral'],
+      },
+      provider: nonSearchingProvider(),
+      spend: { siteId: site.id, feature: 'calling' },
+    });
+    const picked = [...new Set((Array.isArray(data?.groups) ? data.groups : []).filter((group) => groups.includes(group)))];
+    const neutral = Boolean(data?.neutral) || picked.length >= Math.max(3, groups.length);
+    const answer = { name: clean, groups: neutral ? [] : picked, neutral };
+    suggested.set(key, answer);
+    return answer;
+  } catch (err) {
+    logger.warn(`Calling: could not suggest groups for an agent name: ${err.message}`);
+    return { name: clean, groups: [], neutral: false };
+  }
+}
+
+/** For tests: what the model would have suggested for an agent name. */
+export const _rememberSuggestion = (name, groups, answer) => suggested.set(keyFor(clip(name, PERSONA_LIMITS.name), groups), { name: clip(name, PERSONA_LIMITS.name), ...answer });
 
 /** A male-voice agent exists: the main one (Settings → AI calling) or a male name with its own agent. Pure. */
 export const hasMaleVoice = (personas = [], mainMaleAgent = '') =>
@@ -60,13 +118,14 @@ export function personaGroups(personas = []) {
 
 /**
  * The name (and its own agent, if it has one) for this call: one for the voice and the customer's group, else the
- * voice's name for everyone else (no groups), else null (the caller falls back to the single agent name). Pure.
+ * voice's everyone-else name (ticked, else one with no groups), else null (the caller falls back to the single
+ * agent name). Pure.
  */
 export function pickPersona({ personas = [], voice = 'female', group = 'unknown' }) {
   const sameVoice = personas.filter((persona) => persona.voice === voice);
   const wanted = String(group ?? '').toLowerCase();
   const matched = wanted && wanted !== 'unknown' ? sameVoice.find((persona) => persona.groups.some((item) => item.toLowerCase() === wanted)) : null;
-  return matched ?? sameVoice.find((persona) => !persona.groups.length) ?? null;
+  return matched ?? sameVoice.find((persona) => persona.everyone) ?? sameVoice.find((persona) => !persona.groups.length) ?? null;
 }
 
 const keyFor = (name, groups) => `${clip(name, 120).toLowerCase()}|${groups.map((group) => group.toLowerCase()).sort().join(',')}`;

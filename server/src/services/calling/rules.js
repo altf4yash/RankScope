@@ -1,6 +1,6 @@
 import { isValidTime, offsetMinutes, utcToZoned, zonedToUtc } from '../marketing/publishing/time.js';
 import { REGIONAL_LANGUAGES, pinCode } from './locale.js';
-import { parsePersonas } from './persona.js';
+import { parseGroupList, parsePersonas } from './persona.js';
 
 /**
  * The AI calling agent's decisions, in code. Pure.
@@ -49,6 +49,8 @@ export const DEFAULT_PROFILE = Object.freeze({
   // Who calls (2026-10-23): the business's agent names, each with its voice, the customer groups it suits and its own
   // Muktam agent (persona.js), sent as {{agent_name}}; and the language a call opens in, from the PIN code (locale.js)
   agentPersonas: [],
+  // The groups agent and customer names are read against (empty: persona.js DEFAULT_GROUPS)
+  agentGroups: [],
   localLanguage: { enabled: false, languages: [], metroPrefixes: [] },
 });
 
@@ -122,9 +124,10 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
     if (parsed.error) return { error: parsed.error };
     next.agentPersonas = parsed.personas;
     // The single name the older engine (our own voice agent) reads: the female name for everyone else, else the first
-    const everyone = parsed.personas.find((persona) => persona.voice === 'female' && !persona.groups.length) ?? parsed.personas[0];
+    const everyone = parsed.personas.find((persona) => persona.voice === 'female' && (persona.everyone || !persona.groups.length)) ?? parsed.personas[0];
     if (everyone) next.agentName = everyone.name;
   }
+  if (has('agentGroups')) next.agentGroups = parseGroupList(body.agentGroups);
   if (has('localLanguage')) {
     const given = body.localLanguage ?? {};
     const languages = [...new Set((Array.isArray(given.languages) ? given.languages : []).filter((code) => REGIONAL_LANGUAGES.includes(code)))];

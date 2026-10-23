@@ -152,6 +152,7 @@ export const api = {
   callingBackendSettings: (id) => request(`/sites/${id}/calling/backend-settings`),
   saveCallingProfile: (id, body) => request(`/sites/${id}/calling/profile`, { method: 'PUT', body: JSON.stringify(body) }),
   draftCallingPurpose: (id, body) => request(`/sites/${id}/calling/purposes/draft`, { method: 'POST', body: JSON.stringify(body) }),
+  suggestPersonaGroups: (id, body) => request(`/sites/${id}/calling/personas/suggest`, { method: 'POST', body: JSON.stringify(body) }),
   callingCalls: (id, status = '') => request(`/sites/${id}/calling/calls${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   callingCall: (id, callId) => request(`/sites/${id}/calling/calls/${callId}`),
   callNow: (id, callId) => request(`/sites/${id}/calling/calls/${callId}/call-now`, { method: 'POST' }),
