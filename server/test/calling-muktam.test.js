@@ -100,11 +100,15 @@ describe('calling: Muktam, pure parts', () => {
     assert.deepEqual(muktamRequest({ phone: '9876543210', callId: 'c1', name: 'Asha', category: 'Health insurance', introLine: 'You recently asked us to call you.' }), {
       phone_number: '+919876543210',
       language: 'en',
-      initial_context: { call_id: 'c1', customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently asked us to call you.', call_brief: '' },
+      initial_context: { call_id: 'c1', customer_name: 'Asha', agent_name: '', call_language: 'English', insurance_type: 'Health insurance', intro_line: 'You recently asked us to call you.', call_brief: '' },
     });
     assert.equal(muktamRequest({ phone: '+91 98765 43210', callId: 'c2' }).phone_number, '+919876543210');
     config.calling.muktamLanguage = 'hi';
     assert.equal(muktamRequest({ phone: '9876543210', callId: 'c3' }).language, 'hi', 'the setting decides');
+    // The call's own language (from the PIN code) wins over the setting, with the name for that voice
+    const local = muktamRequest({ phone: '9876543210', callId: 'c4', language: 'mr', agentName: 'Mansi' });
+    assert.deepEqual([local.language, local.initial_context.call_language, local.initial_context.agent_name], ['mr', 'Marathi', 'Mansi']);
+    assert.equal(muktamRequest({ phone: '9876543210', callId: 'c5', language: 'xx' }).language, 'hi', 'an unknown code falls back to the setting');
     config.calling.muktamLanguage = 'en';
   });
 
@@ -205,7 +209,7 @@ describe('calling: Muktam end to end on the in-memory store', () => {
     const result = await receiveEnquiry(site, { source_table: 'health_insurance_quotes', source_id: 7, name: 'Asha', mobile: '9876543210', insurance_type: 'health' });
     assert.equal(result.placed, true);
     assert.equal(placed[0].phone_number, '+919876543210');
-    assert.deepEqual(placed[0].initial_context, { call_id: result.callId, customer_name: 'Asha', insurance_type: 'Health insurance', intro_line: 'You recently sent us an enquiry about health insurance.', call_brief: '' });
+    assert.deepEqual(placed[0].initial_context, { call_id: result.callId, customer_name: 'Asha', agent_name: '', call_language: 'English', insurance_type: 'Health insurance', intro_line: 'You recently sent us an enquiry about health insurance.', call_brief: '' });
     const call = await getCall(site, result.callId);
     assert.equal(call.engine, 'muktam');
     assert.equal(call.attempts[0].refId, '1001');

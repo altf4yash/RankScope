@@ -1,4 +1,5 @@
 import { isValidTime, offsetMinutes, utcToZoned, zonedToUtc } from '../marketing/publishing/time.js';
+import { CALL_LANGUAGES, REGIONAL_LANGUAGES, pinCode } from './locale.js';
 
 /**
  * The AI calling agent's decisions, in code. Pure.
@@ -44,6 +45,10 @@ export const DEFAULT_PROFILE = Object.freeze({
   // Call purposes (2026-10-19): what an uploaded list is called about when it is not an enquiry, e.g. a vet
   // clinic partnership. Written once here, picked in the panel's upload dialog, sent to the agent as its brief
   purposes: [],
+  // Who calls (2026-10-23): the agent's name per voice (female, male) and per language ('default' and the CALL_LANGUAGES
+  // codes), sent to Muktam as {{agent_name}}; and the language a call opens in, from the lead's PIN code (locale.js)
+  agentNames: { female: {}, male: {} },
+  localLanguage: { enabled: false, languages: [], metroPrefixes: [] },
 });
 
 /** At most this many saved purposes per site, each with these limits. */
@@ -66,6 +71,8 @@ export function resolveProfile(stored = {}) {
   merged.hours = { ...base.hours, ...(stored?.hours ?? {}) };
   merged.followups = { ...base.followups, ...(stored?.followups ?? {}) };
   merged.advisorAlerts = { ...base.advisorAlerts, ...(stored?.advisorAlerts ?? {}) };
+  merged.agentNames = { female: { ...(stored?.agentNames?.female ?? {}) }, male: { ...(stored?.agentNames?.male ?? {}) } };
+  merged.localLanguage = { ...base.localLanguage, ...(stored?.localLanguage ?? {}) };
   return merged;
 }
 
@@ -110,6 +117,33 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
   if (problem) return { error: problem };
 
   if (has('agentName')) next.agentName = clip(body.agentName, 40);
+  if (has('agentNames')) {
+    // A name a customer hears: letters in any script, spaces, dots and apostrophes, up to 40
+    const names = { female: {}, male: {} };
+    for (const voice of ['female', 'male']) {
+      const given = body.agentNames?.[voice] ?? {};
+      for (const key of ['default', ...Object.keys(CALL_LANGUAGES)]) {
+        const name = clip(given[key], 40);
+        if (!name) continue;
+        if (!/^[\p{L}][\p{L}\p{M} .']*$/u.test(name)) return { error: `"${name}" is not a name the agent can say: letters and spaces only.` };
+        names[voice][key] = name;
+      }
+    }
+    next.agentNames = names;
+    // The single name the older engine (our own voice agent) and older screens read
+    next.agentName = names.female.default || names.male.default || next.agentName;
+  }
+  if (has('localLanguage')) {
+    const given = body.localLanguage ?? {};
+    const languages = [...new Set((Array.isArray(given.languages) ? given.languages : []).filter((code) => REGIONAL_LANGUAGES.includes(code)))];
+    const prefixes = (Array.isArray(given.metroPrefixes) ? given.metroPrefixes : String(given.metroPrefixes ?? '').split(/[\s,]+/))
+      .map((value) => String(value).trim())
+      .filter(Boolean);
+    const bad = prefixes.find((prefix) => !/^[1-9]\d{2}$/.test(prefix));
+    if (bad) return { error: `"${bad}" is not a PIN prefix: metro cities are the first three digits of their PIN code, e.g. 400 for Mumbai.` };
+    next.localLanguage = { enabled: Boolean(given.enabled), languages, metroPrefixes: [...new Set(prefixes)].slice(0, 40) };
+  }
+
   if (has('categories')) next.categories = [...new Set((Array.isArray(body.categories) ? body.categories : []).map((value) => clip(value, 80).toLowerCase()).filter(Boolean))].slice(0, 30);
   if (has('fallbackLine')) {
     const line = clip(body.fallbackLine, 300);
@@ -481,6 +515,8 @@ export function parseEnquiry(body = {}) {
       ['title', clip(pick('title'), 190)],
       ['reference', clip(pick('reference', 'reference_name', 'lead_by'), 100)],
       ['salutation', clip(pick('salutation', 'title_prefix'), 10)],
+      // Where they are: the language the call opens in can follow it (locale.js)
+      ['pincode', pinCode(pick('pincode', 'pin_code', 'pin', 'postal_code', 'zip'))],
       // A saved call purpose's id (Calling → Settings → Call purposes), chosen in the panel's upload dialog
       ['purpose', clip(pick('purpose', 'purpose_id', 'purposeId'), 40)],
     ].filter(([, value]) => value),

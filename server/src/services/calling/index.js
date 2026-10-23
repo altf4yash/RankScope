@@ -36,6 +36,7 @@ import { fetchMuktamTranscript, flagsFromTags, isMuktamConfigured, languageOf, m
 import { summarizeCall } from './summary.js';
 import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
 import { guessGender } from './gender.js';
+import { agentNameFor, callLanguage } from './locale.js';
 import { introLine } from './intro.js';
 // advisor.js imports this module back; both only use each other inside functions, so the cycle is safe
 import { afterCall, runCallbacks, whatsappConsent } from './advisor.js';
@@ -194,6 +195,8 @@ export async function callingStatus(site) {
     engineNeeds: engineNeeds(),
     smartflo: isSmartfloConfigured(),
     muktam: isMuktamConfigured(),
+    // A second, male-voice agent is set: customers whose names read as a woman's get it (greetingFor)
+    maleVoice: usesMuktam() && Boolean(config.calling.muktamAgentIdMale),
     canDial: canDial(),
     muktamPayload: MUKTAM_PAYLOAD,
     callerId: config.calling.callerId || null,
@@ -250,7 +253,7 @@ export async function placeAttempt(site, call, profile = null) {
   // A purpose call's brief is read at dial time, so an edit to the purpose reaches calls still waiting
   const brief = callBrief(purposeFor(settings, call.context?.purpose));
   const result = usesMuktam()
-    ? await placeMuktamCall({ phone: call.phone, callId: call.id, name: call.name, category: categoryLabel(call.category, site.categories ?? []) || call.category, introLine: greeted.introLine, voice: greeted.voice, brief })
+    ? await placeMuktamCall({ phone: call.phone, callId: call.id, name: call.name, category: categoryLabel(call.category, site.categories ?? []) || call.category, introLine: greeted.introLine, voice: greeted.voice, brief, language: greeted.language, agentName: greeted.agentName })
     : await placeCall({ phone: call.phone, callId: call.id, siteId: site.id, ringSeconds: settings.ringSeconds, maxCallSeconds: settings.maxCallSeconds });
   if (result.ok) {
     const attempts = claimed.attempts.map((attempt) => (attempt.n === n ? { ...attempt, refId: result.refId } : attempt));
@@ -282,9 +285,16 @@ async function greetingFor(site, call, profile = null) {
   const context = call.context ?? {};
   const purpose = context.purpose ? purposeFor(profile ?? (await getProfile(site)), context.purpose) : null;
   const line = context.introLine ?? introLine({ source: context.source, category: call.category, siteCategories: site.categories ?? [], reference: context.reference, purpose });
+  const settings = resolveProfile(profile ?? (await getProfile(site)));
+  // The voice is the opposite of the customer's: a woman hears the male-voice agent (when one is set), a man or a
+  // name that could be either the main, female-voice one
   const maleVoiceSet = usesMuktam() && Boolean(config.calling.muktamAgentIdMale);
   const gender = context.gender ?? (maleVoiceSet ? await guessGender(site, call.name, { salutation: context.salutation }) : 'unknown');
-  return { introLine: line, gender, voice: gender === 'female' && maleVoiceSet ? 'male' : 'female' };
+  const voice = gender === 'female' && maleVoiceSet ? 'male' : 'female';
+  // The language it opens in, from where the customer is (locale.js), and the name set for that voice and language
+  const language = callLanguage({ pincode: context.pincode, settings: settings.localLanguage, fallback: config.calling.muktamLanguage || 'en' });
+  const agentName = agentNameFor({ names: settings.agentNames, voice, language: language.code, fallback: voice === 'female' ? settings.agentName : '' });
+  return { introLine: line, gender, voice, language: language.code, languageWhy: language.why, agentName };
 }
 
 /**

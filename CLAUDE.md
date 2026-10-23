@@ -826,6 +826,11 @@ client/src/
   (`calling.muktamAgentIdMale`), a name that reads as a woman's gets the male voice: a salutation wins, else a cached AI guess
   from the first name, "unknown" → the main agent. Nothing else may be inferred from a name (a religion-based persona was
   asked for and declined: profiling). What was chosen is kept in `calling_calls.context` (migration 026).
+  **Name and language per call (2026-10-23, `calling/locale.js`):** the agent's name is chosen by its voice and the call's
+  language (`agentNames`, sent as `{{agent_name}}`; Muktam cannot switch a voice per call, so a voice is a workflow copy and a
+  name never is). The language comes from the lead's PIN code when `localLanguage` is on: India Post prefixes → region →
+  language, only the ticked ones, metros (first three PIN digits) in English; sent as Muktam's `language` and `{{call_language}}`.
+  The backend sends `pincode` with each enquiry. Names are per language, never per a guess about the customer's religion.
   The panel's backend sends `source` with each enquiry: its website-leads work (`services/websiteLeads.js`) adds sales
   support tickets and website journeys left 30 minutes unfinished (`/api/applications`, built there) to `quotes`.
   **Uploads and agents' leads wait for a free line** (2026-10-16): the panel's Upload Excel (only with "Call these leads with
