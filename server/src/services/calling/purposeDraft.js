@@ -4,9 +4,9 @@ import { brandDigest, buildBrandContext } from '../marketing/brand/context.js';
 import { PURPOSE_LIMITS } from './rules.js';
 
 /**
- * "Write with AI" for a call purpose (Calling → Settings → Call purposes): the opening line and the brief,
- * drafted from the purpose's name, who is called, what the person already typed, and the brand's verified
- * profile. A suggestion: nothing is saved until the person saves the settings.
+ * "Write with AI" for a call purpose (Calling → Settings → Call purposes): who is called (when not typed), the
+ * opening line and the brief, drafted from the purpose's name, what the person already typed, and the brand's
+ * verified profile. A suggestion: nothing is saved until the person saves the purpose.
  *
  * The agent repeats the brief to strangers on the phone, so the model may not supply the offer. Where a specific
  * is unknown (a fee, a commission, what a partner gets) the draft stays general ("our team will share the
@@ -18,11 +18,12 @@ import { PURPOSE_LIMITS } from './rules.js';
 const SCHEMA = {
   type: 'object',
   properties: {
+    audience: { type: 'string' },
     opening: { type: 'string' },
     brief: { type: 'string' },
     missing: { type: 'array', items: { type: 'string' } },
   },
-  required: ['opening', 'brief', 'missing'],
+  required: ['audience', 'opening', 'brief', 'missing'],
 };
 
 const SYSTEM = [
@@ -30,7 +31,9 @@ const SYSTEM = [
   'did NOT contact the business: this is outreach (a partnership, a referral arrangement, a B2B offer), not a reply',
   'to an insurance enquiry.',
   '',
-  'Write two things, in plain English:',
+  'Write three things, in plain English:',
+  `- audience: who is called, as a short phrase (at most ${PURPOSE_LIMITS.audience} characters), e.g. "Owners and doctors of`,
+  '  veterinary clinics". When the person gave who is called, repeat theirs.',
   '- opening: ONE sentence the agent says right after "Hi <name>, this is <agent> from <business>." It says why we',
   `  are calling, politely, without claiming they asked us or that we have met. At most ${PURPOSE_LIMITS.opening} characters.`,
   '- brief: what the agent should do on the call, as short plain sentences it can follow: who they are and why this',
@@ -46,6 +49,10 @@ const SYSTEM = [
   'or an empty list. Keep the person\'s own notes and their wording where they gave any.',
   'Do not tell the agent to hide that it is an AI.',
 ].join('\n');
+
+/** Who is called: what the person typed always wins; else the draft's, one line, within the limit. Pure. */
+export const draftAudience = (typed, drafted) =>
+  String(typed ?? '').trim() || clipAtSentence(String(drafted ?? '').replace(/\s+/g, ' ').replace(/[.]$/, ''), PURPOSE_LIMITS.audience);
 
 /** A list's own numbering ("1. ", "2) ") is not a figure. Pure. */
 const withoutListNumbers = (text) => String(text).replace(/^[^\S\n]*\d{1,2}[.)][^\S\n]+/gm, '');
@@ -83,7 +90,7 @@ export function unbracket(text) {
 
 /**
  * Drafts the opening line and brief. `input`: `{ name, audience, opening, brief }` as typed (opening and brief
- * may already hold the person's notes). Returns `{ opening, brief, missing, checkFigures }`: always savable.
+ * may already hold the person's notes). Returns `{ audience, opening, brief, missing, checkFigures }`: always savable.
  */
 export async function draftPurpose(site, input = {}) {
   const name = String(input.name ?? '').trim().slice(0, PURPOSE_LIMITS.name);
@@ -119,6 +126,7 @@ export async function draftPurpose(site, input = {}) {
   const sources = `${name}\n${audience}\n${notes}\n${digest}`;
   const said = (Array.isArray(data?.missing) ? data.missing : []).map((item) => String(item).trim().slice(0, 120)).filter(Boolean);
   return {
+    audience: draftAudience(audience, data?.audience),
     opening,
     brief,
     missing: [...new Set([...said, ...openingDraft.gaps, ...briefDraft.gaps])].slice(0, 6),

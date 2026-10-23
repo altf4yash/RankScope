@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Download, Headphones, Loader2, Phone, PhoneCall, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Download, Headphones, Loader2, Pencil, Phone, PhoneCall, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -1204,45 +1204,7 @@ const editablePurpose = (purpose = {}) => ({ key: `p${(purposeKeys += 1)}`, id: 
 const PLACEHOLDER = /\[[^\]\n]{2,120}\]/g;
 const placeholdersIn = (text) => [...new Set(String(text ?? '').match(PLACEHOLDER) ?? [])];
 
-function PurposesPanel({ siteId, purposes, onChange }) {
-  // `onChange` takes a list or an updater: a draft arrives after the person may have typed elsewhere
-  const update = (key, patch) => onChange((current) => current.map((purpose) => (purpose.key === key ? { ...purpose, ...patch } : purpose)));
-  const [drafting, setDrafting] = useState({});
-  const [checks, setChecks] = useState({});
-
-  const remove = async (purpose) => {
-    const ok = await confirmAction({
-      title: `Remove "${purpose.name || 'this purpose'}"?`,
-      description: 'Leads already uploaded for it and still waiting are not called once you save. Calls already made keep their record.',
-      confirmLabel: 'Remove',
-    });
-    if (ok) onChange((current) => current.filter((item) => item.key !== purpose.key));
-  };
-
-  // "Write with AI": the opening line and the brief from the name, who is called, what is typed and the brand
-  const draft = async (purpose) => {
-    if (purpose.opening.trim() && purpose.brief.trim()) {
-      const ok = await confirmAction({
-        title: 'Rewrite the opening line and brief?',
-        description: 'What you typed is given to the AI as notes and kept in the draft where it can, but both fields are replaced. Nothing is saved until you press Save in the bar at the bottom.',
-        confirmLabel: 'Write with AI',
-        destructive: false,
-      });
-      if (!ok) return;
-    }
-    setDrafting((current) => ({ ...current, [purpose.key]: true }));
-    try {
-      const result = await api.draftCallingPurpose(siteId, { name: purpose.name, audience: purpose.audience, opening: purpose.opening, brief: purpose.brief });
-      update(purpose.key, { opening: result.opening, brief: result.brief });
-      setChecks((current) => ({ ...current, [purpose.key]: { figures: result.checkFigures ?? [], missing: result.missing ?? [] } }));
-      toast.success('Drafted. Read it through, then save.');
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setDrafting((current) => ({ ...current, [purpose.key]: false }));
-    }
-  };
-
+function PurposesPanel({ purposes, onEdit, onRemove, saving }) {
   return (
     <Panel>
       <PanelHeader
@@ -1250,71 +1212,162 @@ function PurposesPanel({ siteId, purposes, onChange }) {
         description="For lists that are not enquiries, e.g. vet clinics to partner with. Pick one in the panel's Upload Excel dialog; the agent follows its brief instead of pitching insurance."
         info={null}
         actions={
-          <Button type="button" size="sm" variant="outline" needs="admin" disabled={purposes.length >= 20} onClick={() => onChange((current) => [...current, editablePurpose()])}>
+          <Button type="button" size="sm" variant="outline" needs="admin" disabled={purposes.length >= 20 || saving} onClick={() => onEdit(null)}>
             <Plus className="size-3.5" /> Add a purpose
           </Button>
         }
       />
-      <div className="space-y-3 px-4 pt-4 pb-4">
-        {!purposes.length && <p className="text-[13px] text-muted-foreground">None yet. Without a purpose, an uploaded list is called as an insurance enquiry.</p>}
-        {purposes.map((purpose) => (
-          <div key={purpose.key} className="space-y-3 rounded-lg border p-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="min-w-0 space-y-1">
-                <Label className="text-xs">Name (shown in the upload dialog)</Label>
-                <Input value={purpose.name} maxLength={60} onChange={(event) => update(purpose.key, { name: event.target.value })} placeholder="e.g. Vet clinic partnership" />
+      {!purposes.length ? (
+        <p className="px-4 py-4 text-[13px] text-muted-foreground">None yet. Without a purpose, an uploaded list is called as an insurance enquiry.</p>
+      ) : (
+        <ul className="divide-y">
+          {purposes.map((purpose) => (
+            <li key={purpose.key} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="text-[13px] font-medium [overflow-wrap:anywhere]">{purpose.name || 'Untitled purpose'}</div>
+                {purpose.audience && <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Calling: {purpose.audience}</div>}
+                {purpose.opening && <p className="line-clamp-1 text-xs text-muted-foreground">&ldquo;{purpose.opening}&rdquo;</p>}
               </div>
-              <div className="min-w-0 space-y-1">
-                <Label className="text-xs">Who we are calling</Label>
-                <Input value={purpose.audience} maxLength={120} onChange={(event) => update(purpose.key, { audience: event.target.value })} placeholder="e.g. Owners and doctors of veterinary clinics" />
+              <div className="flex shrink-0 items-center gap-1">
+                <Button type="button" size="sm" variant="outline" needs="admin" disabled={saving} onClick={() => onEdit(purpose)}>
+                  <Pencil className="size-3.5" /> Edit
+                </Button>
+                <Button type="button" size="sm" variant="ghost" needs="admin" disabled={saving} onClick={() => onRemove(purpose)}>
+                  <Trash2 className="size-3.5" /> Remove
+                </Button>
               </div>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Opening line (said after the agent's name)</Label>
-              <Input value={purpose.opening} maxLength={200} onChange={(event) => update(purpose.key, { opening: event.target.value })} placeholder="e.g. I'm calling to see if your clinic would like to partner with us on pet insurance." />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">What to pitch and what to ask for</Label>
-              <Textarea
-                value={purpose.brief}
-                maxLength={1500}
-                rows={4}
-                onChange={(event) => update(purpose.key, { brief: event.target.value })}
-                placeholder="What we offer them, the two or three points to make, and the next step to ask for (e.g. a 15-minute meeting with our partnerships team). Only facts you are sure of: the agent repeats them."
-              />
-              <p className="text-xs text-muted-foreground">{purpose.brief.length}/1500. The agent still says it is an AI when asked and ends politely if they are not interested.</p>
-              {/* Only brackets someone typed: a draft never has them (the server turns its gaps into general words) */}
-              {placeholdersIn(`${purpose.opening}\n${purpose.brief}`).length > 0 && (
-                <p className="text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-400">
-                  Fill in before saving: {placeholdersIn(`${purpose.opening}\n${purpose.brief}`).join(', ')}. The agent says the brief as written.
-                </p>
-              )}
-              {(checks[purpose.key]?.missing ?? []).length > 0 && (
-                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                  You may want to add (the draft leaves these to a follow-up call, it saves as it is): {checks[purpose.key].missing.join('; ')}.
-                </p>
-              )}
-              {(checks[purpose.key]?.figures ?? []).length > 0 && (
-                <p className="text-xs text-amber-700 dark:text-amber-400">
-                  Check these figures, they are not in your notes or the brand profile: {checks[purpose.key].figures.join(', ')}.
-                </p>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button type="button" size="sm" variant="outline" needs="admin" disabled={drafting[purpose.key] || purpose.name.trim().length < 3} onClick={() => draft(purpose)}>
-                {drafting[purpose.key] ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Write with AI
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/**
+ * Add or edit one call purpose. Write with AI sits beside the name: type a name and it fills who we are calling
+ * (when empty), the opening line and the brief from the brand profile. Save saves this purpose only.
+ */
+function PurposeDialog({ siteId, purpose, onClose, onSave }) {
+  const open = purpose !== undefined;
+  const [form, setForm] = useState(() => editablePurpose(purpose ?? {}));
+  const [start, setStart] = useState(form);
+  const [drafting, setDrafting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [checks, setChecks] = useState({ figures: [], missing: [] });
+  const set = (patch) => setForm((current) => ({ ...current, ...patch }));
+  const changed = JSON.stringify([form.name, form.audience, form.opening, form.brief]) !== JSON.stringify([start.name, start.audience, start.opening, start.brief]);
+
+  useEffect(() => {
+    if (!open) return;
+    const next = purpose ? { ...purpose } : editablePurpose();
+    setForm(next);
+    setStart(next);
+    setChecks({ figures: [], missing: [] });
+  }, [open, purpose]);
+
+  const close = async () => {
+    if (changed && !(await confirmAction({ title: 'Discard this purpose\'s changes?', description: 'What you typed in this dialog is not saved.', confirmLabel: 'Discard' }))) return;
+    onClose();
+  };
+
+  // "Write with AI": who is called (when empty), the opening line and the brief, from the name and the brand
+  const draft = async () => {
+    if (form.opening.trim() && form.brief.trim()) {
+      const ok = await confirmAction({
+        title: 'Rewrite the opening line and brief?',
+        description: 'What you typed is given to the AI as notes and kept in the draft where it can, but both fields are replaced. Nothing is saved until you press Save.',
+        confirmLabel: 'Write with AI',
+        destructive: false,
+      });
+      if (!ok) return;
+    }
+    setDrafting(true);
+    try {
+      const result = await api.draftCallingPurpose(siteId, { name: form.name, audience: form.audience, opening: form.opening, brief: form.brief });
+      setForm((current) => ({ ...current, audience: current.audience.trim() || result.audience || '', opening: result.opening, brief: result.brief }));
+      setChecks({ figures: result.checkFigures ?? [], missing: result.missing ?? [] });
+      toast.success('Drafted. Read it through, then save.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSave(form);
+      onClose();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const brackets = placeholdersIn(`${form.opening}\n${form.brief}`);
+  const named = form.name.trim().length >= 3;
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{purpose ? 'Edit call purpose' : 'Add a call purpose'}</DialogTitle>
+          <DialogDescription>Type a name, then Write with AI fills in who we are calling, the opening line and the brief from your brand profile.</DialogDescription>
+        </DialogHeader>
+        <div className="min-w-0 space-y-3">
+          <div className="space-y-1">
+            <Label className="text-xs">Name (shown in the upload dialog)</Label>
+            <div className="flex flex-wrap gap-2">
+              <Input className="min-w-0 flex-1 basis-56" value={form.name} maxLength={60} onChange={(event) => set({ name: event.target.value })} placeholder="e.g. Vet clinic partnership" />
+              <Button type="button" variant="outline" needs="admin" disabled={drafting || saving || !named} onClick={draft}>
+                {drafting ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Write with AI
               </Button>
-              <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(purpose)}>
-                <Trash2 className="size-3.5" /> Remove
-              </Button>
             </div>
-            {purpose.name.trim().length < 3 && !purpose.brief && (
-              <p className="text-xs text-muted-foreground">Name the purpose (and who we are calling) and Write with AI drafts the opening line and the brief from your brand profile.</p>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Who we are calling</Label>
+            <Input value={form.audience} maxLength={120} onChange={(event) => set({ audience: event.target.value })} placeholder="e.g. Owners and doctors of veterinary clinics" />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Opening line (said after the agent's name)</Label>
+            <Input value={form.opening} maxLength={200} onChange={(event) => set({ opening: event.target.value })} placeholder="e.g. I'm calling to see if your clinic would like to partner with us on pet insurance." />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">What to pitch and what to ask for</Label>
+            <Textarea
+              value={form.brief}
+              maxLength={1500}
+              rows={8}
+              onChange={(event) => set({ brief: event.target.value })}
+              placeholder="What we offer them, the two or three points to make, and the next step to ask for (e.g. a 15-minute meeting with our partnerships team). Only facts you are sure of: the agent repeats them."
+            />
+            <p className="text-xs text-muted-foreground">{form.brief.length}/1500. The agent still says it is an AI when asked and ends politely if they are not interested.</p>
+            {/* Only brackets someone typed: a draft never has them (the server turns its gaps into general words) */}
+            {brackets.length > 0 && (
+              <p className="text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-400">Fill in before saving: {brackets.join(', ')}. The agent says the brief as written.</p>
+            )}
+            {checks.missing.length > 0 && (
+              <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                You may want to add (the draft leaves these to a follow-up call, it saves as it is): {checks.missing.join('; ')}.
+              </p>
+            )}
+            {checks.figures.length > 0 && (
+              <p className="text-xs text-amber-700 dark:text-amber-400">Check these figures, they are not in your notes or the brand profile: {checks.figures.join(', ')}.</p>
             )}
           </div>
-        ))}
-      </div>
-    </Panel>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={close} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="button" needs="admin" disabled={saving || drafting || !named || !form.brief.trim()} onClick={save}>
+            {saving && <Loader2 className="size-3.5 animate-spin" />} Save purpose
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1466,6 +1519,43 @@ function SettingsTab({ siteId, profile, onSaved }) {
     }
   };
 
+  // A call purpose is saved on its own from its dialog (or removed from the list), with the settings as last
+  // saved: other unsaved edits on this screen stay unsaved, in the form
+  const [editing, setEditing] = useState(undefined);
+  const [savingPurposes, setSavingPurposes] = useState(false);
+  const savePurposes = async (purposes) => {
+    setSavingPurposes(true);
+    try {
+      const payload = { ...saved, purposes: payloadOf({ ...form, purposes }).purposes };
+      const result = await api.saveCallingProfile(siteId, payload);
+      const kept = formOf(result.profile ?? payload);
+      setSaved((current) => ({ ...current, purposes: payloadOf(kept).purposes }));
+      setForm((current) => ({ ...current, purposes: kept.purposes }));
+      onSaved();
+    } finally {
+      setSavingPurposes(false);
+    }
+  };
+  const savePurpose = async (purpose) => {
+    const known = form.purposes.some((item) => item.key === purpose.key);
+    await savePurposes(known ? form.purposes.map((item) => (item.key === purpose.key ? purpose : item)) : [...form.purposes, purpose]);
+    toast.success("Purpose saved. Pick it in the panel's Upload Excel dialog.");
+  };
+  const removePurpose = async (purpose) => {
+    const ok = await confirmAction({
+      title: `Remove "${purpose.name || 'this purpose'}"?`,
+      description: 'Leads already uploaded for it and still waiting are not called. Calls already made keep their record.',
+      confirmLabel: 'Remove',
+    });
+    if (!ok) return;
+    try {
+      await savePurposes(form.purposes.filter((item) => item.key !== purpose.key));
+      toast.success('Purpose removed.');
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
   const discard = async () => {
     if (!(await confirmAction({ title: 'Discard the unsaved changes?', description: 'The settings go back to what was last saved.', confirmLabel: 'Discard' }))) return;
     setForm(formOf(profile));
@@ -1541,11 +1631,8 @@ function SettingsTab({ siteId, profile, onSaved }) {
         </div>
       </Panel>
 
-      <PurposesPanel
-        siteId={siteId}
-        purposes={form.purposes}
-        onChange={(next) => setForm((current) => ({ ...current, purposes: typeof next === 'function' ? next(current.purposes) : next }))}
-      />
+      <PurposesPanel purposes={form.purposes} saving={savingPurposes} onEdit={setEditing} onRemove={removePurpose} />
+      <PurposeDialog siteId={siteId} purpose={editing} onClose={() => setEditing(undefined)} onSave={savePurpose} />
 
       <AdvisorsPanel
         advisors={form.advisors}
