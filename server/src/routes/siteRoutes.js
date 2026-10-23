@@ -55,6 +55,7 @@ export function createSiteRouter() {
   router.get('/:id/calling/backend-settings', callingController.backendSettings);
   router.put('/:id/calling/profile', callingController.saveProfile);
   router.post('/:id/calling/purposes/draft', callingController.draftPurpose);
+  router.post('/:id/calling/personas/suggest', callingController.suggestPersonaGroups);
   router.get('/:id/calling/calls', callingController.calls);
   router.get('/:id/calling/calls/:callId', callingController.call);
   router.post('/:id/calling/calls/:callId/call-now', callingController.callNow);

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
-import { _setClock, getCall, receiveEnquiry, saveProfile } from '../src/services/calling/index.js';
+import { _setClock, getCall, receiveEnquiry, saveProfile, suggestAgentGroups } from '../src/services/calling/index.js';
 import { callLanguage, pinCode, regionFor } from '../src/services/calling/locale.js';
-import { _clearGroupCache, _rememberGroup, hasMaleVoice, parsePersonas, personaGroups, pickPersona } from '../src/services/calling/persona.js';
+import { _clearGroupCache, _rememberGroup, _rememberSuggestion, DEFAULT_GROUPS, hasMaleVoice, parseGroupList, parsePersonas, personaGroups, pickPersona, suggestGroups } from '../src/services/calling/persona.js';
 import { parseEnquiry, parseProfile } from '../src/services/calling/rules.js';
 import { automationStore } from '../src/store/automationStore.js';
 import { _resetCalling } from '../src/store/callingStore.js';
@@ -98,6 +98,39 @@ describe("the agent's name and voice", () => {
     assert.equal(pickPersona({ personas, voice: 'female', group: 'unknown' }).name, 'Rozi');
     assert.equal(pickPersona({ personas, voice: 'male', group: 'Parsi' }).name, 'Raj', 'a group no name is for gets the everyone-else name');
     assert.equal(pickPersona({ personas: [], voice: 'female', group: 'Hindu' }), null);
+  });
+
+  test('a name ticked "for everyone else" is the fallback, even with groups of its own', () => {
+    const { personas: ticked } = parsePersonas([
+      { name: 'Mansi', voice: 'female', groups: 'Hindu' },
+      { name: 'Rozi', voice: 'female', groups: 'Christian', everyone: true },
+    ]);
+    assert.equal(pickPersona({ personas: ticked, voice: 'female', group: 'unknown' }).name, 'Rozi');
+    assert.equal(pickPersona({ personas: ticked, voice: 'female', group: 'Christian' }).name, 'Rozi');
+    assert.equal(pickPersona({ personas: ticked, voice: 'female', group: 'Hindu' }).name, 'Mansi');
+  });
+
+  test('the group list: short labels, no repeats; empty means the built-in four', () => {
+    assert.deepEqual(parseGroupList('Hindu, hindu , Muslim,, Jain'), ['Hindu', 'Muslim', 'Jain']);
+    assert.deepEqual(parseGroupList([]), []);
+    assert.deepEqual(DEFAULT_GROUPS, ['Hindu', 'Muslim', 'Sikh', 'Christian']);
+    assert.deepEqual(parseProfile({ agentGroups: 'Hindu, Muslim, Jain' }).profile.agentGroups, ['Hindu', 'Muslim', 'Jain']);
+  });
+
+  test("an agent name's groups are suggested from the list; a neutral name gets none", async () => {
+    const site = { id: 'site-suggest' };
+    _rememberSuggestion('Sameer', DEFAULT_GROUPS, { groups: ['Hindu', 'Muslim'], neutral: false });
+    _rememberSuggestion('Raj', DEFAULT_GROUPS, { groups: [], neutral: true });
+    assert.deepEqual((await suggestGroups(site, 'Sameer', DEFAULT_GROUPS)).groups, ['Hindu', 'Muslim']);
+    assert.equal((await suggestGroups(site, 'Raj', DEFAULT_GROUPS)).neutral, true);
+    const provider = config.ai.provider;
+    config.ai.provider = 'none-in-tests';
+    try {
+      assert.deepEqual(await suggestGroups(site, 'Unheard', DEFAULT_GROUPS), { name: 'Unheard', groups: [], neutral: false }, 'no AI: nothing suggested, nothing spent');
+      await assert.rejects(suggestAgentGroups({ id: 'site-none' }, { names: [] }), (error) => error.status === 400);
+    } finally {
+      config.ai.provider = provider;
+    }
   });
 
   test('a male voice exists with the main male agent or a male name with its own agent', () => {

@@ -1529,7 +1529,7 @@ proposed and not built.
   old automatic fallback (removed 2026-10-22) cost more than 97 Seedream ones ($3.40). 892 tests pass; client builds.
 - **2026-10-23 (Who calls: voice, name and language):** AI calling → Settings → Voice, name and language. The voice stays
   the opposite of the customer's (built 2026-10-16); the business lists its agent names (e.g. 4 female, 4 male), each with
-  its voice, the customer groups it suits and its own Muktam agent; a cached AI guess from the customer's full name picks
+  its voice, the groups it suits (suggested by AI from the name, editable), an "everyone else" switch and its own Muktam agent; a cached AI guess from the customer's full name picks
   the name (`calling/persona.js`; the guess is never stored or shown) and the call goes through that name's agent, sent as
   `{{agent_name}}`; with "Open in the customer's regional language" on, the lead's PIN code picks the language
   (`calling/locale.js`: India Post prefixes, metros in English, only ticked languages), sent as Muktam's `language` and

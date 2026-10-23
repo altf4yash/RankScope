@@ -12,6 +12,7 @@ import {
   receiveEnquiry,
   removeKnowledge,
   saveProfile,
+  suggestAgentGroups,
   syncCall,
   syncPending,
   updateKnowledge,
@@ -50,6 +51,11 @@ export const callingController = {
   },
 
   /** POST /purposes/draft `{ name, audience?, opening?, brief? }` — "Write with AI": a suggestion, nothing saved. */
+  /** POST /personas/suggest `{ names, groups? }` — the groups each agent name suits, for the screen to fill in. */
+  async suggestPersonaGroups(req, res) {
+    res.json(await suggestAgentGroups(await findSite(req.params.id), req.body ?? {}));
+  },
+
   async draftPurpose(req, res) {
     res.json(await draftPurpose(await findSite(req.params.id), req.body ?? {}));
   },
