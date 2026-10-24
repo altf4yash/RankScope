@@ -44,6 +44,23 @@ export function backgroundArgs({ clips, frame, out }) {
   return [...inputs, '-filter_complex', [...framed, joined].join(';'), '-map', '[v]', '-an', ...VIDEO_OUT, out];
 }
 
+/** How much slower a person's own clip may play to fill its scene (1.4× reads as gentle slow motion). */
+export const MAX_SLOW = 1.4;
+
+/**
+ * A person's own clip (the Manual tab) fitted to its scene's exact length, `seconds`, played once: never looped
+ * (found 2026-10-23: 18 s of clips made a 27 s video, each clip playing again from the start under a longer voice
+ * line). Shorter than the scene, it plays in slow motion up to MAX_SLOW and then holds its last frame for what is
+ * left; longer, it is cut at the scene's end. `length` is the clip's own length. Writes `out`, silent. Pure.
+ */
+export function fitClipArgs({ file, length, seconds: target, out }) {
+  const own = Number(length) > 0 ? Number(length) : Number(target);
+  const factor = own < target ? Math.min(target / own, MAX_SLOW) : 1;
+  const hold = Math.max(0, Number(target) - own * factor);
+  const filter = [factor > 1.001 ? `setpts=${factor.toFixed(4)}*PTS` : null, hold > 0.01 ? `tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)}` : null, `fps=${FPS}`, 'format=yuv420p'].filter(Boolean).join(',');
+  return ['-i', file, '-vf', filter, '-t', seconds(target), '-an', ...VIDEO_OUT, out];
+}
+
 /** The slow camera moves a still picture gets, one per scene in turn, so a video of photos never sits still. */
 export const MOTIONS = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
 

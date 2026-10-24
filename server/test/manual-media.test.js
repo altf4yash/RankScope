@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { getBrowser } from '../src/services/crawler/renderer.js';
-import { makeManualVideo, manualJobs, manualUpload, removeSceneClip, storeFromLink, uploadSceneClip, writeManualPrompts } from '../src/services/marketing/media/manual.js';
+import { makeManualVideo, manualJobs, manualUpload, removeSceneClip, sceneSeconds, storeFromLink, uploadSceneClip, writeManualPrompts } from '../src/services/marketing/media/manual.js';
 import { ffmpeg, findFfmpeg } from '../src/services/marketing/video/ffmpeg.js';
 import { createReadStream } from 'node:fs';
 import { renderJpeg } from '../src/services/marketing/media/render.js';
@@ -62,6 +62,14 @@ describe('what a person can make by hand (pure)', () => {
     const post = manualJobs({ format: 'post', title: 'Pets and Diwali', body: { hook: 'Diwali can feel loud for pets. Here is how to help.' }, media: [{ type: 'image', aspectRatio: '1:1' }] });
     assert.deepEqual([post[0].kind, post[0].heading, post[0].ratio], ['image', 'Diwali can feel loud for pets.', '1:1']);
     assert.deepEqual(manualJobs({ format: 'post', body: { caption: 'Words only' }, media: [] }), []);
+  });
+
+  test('a scene asks for a clip as long as its voice line takes, never shorter than the script planned', () => {
+    // The user's Diwali Reel (2026-10-23): 3–4 s planned, but the lines take 4–5 s to say
+    assert.equal(sceneSeconds({ seconds: 4, voiceover: 'Check the expiry date, coverage, exclusions and limits before you leave.' }), 5);
+    assert.equal(sceneSeconds({ seconds: 3, voiceover: 'Before Diwali travel, check your motor policy.' }), 3);
+    assert.equal(sceneSeconds({ seconds: 6, voiceover: 'Short line.' }), 6, 'the plan wins when it is longer');
+    assert.equal(sceneSeconds({ visual: 'No words' }), null);
   });
 });
 

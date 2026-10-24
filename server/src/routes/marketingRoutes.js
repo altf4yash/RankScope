@@ -100,6 +100,8 @@ export function createMarketingRouter() {
   router.post('/content/:contentId/auto-media', media.autoMedia);
   router.get('/content/:contentId/photos', media.suggestPhotos);
   router.get('/content/:contentId/video', media.videoJob);
+  router.delete('/content/:contentId/video', media.stopVideo);
+  router.post('/content/:contentId/video/use', media.useVideo);
 
   // M8 media studio: the brand kit and stock photos
   router.get('/brand-kit', media.kit);

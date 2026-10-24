@@ -319,6 +319,10 @@ export const api = {
   startVideo: (id, contentId, body = {}) => request(`/sites/${id}/marketing/content/${contentId}/video`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.job),
   /** `{ job, defaults: { voice } }` */
   videoJob: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/video`),
+  /** Makes a kept earlier video (`{ optionId }`) or one of the piece's extra videos (`{ mediaIndex }`) the piece's video */
+  useVideo: (id, contentId, choice) => request(`/sites/${id}/marketing/content/${contentId}/video/use`, { method: 'POST', body: JSON.stringify(choice) }).then((data) => data.content),
+  /** Stops the video being made for a piece (the Stop button); answers the job */
+  stopVideo: (id, contentId) => request(`/sites/${id}/marketing/content/${contentId}/video`, { method: 'DELETE' }).then((data) => data.job),
   aiPhotoOptions: (id, contentId, body) => request(`/sites/${id}/marketing/content/${contentId}/visuals/ai-options`, { method: 'POST', body: JSON.stringify(body) }),
   drawVisuals: (id, contentId, body) => request(`/sites/${id}/marketing/content/${contentId}/visuals`, { method: 'POST', body: JSON.stringify(body) }).then((data) => data.content),
   uploadContentMedia: (id, contentId, index, file, onProgress) =>

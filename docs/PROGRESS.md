@@ -1536,3 +1536,10 @@ proposed and not built.
   `{{call_language}}`. The call shows the name and "Opened in … (why)"; a test call takes a PIN code. Backend
   `feature/calling-pincode` sends `pincode` with each enquiry. Muktam: greeting with `{{agent_name}}` and the language line
   (Setup step 1) in every agent copy.
+- **2026-10-23 (Videos: Stop, versions, own clips fitted):** A video can be stopped (`DELETE …/content/:id/video`; a per-job
+  stop signal kills its ffmpeg/HyperFrames process; it ends as `stopped`, which the media task never remakes). A video
+  keeps going when its dialog closes: the Manual tab and the video maker pick it up on open, and the content list shows
+  its progress. A piece has one video: a new one replaces it and the old one is kept (`videoOptions`, migration 035),
+  switched in "Versions of the video" (also for a piece that already carried two). A person's own clip is fitted to its
+  scene (slow motion up to 1.4×, then its last frame held), never looped: 18 s of clips had made a 27 s video. The
+  Manual tab asks for clips as long as each voice line takes (`sceneSeconds`).

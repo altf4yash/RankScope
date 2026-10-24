@@ -8,9 +8,9 @@ import { config } from '../src/config/index.js';
 import { getBrowser } from '../src/services/crawler/renderer.js';
 import { cardHeadline, hasPlannedMedia, MAX_ATTEMPTS, mediaDue, plannedMedia } from '../src/services/marketing/media/auto.js';
 import { voiceBlocker } from '../src/services/marketing/media/kit.js';
-import { backgroundArgs, concatList, frameFilter, joinArgs, sceneArgs } from '../src/services/marketing/video/compose.js';
-import { ffmpeg, findFfmpeg } from '../src/services/marketing/video/ffmpeg.js';
-import { _useVideoServices, _videosSettled, rankClips, startVideo, videoJob } from '../src/services/marketing/video/index.js';
+import { backgroundArgs, concatList, fitClipArgs, frameFilter, joinArgs, sceneArgs } from '../src/services/marketing/video/compose.js';
+import { ffmpeg, findFfmpeg, stopSignal, VideoStopped } from '../src/services/marketing/video/ffmpeg.js';
+import { _useVideoServices, _videosSettled, rankClips, startVideo, stopVideo, useVideoOption, videoJob } from '../src/services/marketing/video/index.js';
 import { captionChunks, LANDSCAPE, stockQueries, subjectFallbacks, VERTICAL, videoPlan } from '../src/services/marketing/video/plan.js';
 import { chooseVoice, SAMPLE_RATE, splitScript, wavOf } from '../src/services/marketing/video/tts.js';
 import { imageInfo, videoInfo } from '../src/services/marketing/publishing/media.js';
@@ -113,6 +113,19 @@ describe('the voice (pure)', () => {
 });
 
 describe('ffmpeg commands (pure)', () => {
+  test('a person’s own clip is fitted to its scene, never looped: slow motion up to 1.4×, then its last frame held; a long one is cut', () => {
+    const short = fitClipArgs({ file: 'mine.mp4', length: 3, seconds: 4.5, out: 'out.mp4' });
+    const filter = short[short.indexOf('-vf') + 1];
+    assert.match(filter, /^setpts=1\.4000\*PTS,tpad=stop_mode=clone:stop_duration=0\.300,fps=30/);
+    assert.ok(!short.includes('-stream_loop'), 'never looped');
+    assert.equal(short[short.indexOf('-t') + 1], '4.500');
+    const near = fitClipArgs({ file: 'mine.mp4', length: 4, seconds: 4.8, out: 'out.mp4' });
+    assert.match(near[near.indexOf('-vf') + 1], /^setpts=1\.2000\*PTS,fps=30/, 'a little slower, nothing held');
+    const long = fitClipArgs({ file: 'mine.mp4', length: 6, seconds: 4, out: 'out.mp4' });
+    assert.match(long[long.indexOf('-vf') + 1], /^fps=30/, 'played as it is');
+    assert.equal(long[long.indexOf('-t') + 1], '4.000', 'and cut at the scene’s end');
+  });
+
   test('a clip near the frame\'s shape is cropped; a landscape clip in a vertical frame sits over a blurred copy', () => {
     assert.doesNotMatch(frameFilter(0, { width: 1080, height: 1920 }, VERTICAL, 'f0'), /gblur/);
     assert.match(frameFilter(0, { width: 1920, height: 1080 }, VERTICAL, 'f0'), /split=2.*gblur.*overlay=\(W-w\)\/2:\(H-h\)\/2/);
@@ -223,6 +236,63 @@ describe('making a video (ffmpeg + headless Chrome; stand-in voice, no footage)'
       synthesize: async (text) => ({ wav: wavOf(Buffer.alloc(Math.round(text.length * 0.05 * SAMPLE_RATE) * 2)), seconds: text.length * 0.05, characters: text.length, voice: { name: 'test' } }),
       searchClips: async () => [],
     });
+  });
+
+  test('Stop: a running video ends at once as stopped and a queued one never starts; the piece is untouched', { skip: !ffmpegFound && 'ffmpeg is not installed' }, async () => {
+    const media = [{ type: 'video', description: 'The Reel', aspectRatio: '9:16', altText: '' }];
+    const insert = () => contentStore.items.insert({ siteId: site.id, ...reel(), body: { ...reel().body, media }, text: 'x', media, hashtags: [], quality: { passed: true }, status: 'pending_approval', approvalStatus: 'pending', version: 1 });
+    const first = await insert();
+    const second = await insert();
+    // The person presses Stop while the first video looks for footage
+    _useVideoServices({ searchClips: async () => (videoJob(first.id).status === 'running' && stopVideo(first.id), []) });
+    await startVideo(site, first.id, null, { voice: false });
+    await startVideo(site, second.id, null, { voice: false });
+    assert.equal(videoJob(second.id).status, 'queued');
+    assert.equal(stopVideo(second.id).step, 'Stopping');
+    await _videosSettled();
+    assert.deepEqual([videoJob(first.id).status, videoJob(first.id).error], ['stopped', null]);
+    assert.equal(videoJob(second.id).status, 'stopped', 'the queued one never started');
+    assert.ok(!(await contentStore.items.get(site.id, first.id)).media[0].url, 'nothing was put on the piece');
+    assert.throws(() => stopVideo(first.id), /No video is being made/);
+    _useVideoServices({
+      synthesize: async (text) => ({ wav: wavOf(Buffer.alloc(Math.round(text.length * 0.05 * SAMPLE_RATE) * 2)), seconds: text.length * 0.05, characters: text.length, voice: { name: 'test' } }),
+      searchClips: async () => [],
+    });
+  });
+
+  test('a new video replaces the piece’s video, the old one is kept to switch back to, and a piece with two is made one', { skip: !ffmpegFound && 'ffmpeg is not installed' }, async () => {
+    const old = { type: 'video', kind: 'video', url: '/api/public/media/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp4', format: 'mp4', seconds: 25, width: 1080, height: 1920, description: 'The Reel', aspectRatio: '9:16', drawn: { template: 'video' } };
+    const extra = { ...old, url: '/api/public/media/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.mp4', seconds: 27 };
+    const media = [old, extra];
+    const row = await contentStore.items.insert({ siteId: site.id, ...reel(), body: { ...reel().body, media }, text: 'x', media, hashtags: [], quality: { passed: true }, status: 'pending_approval', approvalStatus: 'pending', version: 1 });
+    await startVideo(site, row.id, null, { voice: false, captions: false });
+    await _videosSettled();
+    assert.equal(videoJob(row.id).status, 'done', videoJob(row.id).error ?? '');
+    let piece = await contentStore.items.get(site.id, row.id);
+    assert.equal(piece.media.filter((item) => item.kind === 'video').length, 1, 'one video on the piece');
+    assert.ok(![old.url, extra.url].includes(piece.media[0].url), 'the new one');
+    assert.deepEqual(piece.videoOptions.map((option) => option.seconds), [25, 27], 'both earlier ones kept');
+
+    // Back to the 27-second one: the new one becomes an option in its place
+    const made = piece.media[0].url;
+    piece = await useVideoOption(site, row.id, { optionId: piece.videoOptions[1].id }, null);
+    assert.equal(piece.media[0].url, extra.url);
+    assert.deepEqual(piece.videoOptions.map((option) => option.url), [made, old.url]);
+    await assert.rejects(useVideoOption(site, row.id, { optionId: 'nope' }, null), /not one of the videos/);
+
+    // A piece from before the fix, still carrying two: the second becomes its video, the first an option
+    const two = await contentStore.items.insert({ siteId: site.id, ...reel(), body: { ...reel().body, media }, text: 'x', media, hashtags: [], quality: { passed: true }, status: 'pending_approval', approvalStatus: 'pending', version: 1 });
+    const fixed = await useVideoOption(site, two.id, { mediaIndex: 1 }, null);
+    assert.deepEqual([fixed.media.length, fixed.media[0].url, fixed.videoOptions[0].url], [1, extra.url, old.url]);
+  });
+
+  test('Stop kills the ffmpeg encode in progress',{ skip: !ffmpegFound && 'ffmpeg is not installed' }, async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    // A 10-minute encode that would take a long while; stopped after 300 ms
+    setTimeout(() => controller.abort(), 300);
+    await assert.rejects(stopSignal.run(controller.signal, () => ffmpeg(['-f', 'lavfi', '-i', 'testsrc=s=1920x1080:d=600', '-c:v', 'libx264', '-preset', 'veryslow', path.join(dir, 'long.mp4')])), VideoStopped);
+    assert.ok(Date.now() - started < 5000, `stopped in ${Date.now() - started} ms`);
   });
 
   test('a person’s own clip (the Manual tab) takes its scene: no stock search for it, the rest as usual, and the video says so', { skip: !ffmpegFound && 'ffmpeg is not installed' }, async () => {

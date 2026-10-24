@@ -576,7 +576,21 @@ client/src/
   (`makeManualVideo` → `startVideo({ ownClips })`, keyed by the engine's plan index `planIndex`: a long video's chapters
   follow its title scene) puts each clip in its scene ahead of stock footage and the paid AI opening clip, with no stock
   search for it, and adds voice, captions, logo, music and the end card as usual (`drawn.ownClips`). A finished video
-  made elsewhere can still be uploaded from a small link.
+  made elsewhere can still be uploaded from a small link. **A person's clip is never looped** (2026-10-23: 18 s of
+  clips made a 27 s video, each replayed under a longer voice line): `fitClipArgs` fits it to the scene once (slow
+  motion up to `MAX_SLOW` 1.4×, then its last frame held; a longer clip is cut), and the Manual tab asks for clips as
+  long as each voice line takes (`sceneSeconds`, ~15 characters a second, never under the plan).
+- **A piece has one video** (2026-10-23: a remake was appended beside the agent's video, and a Reel carried two). The
+  engine replaces the piece's finished video (`isFinishedVideo`); the replaced one goes to `videoOptions` (migration
+  035, max 6), and "Versions of the video" (`VideoOptions.jsx`, `useVideoOption`, `POST …/video/use` with `optionId`
+  or, for a piece from before the fix, `mediaIndex`) switches between them. `setMedia`'s builder may return
+  `{ media, fields }` when another field changes with the media.
+- **Stop a video** (`DELETE …/content/:id/video`, `stopVideo`): each job has an AbortController and runs inside
+  `stopSignal.run(signal, …)` (ffmpeg.js, AsyncLocalStorage), so every ffmpeg/HyperFrames process it starts is killed on
+  Stop without passing the signal around, and `step()` ends the job between steps. It ends as `stopped` (never
+  `failed`), and the media agent records `stopped`, which the `media` task never remakes. A video keeps going when its
+  dialog closes: the Manual tab and VideoMaker pick a running job up on open, and starting one refreshes the content
+  list, whose row shows the progress.
 - **A theme for the plan or one piece, and the reference-category share** (the senior's demo, 2026-10-22): a plan's
   `theme` (migration 033) and "Write a piece"'s theme go into each piece's brief (`brief.theme`) for the planner, the
   writer and the art director. With no theme typed (the weekly plan task, or Plan with the box empty), the planner

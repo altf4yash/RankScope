@@ -899,12 +899,17 @@ export async function setMedia(site, id, build, actor, { action, describe }) {
   enforce('edit', row);
   const spec = specFor(row.platform, row.format);
   if (spec.route === 'draft') throw new HttpError(409, 'Articles get their images in the content pipeline.');
-  const media = await build(row, spec);
+  // `build` answers the new media, or `{ media, fields }` when other fields change with it (a replaced video kept
+  // as an option: videoOptions)
+  const built = await build(row, spec);
+  const media = Array.isArray(built) ? built : built.media;
+  const fields = Array.isArray(built) ? {} : built.fields ?? {};
   if (media.length > MAX_MEDIA_ITEMS) throw new HttpError(409, `A piece can carry at most ${MAX_MEDIA_ITEMS} images or videos.`);
   const wasApproved = row.status === 'approved' || row.status === 'publish_failed';
   if (row.status === 'publish_failed') await cancelOpenDeliveries(site, id);
 
   const updated = await contentStore.items.update(site.id, id, {
+    ...fields,
     media,
     body: { ...row.body, media },
     ...(wasApproved ? { status: 'pending_approval', approvalStatus: 'pending', ...CLEAR_APPROVAL } : {}),

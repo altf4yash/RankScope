@@ -18,6 +18,7 @@ import { PlatformBadge } from './PlanCalendar';
 import { LOCKED_STATUSES, MediaList, PublishingHistory, ReachSection, scriptSlotShown, WorkflowPanel } from './PublishPanel';
 import { VisualsPanel } from './VisualsPanel';
 import { DesignOptions } from './DesignOptions';
+import { VideoOptions } from './VideoOptions';
 import { ManualMaker } from './ManualMaker';
 import { PlatformPreview, previewKind } from './PlatformPreview';
 import { hasVideoScript, VideoMaker } from './VideoMaker';
@@ -160,6 +161,7 @@ function MediaSection({ content, draft, siteId, onChanged }) {
   if (!ready && working) note = { tone: 'info', text: `The media agent is making ${what}…` };
   else if (!ready && agent?.status === 'working') note = { tone: 'warning', retry: true, text: `The media agent was interrupted making ${what}. It tries again within 15 minutes.` };
   else if (!ready && agent?.status === 'failed') note = { tone: 'danger', retry: true, text: `The media agent could not make ${what}: ${String(agent.note ?? '').replace(/\.$/, '')}. ${(agent.attempts ?? 1) < 3 ? 'It tries again within the hour.' : 'Make it below, or upload your own.'}` };
+  else if (!ready && agent?.status === 'stopped') note = { tone: 'warning', retry: true, text: `Making ${what} was stopped. It is not made again on its own: try again or make it below when you are ready.` };
   else if (agent?.status === 'done' && agent.note && agent.kind !== 'video') note = { tone: 'warning', text: agent.note };
 
   return (
@@ -199,6 +201,7 @@ function MediaSection({ content, draft, siteId, onChanged }) {
       )}
       <MediaList siteId={siteId} content={content} onChanged={onChanged} allowAdd={!draft && showTools} />
       {!draft && <DesignOptions siteId={siteId} content={content} editable={editable} onChanged={onChanged} />}
+      {!draft && <VideoOptions siteId={siteId} content={content} editable={editable} onChanged={onChanged} />}
       {editable && (
         <div className="space-y-2">
           {ready && (
