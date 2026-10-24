@@ -12,7 +12,7 @@ import { agentActor, recordEvent } from '../audit/index.js';
 import { resolveSchedules } from '../automation/schedule.js';
 import { connectionContext } from '../marketing/publishing/connections.js';
 import { checkTranscript } from './checks.js';
-import { knowledgeForCall, passagesFromFacts, passagesFromPages, searchPassages } from './knowledge.js';
+import { knowledgeFile, knowledgeForCall, passagesFromFacts, passagesFromPages, reviewReasons, searchPassages } from './knowledge.js';
 import { greeting, pipelineSystem, realtimeInstructions } from './prompt.js';
 import {
   afterHangup,
@@ -37,6 +37,7 @@ import { summarizeCall } from './summary.js';
 import { compactId, isSmartfloConfigured, placeCall } from './smartflo.js';
 import { guessGender } from './gender.js';
 import { callLanguage } from './locale.js';
+import { registrableLabel } from '../gsc/metrics.js';
 import { DEFAULT_GROUPS, guessGroup, hasMaleVoice, parseGroupList, personaGroups, pickPersona, suggestGroups } from './persona.js';
 import { isAiConfigured } from '../ai/aiClient.js';
 import { introLine } from './intro.js';
@@ -546,13 +547,17 @@ export async function cancelCall(site, id, actor) {
 // ---------------------------------------------------------------------------------------------------
 // Knowledge
 
-const knowledgeFields = ['id', 'source', 'url', 'title', 'text', 'enabled', 'createdAt', 'updatedAt'];
+const knowledgeFields = ['id', 'source', 'url', 'title', 'text', 'enabled', 'usedCount', 'lastUsedAt', 'reviewedAt', 'reviewedBy', 'createdAt', 'updatedAt'];
 
+/**
+ * The passages for the screen, each with why it is worth a look (`reasons`: figures, a promise), so the screen can
+ * show what matters instead of asking someone to read every passage.
+ */
 export async function listKnowledge(site) {
   const rows = await callingStore.knowledge.find({ siteId: site.id });
   const order = { manual: 0, fact: 1, crawl: 2 };
   return rows
-    .map((row) => Object.fromEntries(knowledgeFields.map((field) => [field, row[field]])))
+    .map((row) => ({ ...Object.fromEntries(knowledgeFields.map((field) => [field, row[field]])), usedCount: row.usedCount ?? 0, reasons: reviewReasons(row.text) }))
     .sort((a, b) => order[a.source] - order[b.source] || String(a.url ?? '').localeCompare(String(b.url ?? '')));
 }
 
@@ -571,13 +576,22 @@ export async function buildKnowledge(site, actor) {
 
   const existing = await callingStore.knowledge.find({ siteId: site.id });
   const switchedOff = new Set(existing.filter((row) => row.enabled === false).map((row) => row.text));
-  await callingStore.knowledge.removeWhere({ siteId: site.id, source: 'crawl' });
-  await callingStore.knowledge.removeWhere({ siteId: site.id, source: 'fact' });
+  // What calls used and what a person found right stays with the same words through a rebuild
+  const before = new Map(existing.map((row) => [row.text, row]));
+  const carried = (text) => {
+    const row = before.get(text);
+    // used_count is NOT NULL: a new passage starts at 0
+    return { usedCount: row?.usedCount ?? 0, lastUsedAt: row?.lastUsedAt ?? null, reviewedAt: row?.reviewedAt ?? null, reviewedBy: row?.reviewedBy ?? null };
+  };
   const createdBy = actor?.username ?? actor?.name ?? null;
+  // The new passages go in first and the old ones come out after: a failed insert leaves the old knowledge base as
+  // it was, instead of an empty one (2026-10-24, a NOT NULL column emptied the dev site's knowledge mid-build)
+  const old = existing.filter((row) => row.source === 'crawl' || row.source === 'fact').map((row) => row.id);
   await callingStore.knowledge.insertMany([
-    ...facts.map((fact) => ({ siteId: site.id, source: 'fact', url: null, title: fact.title, text: fact.text, enabled: !switchedOff.has(fact.text), jobId: null, createdBy })),
-    ...pages.map((page) => ({ siteId: site.id, source: 'crawl', url: page.url, title: page.title, text: page.text, enabled: !switchedOff.has(page.text), jobId: latest.jobId, createdBy })),
+    ...facts.map((fact) => ({ siteId: site.id, source: 'fact', url: null, title: fact.title, text: fact.text, enabled: !switchedOff.has(fact.text), jobId: null, createdBy, ...carried(fact.text) })),
+    ...pages.map((page) => ({ siteId: site.id, source: 'crawl', url: page.url, title: page.title, text: page.text, enabled: !switchedOff.has(page.text), jobId: latest.jobId, createdBy, ...carried(page.text) })),
   ]);
+  if (old.length) await callingStore.knowledge.removeWhere({ siteId: site.id, id: old });
   recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.build', entityType: 'site', entityId: site.id, summary: `Built the calling knowledge base: ${pages.length} passage(s) from the crawl of ${String(latest.createdAt).slice(0, 10)}, ${facts.length} verified fact(s)` });
   return { crawl: pages.length, facts: facts.length, crawledAt: latest.createdAt, jobId: latest.jobId };
 }
@@ -587,7 +601,7 @@ export async function addKnowledge(site, body, actor) {
   const title = String(body?.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || null;
   if (text.length < 20) throw new HttpError(400, 'Write the fact as a full sentence (20 characters or more).');
   if (text.length > 2000) throw new HttpError(400, 'Keep one fact under 2,000 characters; add another for more.');
-  const row = await callingStore.knowledge.insert({ siteId: site.id, source: 'manual', url: null, title, text, enabled: true, jobId: null, createdBy: actor?.username ?? actor?.name ?? null });
+  const row = await callingStore.knowledge.insert({ siteId: site.id, source: 'manual', url: null, title, text, enabled: true, jobId: null, usedCount: 0, createdBy: actor?.username ?? actor?.name ?? null });
   recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.add', entityType: 'calling_knowledge', entityId: row.id, summary: `Added a calling fact${title ? `: "${title}"` : ''}` });
   return row;
 }
@@ -597,6 +611,11 @@ export async function updateKnowledge(site, id, body, actor) {
   if (!row) throw new HttpError(404, 'Passage not found');
   const patch = {};
   if (body?.enabled !== undefined) patch.enabled = Boolean(body.enabled);
+  // "Looks right": a person read a passage worth a look; it leaves that list (until the words change)
+  if (body?.reviewed !== undefined) {
+    patch.reviewedAt = body.reviewed ? now().toISOString() : null;
+    patch.reviewedBy = body.reviewed ? actor?.username ?? actor?.name ?? null : null;
+  }
   if (body?.text !== undefined) {
     if (row.source !== 'manual') throw new HttpError(400, 'Only a fact added here can be edited; a passage from the website changes when the website does.');
     const text = String(body.text).replace(/\s+/g, ' ').trim();
@@ -605,8 +624,54 @@ export async function updateKnowledge(site, id, body, actor) {
   }
   if (body?.title !== undefined && row.source === 'manual') patch.title = String(body.title ?? '').trim().slice(0, 300) || null;
   const updated = await callingStore.knowledge.update(site.id, id, patch);
-  recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.update', entityType: 'calling_knowledge', entityId: id, summary: patch.enabled === false ? 'Switched off a calling passage' : patch.enabled === true ? 'Switched on a calling passage' : 'Edited a calling fact' });
+  recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.update', entityType: 'calling_knowledge', entityId: id, summary: patch.enabled === false ? 'Switched off a calling passage' : patch.enabled === true ? 'Switched on a calling passage' : body?.reviewed !== undefined ? (body.reviewed ? 'Marked a calling passage as right' : 'Unmarked a calling passage') : 'Edited a calling fact' });
   return updated;
+}
+
+/** One switch for a whole page's passages (`url` null: the site-wide ones). */
+export async function setPageEnabled(site, body = {}, actor) {
+  const url = body.url ?? null;
+  const enabled = Boolean(body.enabled);
+  const rows = (await callingStore.knowledge.find({ siteId: site.id, source: 'crawl' })).filter((row) => (row.url ?? null) === url);
+  if (!rows.length) throw new HttpError(404, 'No passages from that page.');
+  for (const row of rows) if ((row.enabled !== false) !== enabled) await callingStore.knowledge.update(site.id, row.id, { enabled });
+  recordEvent({ actor, siteId: site.id, action: 'calling.knowledge.page', entityType: 'site', entityId: site.id, summary: `${enabled ? 'Switched on' : 'Switched off'} ${rows.length} calling passage(s) from ${url ?? 'across the website'}` });
+  return { changed: rows.length };
+}
+
+/** The switched-on knowledge as one text file, for an agent that reads an uploaded file (Muktam's Files). */
+export async function exportKnowledge(site) {
+  const rows = await callingStore.knowledge.find({ siteId: site.id });
+  const builtAt = rows.filter((row) => row.source === 'crawl').map((row) => row.createdAt).sort().at(-1) ?? null;
+  const label = registrableLabel(site.domain ?? '') || 'knowledge';
+  return { filename: `${label}-knowledge.txt`, text: knowledgeFile(rows, { brandName: site.name ?? site.domain, builtAt }) };
+}
+
+/**
+ * Which passages the agent's answers on a finished call relied on: each agent line of some length is looked up,
+ * and the passage it matches best (most of its words) counts as used. Works for every engine, Muktam included,
+ * since it reads the transcript, not the lookups. Never throws.
+ */
+export async function noteKnowledgeUse(site, transcript = []) {
+  try {
+    const lines = (transcript ?? []).filter((turn) => turn.role === 'agent' && String(turn.text ?? '').length >= 40);
+    if (!lines.length) return 0;
+    const passages = (await callingStore.knowledge.find({ siteId: site.id })).filter((row) => row.enabled !== false);
+    const hits = new Map();
+    for (const line of lines) {
+      const best = searchPassages(passages, line.text, { limit: 1 }).results[0];
+      if (best && best.coverage >= 0.6) hits.set(best.id, (hits.get(best.id) ?? 0) + 1);
+    }
+    const at = now().toISOString();
+    for (const [id, count] of hits) {
+      const row = passages.find((passage) => passage.id === id);
+      await callingStore.knowledge.update(site.id, id, { usedCount: (row?.usedCount ?? 0) + count, lastUsedAt: at });
+    }
+    return hits.size;
+  } catch (err) {
+    logger.warn(`Calling: could not note which passages a call used: ${err.message}`);
+    return 0;
+  }
 }
 
 export async function removeKnowledge(site, id, actor) {
@@ -748,6 +813,8 @@ async function finishCall(site, call, patch, { callbackTime = null } = {}) {
   recordEvent({ actor: ACTOR, siteId: site.id, action: 'calling.call.result', entityType: 'calling_call', entityId: call.id, summary: `Call with ${maskPhone(call.phone)} ended: ${outcome ?? 'no outcome'}${flags.length ? `, ${flags.length} check(s) flagged` : ''}`, details: { engine: updated.engine, flags: flags.map((flag) => flag.code) } });
 
   const final = await sendRemark(site, updated, { callbackTime });
+  // Which passages the agent's answers relied on: the Knowledge tab shows those first
+  await noteKnowledgeUse(site, final.transcript);
   // The advisor's part: the alert, the callback they agreed, and the details a consenting customer asked for
   await afterCall(site, final, { callbackTime });
   nextInLine(site);

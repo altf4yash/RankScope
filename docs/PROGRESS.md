@@ -1550,3 +1550,9 @@ proposed and not built.
   session `voice`), the fallback line on a callback request (rule narrowed), "you sent us a test call enquiry" (test calls
   send no message), and the customer's own name flagged as unknown. The session now carries `voice`, `language` and the
   chosen `agentName`; our own agent also gets the opposite-gender voice and the business's names. 915 + 18 tests pass.
+- **2026-10-24 (AI calling knowledge: cleaned, reviewed by exception, one file for Muktam):** The Knowledge tab had 1,260
+  passages (glued words, footers in every page, careers and privacy pages, heading answers stored twice). The build now
+  cleans them (711 on the dev site, median 600 characters) and the screen shows Needs a look (20: figures and promises),
+  Used on calls (from each finished call's transcript, every engine), By page with one switch each, and Switched off;
+  "Download for Muktam" exports the checked knowledge as Muktam's file. Migration 036. Voice settings moved to Settings
+  → AI calling the same day.

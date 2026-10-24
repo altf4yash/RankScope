@@ -171,6 +171,8 @@ export const api = {
   updateCallingKnowledge: (id, passageId, body) => request(`/sites/${id}/calling/knowledge/${passageId}`, { method: 'PATCH', body: JSON.stringify(body) }),
   removeCallingKnowledge: (id, passageId) => request(`/sites/${id}/calling/knowledge/${passageId}`, { method: 'DELETE' }),
   callingLookup: (id, body) => request(`/sites/${id}/calling/knowledge/lookup`, { method: 'POST', body: JSON.stringify(body) }),
+  callingKnowledgePage: (id, body) => request(`/sites/${id}/calling/knowledge/page`, { method: 'POST', body: JSON.stringify(body) }),
+  exportCallingKnowledge: (id) => request(`/sites/${id}/calling/knowledge/export`),
   competitors: (id) => request(`/sites/${id}/competitors`),
   getCompetitor: (id, competitorId) => request(`/sites/${id}/competitors/${competitorId}`).then((data) => data.competitor),
   discoverCompetitors: (id) => request(`/sites/${id}/competitors/discover`, { method: 'POST' }),
