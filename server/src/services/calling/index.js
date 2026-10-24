@@ -302,17 +302,17 @@ async function greetingFor(site, call, profile = null) {
   const purpose = context.purpose ? purposeFor(profile ?? (await getProfile(site)), context.purpose) : null;
   const line = context.introLine ?? introLine({ source: context.source, category: call.category, siteCategories: site.categories ?? [], reference: context.reference, purpose });
   const settings = resolveProfile(profile ?? (await getProfile(site)));
-  // The voice is the opposite of the customer's: a woman hears a male voice (when one is set up: the main male agent
-  // or a male name with its own agent), a man or a name that could be either a female one
+  // The voice is the opposite of the customer's: a woman hears a male voice (with Muktam, when one is set up: the main
+  // male agent or a male name with its own agent; our own voice agent always has both), a man or an unsure name a female one
   const personas = settings.agentPersonas ?? [];
-  const maleVoiceSet = usesMuktam() && hasMaleVoice(personas, config.calling.muktamAgentIdMale);
+  const maleVoiceSet = usesMuktam() ? hasMaleVoice(personas, config.calling.muktamAgentIdMale) : true;
   const gender = context.gender ?? (maleVoiceSet ? await guessGender(site, call.name, { salutation: context.salutation }) : 'unknown');
   const voice = gender === 'female' && maleVoiceSet ? 'male' : 'female';
   // The language it opens in, from where the customer is (locale.js)
   const language = callLanguage({ pincode: context.pincode, settings: settings.localLanguage, fallback: config.calling.muktamLanguage || 'en' });
   // The name the customer feels at home with (persona.js): the guessed group chooses it and is then dropped, never kept
   const groups = personaGroups(personas.filter((persona) => persona.voice === voice));
-  const group = usesMuktam() && groups.length ? await guessGroup(site, call.name, groups) : 'unknown';
+  const group = groups.length ? await guessGroup(site, call.name, groups) : 'unknown';
   const persona = pickPersona({ personas, voice, group });
   const agentName = persona?.name ?? (voice === 'female' ? settings.agentName : '') ?? '';
   return { introLine: line, gender, voice, language: language.code, languageWhy: language.why, agentName, agentId: persona?.agentId || null };
@@ -664,11 +664,18 @@ export async function startSession(site, body = {}) {
   const [profile, passages] = await Promise.all([getProfile(site), callingStore.knowledge.find({ siteId: site.id })]);
   const label = categoryLabel(call.category, site.categories ?? []);
   const purpose = purposeFor(profile, call.context?.purpose);
-  const who = { brandName: site.name ?? site.domain, agentName: profile.agentName, customerName: call.name, categoryLabel: label, message: call.message, fallbackLine: profile.fallbackLine, brief: callBrief(purpose) };
+  // The name, voice and language chosen when the call was placed (greetingFor), else the site's single name
+  const agentName = call.context?.agentName || profile.agentName;
+  const who = { brandName: site.name ?? site.domain, agentName, customerName: call.name, categoryLabel: label, message: call.message, fallbackLine: profile.fallbackLine, brief: callBrief(purpose) };
   const chosen = engine === 'realtime' ? knowledgeForCall(passages, { category: call.category ?? '' }) : [];
   return {
     callId: call.id,
     engine,
+    voice: call.context?.voice === 'male' ? 'male' : 'female',
+    // How the voice agent speaks and hears this call (Settings → AI calling): read here, not from the agent's .env
+    agent: voiceAgentOptions(call.context?.voice),
+    // Sarvam's code for the language the call opens in (the customer's, from their PIN code), English if none
+    language: call.context?.language && call.context.language !== 'en' ? `${call.context.language}-IN` : 'en-IN',
     model: engine === 'pipeline' ? config.calling.pipelineModel : config.calling.realtimeModel,
     greeting: greeting({ ...who, introLine: call.context?.introLine ?? introLine({ source: call.context?.source, category: call.category, siteCategories: site.categories ?? [], reference: call.context?.reference, purpose }) }),
     fallbackLine: profile.fallbackLine,
@@ -676,6 +683,19 @@ export async function startSession(site, body = {}) {
     category: call.category,
     instructions: engine === 'realtime' ? realtimeInstructions({ ...who, passages: chosen }) : pipelineSystem(who),
     knowledge: chosen.map(({ id, title, text, url }) => ({ id, title, text, url })),
+  };
+}
+
+/** The voice agent's options for one call, from Settings → AI calling. Pure apart from config. */
+export function voiceAgentOptions(voice) {
+  const c = config.calling;
+  return {
+    speaker: voice === 'male' ? c.voiceMale || 'shubh' : c.voiceFemale || 'priya',
+    sttModel: c.sttModel || 'saaras:v3',
+    sttMode: c.sttMode === 'transcribe' ? 'transcribe' : 'translate',
+    highVad: c.highVad === 'on',
+    openaiVoice: c.openaiVoice || 'marin',
+    usdInr: Number(c.usdInr) > 0 ? Number(c.usdInr) : 88,
   };
 }
 
@@ -704,7 +724,8 @@ export async function receiveResult(site, body = {}) {
   const flags = checkTranscript({
     transcript,
     knowledgeText: passages.filter((passage) => passage.enabled !== false).map((passage) => passage.text).join(' '),
-    brandText: [site.name, site.domain, ...(site.categories ?? [])].filter(Boolean).join(' '),
+    // The customer's own name and the agent's are not "names the knowledge base does not mention"
+    brandText: [site.name, site.domain, ...(site.categories ?? []), call.name, call.context?.agentName, (await getProfile(site)).agentName].filter(Boolean).join(' '),
   });
   const cost = Number(body.costUsd);
   const duration = Number(body.durationSeconds);

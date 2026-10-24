@@ -203,5 +203,14 @@ export const config = {
     agentToken: '',
     realtimeModel: 'gpt-realtime-2.1',
     pipelineModel: 'claude-haiku-4-5',
+    // The voice agent's per-call options, sent with each call's session (Settings → AI calling), so its own .env
+    // keeps only what it needs to start: the Sarvam voices per gender, speech-to-text, the realtime voice, the rate
+    voiceFemale: 'priya',
+    voiceMale: 'shubh',
+    sttModel: 'saaras:v3',
+    sttMode: 'translate',
+    highVad: 'off',
+    openaiVoice: 'marin',
+    usdInr: 88,
   },
 };

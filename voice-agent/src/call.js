@@ -36,12 +36,16 @@ export function handleCall(smartflo, deps = {}) {
   const keys = { openai: deps.openaiKey ?? null, sarvam: deps.sarvamKey ?? null, anthropic: deps.anthropicKey ?? null };
   const transcript = new Transcript();
   const out = new FrameBuffer();
-  const state = { start: null, session: null, engine: null, startedAt: null, outcome: null, chunk: 0, playing: null, ending: false, finished: false, timers: [] };
+  const state = { start: null, session: null, engine: null, startedAt: null, outcome: null, chunk: 0, playing: null, ending: false, endTimer: null, finished: false, timers: [] };
 
   const toSmartflo = (message) => {
     if (smartflo.readyState === 1) smartflo.send(message);
   };
-  const later = (ms, fn) => state.timers.push(setTimeout(fn, ms));
+  const later = (ms, fn) => {
+    const timer = setTimeout(fn, ms);
+    state.timers.push(timer);
+    return timer;
+  };
 
   function hangUp(reason) {
     log.info?.(`call ${state.session?.callId ?? '?'}: hanging up (${reason})`);
@@ -74,11 +78,28 @@ export function handleCall(smartflo, deps = {}) {
     keys,
     connect: deps.connect,
     fetchImpl: deps.fetchImpl ?? fetch,
-    voice: deps.voice ?? 'marin',
-    speaker: deps.speaker ?? 'shubh',
-    sttModel: deps.sttModel ?? 'saaras:v3',
-    sttMode: deps.sttMode ?? 'translate',
-    usdInr: deps.usdInr ?? 88,
+    // How this call speaks and hears comes from RankScope (Settings → AI calling, `session.agent`); the agent's own
+    // .env values are only the fallback for a RankScope that does not send them yet
+    get voice() {
+      return state.session?.agent?.openaiVoice ?? deps.voice ?? 'marin';
+    },
+    /** The Sarvam speaker for this call's voice: RankScope picks female or male (the opposite of the customer's). */
+    get speaker() {
+      if (state.session?.agent?.speaker) return state.session.agent.speaker;
+      return state.session?.voice === 'male' ? deps.speakerMale ?? deps.speaker ?? 'shubh' : deps.speakerFemale ?? 'priya';
+    },
+    get sttModel() {
+      return state.session?.agent?.sttModel ?? deps.sttModel ?? 'saaras:v3';
+    },
+    get sttMode() {
+      return state.session?.agent?.sttMode ?? deps.sttMode ?? 'translate';
+    },
+    get sttHighVad() {
+      return state.session?.agent?.highVad ?? Boolean(deps.sttHighVad);
+    },
+    get usdInr() {
+      return state.session?.agent?.usdInr ?? deps.usdInr ?? 88;
+    },
     rankscope,
     later,
     /** Audio for the person. A new `itemId` starts a new answer (what barge-in measures against). */
@@ -115,7 +136,15 @@ export function handleCall(smartflo, deps = {}) {
       if (state.ending) return;
       state.ending = true;
       toSmartflo(markMessage(state.start.streamSid, 'end'));
-      later(ENDING_GRACE_MS, () => hangUp('goodbye said'));
+      state.endTimer = later(ENDING_GRACE_MS, () => hangUp('goodbye said'));
+    },
+    /** The person spoke after the goodbye: the call goes on (Smartflo's "end" mark is then ignored). */
+    cancelEnd() {
+      if (!state.ending) return;
+      state.ending = false;
+      if (state.endTimer) clearTimeout(state.endTimer);
+      state.endTimer = null;
+      log.info?.(`call ${state.session?.callId ?? '?'}: they spoke after the goodbye; the call goes on`);
     },
     get ending() {
       return state.ending;

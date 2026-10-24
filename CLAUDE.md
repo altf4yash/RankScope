@@ -861,7 +861,20 @@ client/src/
   Pipeline (primary, the senior's choice 2026-10-13) looks the question up in code before Claude sees it; realtime carries
   the category's knowledge in its instructions. Smartflo audio is µ-law 8 kHz and media sent back must be whole 160-byte
   frames (`FrameBuffer`). Sarvam STT takes PCM only (decode with `audio.js`); its TTS returns µ-law. `[END]` in Claude's
-  text hangs up and is never spoken. Engine keys live in the voice agent's .env, not in App settings.
+  text hangs up and is never spoken. Engine keys live in the voice agent's .env, not in App settings. **How a call sounds
+  and hears is App settings, not the agent's .env** (the user, 2026-10-24: .env only for what the app cannot hold):
+  Settings → AI calling holds the Sarvam voice per gender, the STT model and mode, high VAD, the realtime voice and the
+  rupee rate, sent with each session as `agent` (`voiceAgentOptions`); the agent's .env values are only a fallback. Its
+  .env needs only PORT, RANKSCOPE_VOICE_URL, RANKSCOPE_AGENT_TOKEN, SMARTFLO_STREAM_KEY and the engine keys.
+  **First live calls (2026-10-24) and what they taught:** an answer that finished must stop being `current`, or the next
+  barge-in writes it into the transcript again (every line appeared twice); `[END]` belongs to its own answer only
+  (`endAfterSpeech` reset per answer) and speaking after a goodbye cancels the ending (`ctx.cancelEnd`), or the next answer
+  hung up mid-question; the language changes only on a 3+ word sentence (`nextLanguage`), and fillers ("Hmm") are not
+  answered (`isFiller`; one that cut the agent off gets a one-line "finish your point"); a sentence end needs a space after
+  it ("2. 5 years"); Sarvam's high VAD sensitivity is off (`calling.highVad`), it took line noise for speech. The speaker
+  follows the session's `voice` (`calling.voiceFemale`/`voiceMale`; `shubh` is male), and the session carries `language`
+  and the chosen `agentName`. The fallback line is for unanswered product/price/terms/company questions only, never for
+  a callback request or small talk.
 - **For multi-line patches with backticks, use a quoted heredoc** (`cat > file <<'EOF'`) or the Write/Edit tools.
 - **The toolkit is self-filling** (`services/marketing/tools/suggest.js`): a new tool needs a `FILLERS` entry (what the app
   can fill, with where it came from) and, if it should be suggested, a rule in `recommendTools`. A tool is recommended only

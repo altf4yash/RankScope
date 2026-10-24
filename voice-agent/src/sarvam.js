@@ -19,8 +19,12 @@ export const LANGUAGE_NAMES = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'bn-IN': '
 
 export const speakable = (code) => (TTS_LANGUAGES.includes(code) ? code : 'en-IN');
 
-export function sttUrl({ model = 'saaras:v3', mode = 'translate' } = {}) {
-  const params = new URLSearchParams({ 'language-code': 'unknown', model, mode, sample_rate: '8000', input_audio_codec: 'pcm_s16le', vad_signals: 'true', high_vad_sensitivity: 'true' });
+/**
+ * `highVad`: Sarvam's high VAD sensitivity. Off by default since 2026-10-24: on a phone line it took noise for
+ * speech, cut the agent off and split the person's words into fragments ("Who?", "and", "That's it.").
+ */
+export function sttUrl({ model = 'saaras:v3', mode = 'translate', highVad = false } = {}) {
+  const params = new URLSearchParams({ 'language-code': 'unknown', model, mode, sample_rate: '8000', input_audio_codec: 'pcm_s16le', vad_signals: 'true', high_vad_sensitivity: String(Boolean(highVad)) });
   return `wss://api.sarvam.ai/speech-to-text/ws?${params}`;
 }
 
@@ -76,7 +80,9 @@ export function readTts(raw) {
  * first words come out while the model is still writing. Pure.
  */
 export function readySentences(buffer) {
-  const match = buffer.match(/^[\s\S]*[.?!।](?=\s|$)/);
+  // A sentence end needs a space after it: "2." at the end of a streamed piece may be "2.5" ("2. 5 years" was
+  // spoken), and whatever is left when the answer ends is spoken anyway
+  const match = buffer.match(/^[\s\S]*[.?!।](?=\s)/);
   if (!match) return { ready: '', rest: buffer };
   return { ready: match[0].trim(), rest: buffer.slice(match[0].length) };
 }

@@ -30,7 +30,10 @@ const options = {
   sarvamKey: env('SARVAM_API_KEY') || null,
   anthropicKey: env('ANTHROPIC_API_KEY') || null,
   voice: env('OPENAI_VOICE', 'marin'),
-  speaker: env('SARVAM_SPEAKER', 'shubh'),
+  // A Bulbul v3 speaker per voice; SARVAM_SPEAKER (the old single setting) is still read as the male one
+  speakerFemale: env('SARVAM_SPEAKER_FEMALE', 'priya'),
+  speakerMale: env('SARVAM_SPEAKER_MALE', env('SARVAM_SPEAKER', 'shubh')),
+  sttHighVad: ['1', 'true', 'on', 'yes'].includes(env('SARVAM_HIGH_VAD', 'false').toLowerCase()),
   sttModel: env('SARVAM_STT_MODEL', 'saaras:v3'),
   sttMode: env('SARVAM_STT_MODE', 'translate'),
   usdInr: Number(env('USD_INR', '88')) || 88,
