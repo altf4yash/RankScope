@@ -27,7 +27,8 @@ export function greeting({ brandName, agentName, customerName, categoryLabel, in
 /** The rules every engine follows. */
 export function callRules({ fallbackLine }) {
   return [
-    'Answer only from the KNOWLEDGE below. If the answer is not there, say exactly this and nothing else about it: ' + `"${fallbackLine}"`,
+    'Answer questions about products, cover, prices, terms, claims or the company only from the KNOWLEDGE below. If such an answer is not there, say exactly this and nothing else about it: ' +
+      `"${fallbackLine}". Use that line for nothing else: a request for a callback, a time, small talk, or what they tell you about themselves needs no knowledge.`,
     'Never guess, never estimate, and never use general knowledge about prices, terms, companies or regulations.',
     'Only state a price, premium, percentage or other figure if it is written in the KNOWLEDGE.',
     'Do not recommend a specific product as right for the person, and do not promise approval or a claim payout. Offer an advisor for personal advice.',
@@ -90,7 +91,8 @@ export function pipelineSystem({ brandName, agentName, customerName, categoryLab
     'RULES',
     list(callRules({ fallbackLine })),
     '',
-    'Before each of your replies you are given KNOWLEDGE found for what the person just said. When it says FOUND: NOTHING, use the fallback line for any question about products, prices or terms.',
+    'Before each of your replies you are given KNOWLEDGE found for what the person just said. When it says FOUND: NOTHING, use the fallback line only if they asked about products, cover, prices, terms, claims or the company; otherwise carry on the conversation.',
+    'The words you receive are a machine transcript of a phone line, translated to English: they can be wrong. If something does not make sense, ask them to repeat it, once, briefly; never answer a guess.'
   ].join('\n');
 }
 

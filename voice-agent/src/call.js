@@ -36,12 +36,16 @@ export function handleCall(smartflo, deps = {}) {
   const keys = { openai: deps.openaiKey ?? null, sarvam: deps.sarvamKey ?? null, anthropic: deps.anthropicKey ?? null };
   const transcript = new Transcript();
   const out = new FrameBuffer();
-  const state = { start: null, session: null, engine: null, startedAt: null, outcome: null, chunk: 0, playing: null, ending: false, finished: false, timers: [] };
+  const state = { start: null, session: null, engine: null, startedAt: null, outcome: null, chunk: 0, playing: null, ending: false, endTimer: null, finished: false, timers: [] };
 
   const toSmartflo = (message) => {
     if (smartflo.readyState === 1) smartflo.send(message);
   };
-  const later = (ms, fn) => state.timers.push(setTimeout(fn, ms));
+  const later = (ms, fn) => {
+    const timer = setTimeout(fn, ms);
+    state.timers.push(timer);
+    return timer;
+  };
 
   function hangUp(reason) {
     log.info?.(`call ${state.session?.callId ?? '?'}: hanging up (${reason})`);
@@ -75,9 +79,13 @@ export function handleCall(smartflo, deps = {}) {
     connect: deps.connect,
     fetchImpl: deps.fetchImpl ?? fetch,
     voice: deps.voice ?? 'marin',
-    speaker: deps.speaker ?? 'shubh',
+    /** The Sarvam speaker for this call's voice: RankScope picks female or male (the opposite of the customer's). */
+    get speaker() {
+      return state.session?.voice === 'male' ? deps.speakerMale ?? deps.speaker ?? 'shubh' : deps.speakerFemale ?? 'priya';
+    },
     sttModel: deps.sttModel ?? 'saaras:v3',
     sttMode: deps.sttMode ?? 'translate',
+    sttHighVad: Boolean(deps.sttHighVad),
     usdInr: deps.usdInr ?? 88,
     rankscope,
     later,
@@ -115,7 +123,15 @@ export function handleCall(smartflo, deps = {}) {
       if (state.ending) return;
       state.ending = true;
       toSmartflo(markMessage(state.start.streamSid, 'end'));
-      later(ENDING_GRACE_MS, () => hangUp('goodbye said'));
+      state.endTimer = later(ENDING_GRACE_MS, () => hangUp('goodbye said'));
+    },
+    /** The person spoke after the goodbye: the call goes on (Smartflo's "end" mark is then ignored). */
+    cancelEnd() {
+      if (!state.ending) return;
+      state.ending = false;
+      if (state.endTimer) clearTimeout(state.endTimer);
+      state.endTimer = null;
+      log.info?.(`call ${state.session?.callId ?? '?'}: they spoke after the goodbye; the call goes on`);
     },
     get ending() {
       return state.ending;

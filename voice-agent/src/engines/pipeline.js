@@ -49,10 +49,31 @@ export function readOutcome(text) {
   }
 }
 
+/**
+ * Words that carry no turn: "hmm", "uh", "mm-hmm". The person is listening, not asking, so the agent does not
+ * answer them (an answer to "Hmm" was the agent talking over its own question). Pure.
+ */
+export const isFiller = (text) => /^(?:(?:h+m+|m+h*m*|u+h+|u+m+|a+h+|e+r+|huh|mm-hmm|uh-huh)[\s.,!?…-]*)+$/i.test(String(text ?? '').trim());
+
+/**
+ * The language to answer in after this utterance: a short one ("Yes", "Okay", "Haan") does not change it, so the
+ * agent no longer flips between Hindi and English every line; a sentence of three or more words in another
+ * speakable language does. Pure.
+ */
+export function nextLanguage(current, detected, text) {
+  const wanted = detected ? speakable(detected) : null;
+  if (!wanted || wanted === current) return current;
+  const words = String(text ?? '').split(/\s+/).filter((word) => /\p{L}/u.test(word)).length;
+  return words >= 3 ? wanted : current;
+}
+
 /** The question as Claude receives it: what was found first, then what was said. Pure. */
 export function questionFor({ text, language, found, results }) {
   const name = LANGUAGE_NAMES[speakable(language)] ?? 'English';
-  const knowledge = found && results.length ? results.map((result, index) => `[${index + 1}] ${result.title ? `${result.title} — ` : ''}${result.text}`).join('\n') : 'FOUND: NOTHING';
+  const knowledge =
+    found && results.length
+      ? results.map((result, index) => `[${index + 1}] ${result.title ? `${result.title} — ` : ''}${result.text}`).join('\n')
+      : 'FOUND: NOTHING (use the fallback line only if they asked about products, cover, prices, terms, claims or the company)';
   return [`KNOWLEDGE found for what they just said:\n${knowledge}`, '', `They said (in ${name}, translated to English): "${text}"`, `Answer in ${name}.`].join('\n');
 }
 
@@ -68,7 +89,8 @@ export function createPipelineEngine(ctx) {
   let ttsLanguage = null;
   let ttsQueue = [];
   let ttsOpen = false;
-  let language = 'en-IN';
+  // The call opens in the language RankScope chose (the customer's, from their PIN code), else English
+  let language = speakable(session.language ?? 'en-IN');
   let startedAt = null;
   // Claude needs the conversation to start with the person: the connection itself is their first "turn"
   const history = [
@@ -80,6 +102,7 @@ export function createPipelineEngine(ctx) {
   let current = null; // the answer being written and spoken: { id, abort, spoken }
   let speakingItem = null;
   let endAfterSpeech = false;
+  let interrupted = false; // the person's last sound cut the agent off
   let silenceTimer = null;
   let silences = 0;
   let closed = false;
@@ -148,6 +171,8 @@ export function createPipelineEngine(ctx) {
     clearSilence();
     turns += 1;
     const id = `a${turns}`;
+    // Only this answer's own [END] ends the call: a goodbye the person talked over must not end the next answer
+    endAfterSpeech = false;
     transcript.reserve(id, 'agent');
     const abort = new AbortController();
     current = { id, abort, spoken: '' };
@@ -178,6 +203,9 @@ export function createPipelineEngine(ctx) {
       toTts(ttsFlush());
       history.push({ role: 'user', content: historyNote }, { role: 'assistant', content: reply.text.split(END).join('').trim() || '…' });
       transcript.fill(id, 'agent', current.spoken);
+      // Done: a barge-in from now on is a new turn, and must not write this answer into the transcript again
+      // (it did, which is why every agent line appeared twice)
+      current = null;
     } catch (err) {
       if (abort.signal.aborted) return;
       log.warn?.(`call ${session.callId}: Claude: ${err.message}`);
@@ -185,14 +213,23 @@ export function createPipelineEngine(ctx) {
       const words = speak(session.fallbackLine, id);
       toTts(ttsFlush());
       transcript.fill(id, 'agent', words);
+      if (current?.id === id) current = null;
     }
   }
 
   /** What the person said: look it up first, then answer. */
   async function onTranscript({ text, language: spoken }) {
-    if (spoken) language = spoken;
+    language = nextLanguage(language, spoken, text);
     customerTurns += 1;
     transcript.fill(`c${customerTurns}`, 'customer', text);
+    // "Hmm" is listening, not a question: kept in the transcript, not answered; but if it cut the agent off, the
+    // agent finishes its point briefly instead of leaving a silence
+    const cutOff = interrupted;
+    interrupted = false;
+    if (isFiller(text)) {
+      if (cutOff) await answer('They only made a listening sound while you were speaking. Finish your point in one short sentence, in the language of the call.', { historyNote: `They said: "${text}"` });
+      return;
+    }
     let found = false;
     let results = [];
     try {
@@ -208,15 +245,20 @@ export function createPipelineEngine(ctx) {
   function onSpeechStart() {
     clearSilence();
     transcript.reserve(`c${customerTurns + 1}`, 'customer');
+    // They spoke after the goodbye ("call on 12 pm"): the call goes on, and the agent answers them
+    endAfterSpeech = false;
+    ctx.cancelEnd?.();
     // Barge-in: the answer being written or spoken stops, and only what was said so far is kept
     if (current) {
       current.abort.abort();
       if (current.spoken) transcript.fill(current.id, 'agent', current.spoken);
       current = null;
+      interrupted = true;
     }
     if (ctx.stopPlayback()) {
       speakingItem = null;
       closeTts();
+      interrupted = true;
     }
   }
 
@@ -233,7 +275,7 @@ export function createPipelineEngine(ctx) {
     name: 'pipeline',
     start() {
       startedAt = ctx.clock.now();
-      stt = ctx.connect(sttUrl({ model: ctx.sttModel, mode: ctx.sttMode }), sarvamHeaders);
+      stt = ctx.connect(sttUrl({ model: ctx.sttModel, mode: ctx.sttMode, highVad: ctx.sttHighVad }), sarvamHeaders);
       stt.on('message', (raw) => {
         const message = readStt(raw);
         if (!message || closed) return;

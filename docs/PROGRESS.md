@@ -1543,3 +1543,10 @@ proposed and not built.
   switched in "Versions of the video" (also for a piece that already carried two). A person's own clip is fitted to its
   scene (slow motion up to 1.4×, then its last frame held), never looped: 18 s of clips had made a 27 s video. The
   Manual tab asks for clips as long as each voice line takes (`sceneSeconds`).
+- **2026-10-24 (Voice agent: fixes from the first live Smartflo calls):** Voice Streaming connected after Tata's side was
+  sorted. Fixed from two test calls: every agent line written twice (a finished answer stayed `current`), the call hanging
+  up after the person talked over a goodbye (`[END]` stuck on; now per answer, and `cancelEnd`), Hindi/English flipping each
+  line (`nextLanguage`: 3+ words), answers to "Hmm" (`isFiller`), "2. 5 years", a male voice for a female call (speaker per
+  session `voice`), the fallback line on a callback request (rule narrowed), "you sent us a test call enquiry" (test calls
+  send no message), and the customer's own name flagged as unknown. The session now carries `voice`, `language` and the
+  chosen `agentName`; our own agent also gets the opposite-gender voice and the business's names. 915 + 18 tests pass.

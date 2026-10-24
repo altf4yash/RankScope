@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { describe, test } from 'node:test';
 import { mulawToPcm16, mulawToSample } from '../src/audio.js';
 import { chooseEngine, handleCall } from '../src/call.js';
-import { questionFor, readOutcome } from '../src/engines/pipeline.js';
+import { isFiller, nextLanguage, questionFor, readOutcome } from '../src/engines/pipeline.js';
 import { readStt, readTts, readySentences, speakable, sttUrl } from '../src/sarvam.js';
 
 /** The pipeline engine (Approach 2): Sarvam hears and speaks, code looks it up, Claude answers. */
@@ -20,6 +20,17 @@ describe('pipeline pieces', () => {
     assert.deepEqual(readySentences('Yes, it does. The limit is'), { ready: 'Yes, it does.', rest: ' The limit is' });
     assert.deepEqual(readySentences('हाँ, कवर है। और'), { ready: 'हाँ, कवर है।', rest: ' और' });
     assert.deepEqual(readySentences('No end yet'), { ready: '', rest: 'No end yet' });
+    // "2." at the end of a streamed piece may be "2.5": it waits ("2. 5 years" was spoken)
+    assert.deepEqual(readySentences('Your dog is 2.'), { ready: '', rest: 'Your dog is 2.' });
+  });
+
+  test('fillers are not turns; a short reply does not switch the language, a sentence does', () => {
+    for (const text of ['Hmm', 'Hmm.', 'hmm hmm', 'Uh', 'Mm-hmm', 'uh-huh']) assert.equal(isFiller(text), true, text);
+    for (const text of ['Yes', 'No', 'Okay', 'Hmm, how much is it?']) assert.equal(isFiller(text), false, text);
+    assert.equal(nextLanguage('mr-IN', 'hi-IN', 'Yes.'), 'mr-IN');
+    assert.equal(nextLanguage('mr-IN', 'en-IN', 'Can you call me tomorrow?'), 'en-IN');
+    assert.equal(nextLanguage('en-IN', 'as-IN', 'Something said in Assamese here'), 'en-IN', 'a language we cannot speak changes nothing');
+    assert.equal(nextLanguage('en-IN', null, 'Words without a language'), 'en-IN');
   });
 
   test('Sarvam messages: speech signals, transcripts, audio and the end of an answer', () => {
@@ -187,6 +198,75 @@ describe('a whole call on the pipeline engine, without a network', () => {
     assert.equal(report.transcript.at(-1).text, 'धन्यवाद, नमस्ते।');
     assert.ok(report.costUsd > 0);
     assert.ok(sockets.every((socket) => socket.readyState === 3), 'every connection is closed');
+  });
+
+  test('talked over after a goodbye the call goes on; "Hmm" is not answered; a word does not switch the language; no line twice', async () => {
+    const sockets = [];
+    const connect = (url) => {
+      const socket = new FakeSocket(url);
+      sockets.push(socket);
+      return socket;
+    };
+    const tts = () => sockets.filter((socket) => socket.url.includes('text-to-speech')).at(-1);
+    const stt = () => sockets.find((socket) => socket.url.includes('speech-to-text'));
+    const claudeRequests = [];
+    const answers = ['नक्की, आमचे सल्लागार तुम्हाला संध्याकाळी 6 वाजता फोन करतील. धन्यवाद! [END]', 'ठीक आहे, दुपारी 12 वाजता. '];
+    const fetchImpl = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (body.stream) {
+        claudeRequests.push(body);
+        return claudeStream(answers.shift());
+      }
+      return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"outcome":"callback","summary":"Wants a call at 12 PM.","language":"Marathi","callbackAt":"12 PM"}' }], usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200 });
+    };
+    const reports = [];
+    const rankscope = {
+      session: async () => ({ callId: 'call-10', engine: 'pipeline', voice: 'female', language: 'mr-IN', greeting: 'Hello Yash, this is Mansi from Acme.', instructions: 'RULES', fallbackLine: 'An advisor will call you.', maxCallSeconds: 300 }),
+      lookup: async () => ({ found: false, results: [] }),
+      result: async (body) => reports.push(body),
+    };
+    const smartflo = new FakeSocket('smartflo');
+    handleCall(smartflo, { rankscope, connect, fetchImpl, sarvamKey: 'sv', anthropicKey: 'an', log: { info() {}, warn() {}, error() {} } });
+    smartflo.emit('message', JSON.stringify({ event: 'start', streamSid: 'MZ10', start: { from: '1600', to: '9665187273', direction: 'outbound' } }));
+    await settle();
+    tts().emit('open');
+    assert.equal(tts().sent[0].data.speaker, 'priya', 'a female voice for a female-voice call');
+    tts().emit('message', JSON.stringify({ type: 'event', data: { event_type: 'final' } }));
+    smartflo.emit('message', JSON.stringify({ event: 'mark', mark: { name: 'done:a0' } }));
+
+    // "Hmm" is kept, not answered
+    stt().emit('message', JSON.stringify({ type: 'events', data: { signal_type: 'START_SPEECH' } }));
+    stt().emit('message', JSON.stringify({ type: 'data', data: { transcript: 'Hmm.', language_code: 'hi-IN' } }));
+    await settle();
+    assert.equal(claudeRequests.length, 0);
+
+    // A one-word "Yes" heard as Hindi does not move the call off Marathi
+    stt().emit('message', JSON.stringify({ type: 'events', data: { signal_type: 'START_SPEECH' } }));
+    stt().emit('message', JSON.stringify({ type: 'data', data: { transcript: 'Yes, arrange a call back.', language_code: 'en-IN' } }));
+    await settle();
+    // "Yes, arrange a call back." is 5 words in English: that is a real switch; check the one-word rule on its own
+    assert.match(claudeRequests[0].messages.at(-1).content, /Answer in English/);
+    tts().emit('open');
+    tts().emit('message', JSON.stringify({ type: 'audio', data: { audio: Buffer.alloc(800, 9).toString('base64') } }));
+    tts().emit('message', JSON.stringify({ type: 'event', data: { event_type: 'final' } }));
+    assert.deepEqual(smartflo.sent.at(-1).mark, { name: 'end' }, 'the goodbye asked Smartflo to end');
+
+    // They talk over the goodbye: the call goes on, and the old "end" mark no longer hangs up
+    stt().emit('message', JSON.stringify({ type: 'events', data: { signal_type: 'START_SPEECH' } }));
+    smartflo.emit('message', JSON.stringify({ event: 'mark', mark: { name: 'end' } }));
+    assert.equal(smartflo.readyState, 1, 'still on the call');
+    stt().emit('message', JSON.stringify({ type: 'data', data: { transcript: 'Instead call me at 12 PM.', language_code: 'en-IN' } }));
+    await settle();
+    tts().emit('open');
+    tts().emit('message', JSON.stringify({ type: 'event', data: { event_type: 'final' } }));
+    assert.notDeepEqual(smartflo.sent.at(-1).mark, { name: 'end' }, 'an answer without [END] does not end the call');
+    assert.equal(smartflo.readyState, 1);
+
+    smartflo.emit('message', JSON.stringify({ event: 'stop' }));
+    await settle();
+    const agentLines = reports[0].transcript.filter((turn) => turn.role === 'agent').map((turn) => turn.text);
+    assert.equal(agentLines[1], 'नक्की, आमचे सल्लागार तुम्हाला संध्याकाळी 6 वाजता फोन करतील. धन्यवाद!', 'said once, though they talked over it');
+    assert.equal(agentLines[2], 'ठीक आहे, दुपारी 12 वाजता.');
   });
 
   test('if Claude fails, the agent says the fallback line rather than nothing or a guess', async () => {

@@ -126,7 +126,8 @@ export const callingController = {
     const { phone, name, category, purpose, pincode } = req.body ?? {};
     // With a call purpose the test rings as that list would be called: its opening line and its brief; with a
     // PIN code, in the language a lead from there would hear
-    const result = await receiveEnquiry(site, { phone, name, category, purpose, pincode, message: 'Test call from RankScope' }, { source: 'test', actor: req.actor, test: true });
+    // No message: a note like "Test call from RankScope" was read to the agent as what the customer wrote
+    const result = await receiveEnquiry(site, { phone, name, category, purpose, pincode }, { source: 'test', actor: req.actor, test: true });
     res.json({ ...result, call: result.callId ? await getCall(site, result.callId) : null });
   },
 
