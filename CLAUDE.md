@@ -875,6 +875,18 @@ client/src/
   follows the session's `voice` (`calling.voiceFemale`/`voiceMale`; `shubh` is male), and the session carries `language`
   and the chosen `agentName`. The fallback line is for unanswered product/price/terms/company questions only, never for
   a callback request or small talk.
+- **The calling knowledge base is cleaned when built and reviewed by exception** (`calling/knowledge.js`, 2026-10-24: 1,260
+  passages nobody could review → 711). `passagesFromPages`: words a page's markup glued together are split (`unglue`; a
+  word with a capital inside is a name only if one part never stands alone on the site, `namesWithCapitals`, so WhatsApp
+  and TommyAndFurry stay whole and "insurerMotor" does not); a sentence on 4+ pages is kept once as "Across the website";
+  a heading's answer is not stored again as page text; a page's sections are packed into ~700-character passages
+  (`packUnits`, never splitting one); careers, privacy, cookies, sign-in pages are skipped (`skippedPage`). The screen shows
+  "Needs a look" (`reviewReasons`: money, percentages, lakh/crore and real promises only, not years, phone numbers,
+  "sum assured" or advice; "Looks right" sets `reviewedAt`), "Used on calls" (`noteKnowledgeUse` matches each finished
+  call's agent lines to passages, so it works for Muktam too), By page (one switch per page) and Switched off; migration 036.
+  A build inserts the new passages before removing the old (a failed insert once emptied the dev knowledge base), and
+  carries switches, use and reviews by text. "Download for Muktam" exports the switched-on knowledge (`knowledgeFile`) as
+  the file Muktam answers from, so both agents use the same checked facts.
 - **For multi-line patches with backticks, use a quoted heredoc** (`cat > file <<'EOF'`) or the Write/Edit tools.
 - **The toolkit is self-filling** (`services/marketing/tools/suggest.js`): a new tool needs a `FILLERS` entry (what the app
   can fill, with where it came from) and, if it should be suggested, a rule in `recommendTools`. A tool is recommended only

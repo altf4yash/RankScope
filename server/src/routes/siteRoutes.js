@@ -76,6 +76,8 @@ export function createSiteRouter() {
   router.post('/:id/calling/knowledge', callingController.addKnowledge);
   router.post('/:id/calling/knowledge/build', callingController.buildKnowledge);
   router.post('/:id/calling/knowledge/lookup', callingController.lookup);
+  router.post('/:id/calling/knowledge/page', callingController.knowledgePage);
+  router.get('/:id/calling/knowledge/export', callingController.exportKnowledge);
   router.patch('/:id/calling/knowledge/:passageId', callingController.updateKnowledge);
   router.delete('/:id/calling/knowledge/:passageId', callingController.removeKnowledge);
 

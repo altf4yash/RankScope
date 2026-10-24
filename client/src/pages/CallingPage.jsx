@@ -849,7 +849,6 @@ function KnowledgeTab({ siteId, onChange }) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState(null);
   const [fact, setFact] = useState({ title: '', text: '' });
-  const [shown, setShown] = useState(60);
   const toggleBlocked = useBlockedReason('write');
 
   const load = useCallback(async () => {
@@ -972,50 +971,263 @@ function KnowledgeTab({ siteId, onChange }) {
         </Panel>
       </div>
 
-      <Panel>
-        <PanelHeader
-          title="What the agent may say"
-          description="Passages from your website's latest crawl, verified Brand → Facts, and facts added here. Switch off anything wrong or out of date."
-          actions={
-            <Button size="sm" needs="write" onClick={build} disabled={Boolean(busy)}>
-              {busy === 'build' ? <Loader2 className="size-3.5 animate-spin" /> : <BookOpen className="size-3.5" />} Build from latest crawl
-            </Button>
-          }
-        />
-        {!passages ? (
-          <Skeleton className="m-4 h-40" />
-        ) : !passages.length ? (
-          <p className="px-4 pb-4 text-[13px] text-muted-foreground">Empty. Press "Build from latest crawl" (crawl the site first if it has never been crawled).</p>
-        ) : (
-          <ul className="divide-y">
-            {passages.slice(0, shown).map((passage) => (
-              <li key={passage.id} className={cn('flex gap-3 px-4 py-2 text-[13px]', passage.enabled === false && 'opacity-50')}>
-                <Switch checked={passage.enabled !== false} onCheckedChange={(value) => toggle(passage, value)} disabled={Boolean(toggleBlocked)} title={toggleBlocked ?? 'Use this passage'} className="mt-0.5 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                    {SOURCE[passage.source]}
-                    {passage.url ? ` · ${passage.url.replace(/^https?:\/\//, '')}` : passage.title ? ` · ${passage.title}` : ''}
-                  </div>
-                  <p className="[overflow-wrap:anywhere]">{passage.text}</p>
-                </div>
-                {passage.source === 'manual' && (
-                  <Button size="icon" variant="ghost" needs="write" className="size-7 shrink-0" onClick={() => remove(passage)} title="Remove">
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {passages && passages.length > shown && (
-          <div className="px-4 py-2">
-            <Button size="sm" variant="ghost" onClick={() => setShown(shown + 100)}>
-              Show more ({passages.length - shown} left)
-            </Button>
-          </div>
-        )}
-      </Panel>
+      <KnowledgeList
+        siteId={siteId}
+        passages={passages}
+        busy={busy}
+        onBuild={build}
+        onToggle={toggle}
+        onRemove={remove}
+        onReload={load}
+        onChange={onChange}
+        toggleBlocked={toggleBlocked}
+      />
     </div>
+  );
+}
+
+const REASON_LABEL = { figures: 'Figures', promise: 'A promise' };
+const WEBSITE_WIDE = '\u0000website';
+const pageKeyOf = (passage) => (passage.source === 'crawl' ? passage.url ?? WEBSITE_WIDE : `\u0000${passage.source}`);
+
+/** One passage: its switch, where it came from, its text, and (in "Needs a look") why and "Looks right". */
+function PassageRow({ passage, onToggle, onRemove, onReviewed, toggleBlocked, showPage = true }) {
+  return (
+    <li className={cn('flex gap-3 px-4 py-2 text-[13px]', passage.enabled === false && 'opacity-50')}>
+      <Switch checked={passage.enabled !== false} onCheckedChange={(value) => onToggle(passage, value)} disabled={Boolean(toggleBlocked)} title={toggleBlocked ?? 'Use this passage'} className="mt-0.5 shrink-0" />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <span>
+            {SOURCE[passage.source]}
+            {showPage && (passage.url ? ` · ${passage.url.replace(/^https?:\/\//, '')}` : passage.title ? ` · ${passage.title}` : '')}
+          </span>
+          {(passage.reasons ?? []).map((reason) => (
+            <span key={reason} className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+              {REASON_LABEL[reason] ?? reason}
+            </span>
+          ))}
+          {passage.usedCount > 0 && <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">Used on {passage.usedCount} call{passage.usedCount === 1 ? '' : 's'}</span>}
+          {passage.reviewedAt && <span className="text-emerald-700 dark:text-emerald-400">Looked at{passage.reviewedBy ? ` by ${passage.reviewedBy}` : ''}</span>}
+        </div>
+        <p className="[overflow-wrap:anywhere]">{passage.text}</p>
+        {onReviewed && !passage.reviewedAt && (
+          <Button size="sm" variant="outline" needs="write" className="h-7" onClick={() => onReviewed(passage)}>
+            <Check className="size-3.5" /> Looks right
+          </Button>
+        )}
+      </div>
+      {passage.source === 'manual' && (
+        <Button size="icon" variant="ghost" needs="write" className="size-7 shrink-0" onClick={() => onRemove(passage)} title="Remove">
+          <Trash2 className="size-3.5" />
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/**
+ * What the agent may say, reviewed by exception: "Needs a look" (figures and promises not yet looked at), "Used on
+ * calls" (what real answers relied on, most used first), every page with one switch each, and what is switched off.
+ * Nobody reads 700 passages; the agent repeats figures and promises word for word, so those are the ones to read.
+ */
+function KnowledgeList({ siteId, passages, busy, onBuild, onToggle, onRemove, onReload, onChange, toggleBlocked }) {
+  const [view, setView] = useState(null);
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(() => new Set());
+  const [shown, setShown] = useState(50);
+  const [downloading, setDownloading] = useState(false);
+  const [rows, setRows] = useState(passages);
+  useEffect(() => setRows(passages), [passages]);
+
+  const all = rows ?? [];
+  const needsLook = all.filter((passage) => passage.enabled !== false && (passage.reasons ?? []).length && !passage.reviewedAt);
+  const used = all.filter((passage) => passage.usedCount > 0).sort((a, b) => b.usedCount - a.usedCount);
+  const off = all.filter((passage) => passage.enabled === false);
+  const current = view ?? (needsLook.length ? 'look' : 'pages');
+  const query = search.trim().toLowerCase();
+  const matches = (passage) => !query || `${passage.title ?? ''} ${passage.url ?? ''} ${passage.text}`.toLowerCase().includes(query);
+
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const passage of all) {
+      const key = pageKeyOf(passage);
+      if (!map.has(key)) {
+        const label = passage.source === 'crawl' ? (passage.url ? passage.title || passage.url : 'Across the website') : SOURCE[passage.source];
+        map.set(key, { key, label, url: passage.source === 'crawl' ? passage.url ?? null : undefined, page: passage.source === 'crawl', items: [] });
+      }
+      map.get(key).items.push(passage);
+    }
+    const rank = (group) => (!group.page ? 0 : group.url === null ? 1 : 2);
+    return [...map.values()].sort((a, b) => rank(a) - rank(b) || String(a.url ?? a.label).localeCompare(String(b.url ?? b.label)));
+  }, [all]);
+
+  const reviewed = async (passage) => {
+    setRows((list) => list.map((row) => (row.id === passage.id ? { ...row, reviewedAt: new Date().toISOString() } : row)));
+    try {
+      await api.updateCallingKnowledge(siteId, passage.id, { reviewed: true });
+    } catch (err) {
+      toast.error(err.message);
+      onReload();
+    }
+  };
+
+  const togglePage = async (group, enabled) => {
+    setRows((list) => list.map((row) => (pageKeyOf(row) === group.key ? { ...row, enabled } : row)));
+    try {
+      await api.callingKnowledgePage(siteId, { url: group.url, enabled });
+      onChange();
+    } catch (err) {
+      toast.error(err.message);
+      onReload();
+    }
+  };
+
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const { filename, text } = await api.exportCallingKnowledge(siteId);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      toast.success('Downloaded. In Muktam: Files → replace the knowledge file, then publish the agent.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const views = [
+    ['look', `Needs a look (${needsLook.length})`],
+    ['used', `Used on calls (${used.length})`],
+    ['pages', `By page (${groups.filter((group) => group.page).length})`],
+    ['off', `Switched off (${off.length})`],
+  ];
+  const flat = current === 'look' ? needsLook : current === 'used' ? used : current === 'off' ? off : null;
+
+  return (
+    <Panel>
+      <PanelHeader
+        title="What the agent may say"
+        description="Built from your website's latest crawl (cleaned: repeated menus and footers kept once, careers, privacy and sign-in pages skipped), verified Brand → Facts, and facts added here."
+      />
+      {/* In the body, not the header: two buttons beside the title ran off a phone screen */}
+      <div className="flex flex-wrap gap-2 px-4 pb-3">
+        <Button size="sm" needs="write" onClick={onBuild} disabled={Boolean(busy)}>
+          {busy === 'build' ? <Loader2 className="size-3.5 animate-spin" /> : <BookOpen className="size-3.5" />} Build from latest crawl
+        </Button>
+        <Button size="sm" variant="outline" onClick={download} disabled={downloading || !all.length}>
+          {downloading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Download for Muktam
+        </Button>
+      </div>
+      {!rows ? (
+        <Skeleton className="m-4 h-40" />
+      ) : !all.length ? (
+        <p className="px-4 pb-4 text-[13px] text-muted-foreground">Empty. Press &quot;Build from latest crawl&quot; (crawl the site first if it has never been crawled).</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 pb-3">
+            <div className="flex flex-wrap gap-1">
+              {views.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setView(key);
+                    setShown(50);
+                  }}
+                  className={cn('rounded-md border px-2.5 py-1 text-xs', current === key ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground')}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="relative ml-auto w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search passages" className="h-8 pl-8 text-[13px]" />
+            </div>
+          </div>
+          <p className="px-4 pt-3 text-xs text-muted-foreground">
+            {current === 'look'
+              ? 'Passages with a figure (an amount, a percentage, lakh or crore) or a promise: the agent repeats them word for word, so these are the ones to read. "Looks right" takes one off this list; switch off anything wrong.'
+              : current === 'used'
+                ? "What the agent's answers on real calls relied on, most used first. If one of these is wrong, it is being said."
+                : current === 'off'
+                  ? 'Switched off: the agent does not use these. A rebuild keeps them off.'
+                  : "Every page the agent may use, with one switch for the whole page. Open a page to see its passages."}
+          </p>
+          {flat ? (
+            <>
+              {!flat.filter(matches).length && (
+                <p className="px-4 py-4 text-[13px] text-muted-foreground">
+                  {current === 'look' ? 'Nothing left to look at.' : current === 'used' ? 'No calls have used the knowledge base yet.' : 'Nothing is switched off.'}
+                </p>
+              )}
+              <ul className="divide-y">
+                {flat.filter(matches).slice(0, shown).map((passage) => (
+                  <PassageRow key={passage.id} passage={passage} onToggle={onToggle} onRemove={onRemove} onReviewed={current === 'look' ? reviewed : null} toggleBlocked={toggleBlocked} />
+                ))}
+              </ul>
+              {flat.filter(matches).length > shown && (
+                <div className="px-4 py-2">
+                  <Button size="sm" variant="ghost" onClick={() => setShown(shown + 50)}>
+                    Show more ({flat.filter(matches).length - shown} left)
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <ul className="divide-y">
+              {groups
+                .filter((group) => !query || group.items.some(matches) || group.label.toLowerCase().includes(query))
+                .map((group) => {
+                  const on = group.items.filter((item) => item.enabled !== false).length;
+                  const expanded = open.has(group.key) || Boolean(query);
+                  return (
+                    <li key={group.key}>
+                      <div className="flex items-center gap-3 px-4 py-2 text-[13px]">
+                        {group.page ? (
+                          <Switch checked={on > 0} onCheckedChange={(value) => togglePage(group, value)} disabled={Boolean(toggleBlocked)} title={toggleBlocked ?? 'Use this page'} className="shrink-0" />
+                        ) : (
+                          <span className="w-8 shrink-0" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setOpen((set) => {
+                            const next = new Set(set);
+                            if (next.has(group.key)) next.delete(group.key);
+                            else next.add(group.key);
+                            return next;
+                          })}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        >
+                          {expanded ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{group.label}</span>
+                            {group.url && <span className="block truncate text-xs text-muted-foreground">{group.url.replace(/^https?:\/\//, '')}</span>}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {on === group.items.length ? `${on} passage${on === 1 ? '' : 's'}` : `${on} of ${group.items.length} on`}
+                          </span>
+                        </button>
+                      </div>
+                      {expanded && (
+                        <ul className="divide-y border-t bg-muted/20">
+                          {group.items.filter(matches).map((passage) => (
+                            <PassageRow key={passage.id} passage={passage} onToggle={onToggle} onRemove={onRemove} toggleBlocked={toggleBlocked} showPage={false} />
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+          )}
+        </>
+      )}
+    </Panel>
   );
 }
 

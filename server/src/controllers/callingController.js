@@ -12,6 +12,8 @@ import {
   receiveEnquiry,
   removeKnowledge,
   saveProfile,
+  setPageEnabled,
+  exportKnowledge,
   suggestAgentGroups,
   syncCall,
   syncPending,
@@ -144,6 +146,16 @@ export const callingController = {
 
   async addKnowledge(req, res) {
     res.status(201).json(await addKnowledge(await findSite(req.params.id), req.body ?? {}, req.actor));
+  },
+
+  /** POST /knowledge/page `{ url, enabled }` — a whole page's passages on or off (url null: the site-wide ones). */
+  async knowledgePage(req, res) {
+    res.json(await setPageEnabled(await findSite(req.params.id), req.body ?? {}, req.actor));
+  },
+
+  /** GET /knowledge/export — the switched-on knowledge as one text file, for Muktam's Files. */
+  async exportKnowledge(req, res) {
+    res.json(await exportKnowledge(await findSite(req.params.id)));
   },
 
   async updateKnowledge(req, res) {
