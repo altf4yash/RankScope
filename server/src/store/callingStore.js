@@ -47,11 +47,6 @@ const calls = defineTable({
     // When the review agent read it (migration 028), so no call is reviewed twice
     reviewedAt: { column: 'reviewed_at', type: 'datetime' },
     createdBy: { column: 'created_by' },
-    // Reviewed by exception (migration 036): what real calls relied on, and what a person read and found right
-    usedCount: { column: 'used_count', type: 'number' },
-    lastUsedAt: { column: 'last_used_at', type: 'datetime' },
-    reviewedAt: { column: 'reviewed_at', type: 'datetime' },
-    reviewedBy: { column: 'reviewed_by' },
     createdAt: { column: 'created_at', type: 'datetime' },
     updatedAt: { column: 'updated_at', type: 'datetime' },
   },
