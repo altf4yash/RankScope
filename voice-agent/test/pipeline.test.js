@@ -127,7 +127,8 @@ describe('a whole call on the pipeline engine, without a network', () => {
     const lookups = [];
     const reports = [];
     const rankscope = {
-      session: async () => ({ callId: 'call-9', engine: 'pipeline', model: 'claude-haiku-4-5', greeting: 'Hello Asha, this is the AI assistant from Acme.', instructions: 'RULES', fallbackLine: 'I will send the details on WhatsApp.', maxCallSeconds: 300 }),
+      // How the call sounds comes from RankScope (Settings → AI calling), not from the agent's .env
+      session: async () => ({ callId: 'call-9', engine: 'pipeline', model: 'claude-haiku-4-5', greeting: 'Hello Asha, this is the AI assistant from Acme.', instructions: 'RULES', fallbackLine: 'I will send the details on WhatsApp.', maxCallSeconds: 300, agent: { speaker: 'kavya', sttModel: 'saaras:v3', sttMode: 'translate', highVad: false, usdInr: 90 } }),
       lookup: async (body) => {
         lookups.push(body);
         return { found: true, results: [{ title: 'Ambulance', text: 'Ambulance charges are covered up to ₹2,000.' }] };
@@ -147,6 +148,8 @@ describe('a whole call on the pipeline engine, without a network', () => {
     assert.deepEqual(tts().sent.map((message) => message.type), ['config', 'text', 'flush']);
     assert.equal(tts().sent[0].data.language_code, 'en-IN');
     assert.equal(tts().sent[0].data.output_audio_codec, 'mulaw');
+    assert.equal(tts().sent[0].data.speaker, 'kavya', "the voice RankScope sent, not the .env's");
+    assert.match(stt().url, /high_vad_sensitivity=false/);
     tts().emit('message', JSON.stringify({ type: 'audio', data: { audio: Buffer.alloc(800, 9).toString('base64') } }));
     tts().emit('message', JSON.stringify({ type: 'event', data: { event_type: 'final' } }));
     assert.equal(smartflo.sent.filter((message) => message.event === 'media').length, 1);

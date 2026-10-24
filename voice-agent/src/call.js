@@ -78,15 +78,28 @@ export function handleCall(smartflo, deps = {}) {
     keys,
     connect: deps.connect,
     fetchImpl: deps.fetchImpl ?? fetch,
-    voice: deps.voice ?? 'marin',
+    // How this call speaks and hears comes from RankScope (Settings → AI calling, `session.agent`); the agent's own
+    // .env values are only the fallback for a RankScope that does not send them yet
+    get voice() {
+      return state.session?.agent?.openaiVoice ?? deps.voice ?? 'marin';
+    },
     /** The Sarvam speaker for this call's voice: RankScope picks female or male (the opposite of the customer's). */
     get speaker() {
+      if (state.session?.agent?.speaker) return state.session.agent.speaker;
       return state.session?.voice === 'male' ? deps.speakerMale ?? deps.speaker ?? 'shubh' : deps.speakerFemale ?? 'priya';
     },
-    sttModel: deps.sttModel ?? 'saaras:v3',
-    sttMode: deps.sttMode ?? 'translate',
-    sttHighVad: Boolean(deps.sttHighVad),
-    usdInr: deps.usdInr ?? 88,
+    get sttModel() {
+      return state.session?.agent?.sttModel ?? deps.sttModel ?? 'saaras:v3';
+    },
+    get sttMode() {
+      return state.session?.agent?.sttMode ?? deps.sttMode ?? 'translate';
+    },
+    get sttHighVad() {
+      return state.session?.agent?.highVad ?? Boolean(deps.sttHighVad);
+    },
+    get usdInr() {
+      return state.session?.agent?.usdInr ?? deps.usdInr ?? 88;
+    },
     rankscope,
     later,
     /** Audio for the person. A new `itemId` starts a new answer (what barge-in measures against). */

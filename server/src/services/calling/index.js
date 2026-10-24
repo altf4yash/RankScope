@@ -672,6 +672,8 @@ export async function startSession(site, body = {}) {
     callId: call.id,
     engine,
     voice: call.context?.voice === 'male' ? 'male' : 'female',
+    // How the voice agent speaks and hears this call (Settings → AI calling): read here, not from the agent's .env
+    agent: voiceAgentOptions(call.context?.voice),
     // Sarvam's code for the language the call opens in (the customer's, from their PIN code), English if none
     language: call.context?.language && call.context.language !== 'en' ? `${call.context.language}-IN` : 'en-IN',
     model: engine === 'pipeline' ? config.calling.pipelineModel : config.calling.realtimeModel,
@@ -681,6 +683,19 @@ export async function startSession(site, body = {}) {
     category: call.category,
     instructions: engine === 'realtime' ? realtimeInstructions({ ...who, passages: chosen }) : pipelineSystem(who),
     knowledge: chosen.map(({ id, title, text, url }) => ({ id, title, text, url })),
+  };
+}
+
+/** The voice agent's options for one call, from Settings → AI calling. Pure apart from config. */
+export function voiceAgentOptions(voice) {
+  const c = config.calling;
+  return {
+    speaker: voice === 'male' ? c.voiceMale || 'shubh' : c.voiceFemale || 'priya',
+    sttModel: c.sttModel || 'saaras:v3',
+    sttMode: c.sttMode === 'transcribe' ? 'transcribe' : 'translate',
+    highVad: c.highVad === 'on',
+    openaiVoice: c.openaiVoice || 'marin',
+    usdInr: Number(c.usdInr) > 0 ? Number(c.usdInr) : 88,
   };
 }
 

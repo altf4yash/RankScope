@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
-import { _setClock, getCall, receiveEnquiry, saveProfile, suggestAgentGroups } from '../src/services/calling/index.js';
+import { _setClock, getCall, receiveEnquiry, saveProfile, suggestAgentGroups, voiceAgentOptions } from '../src/services/calling/index.js';
 import { callLanguage, pinCode, regionFor } from '../src/services/calling/locale.js';
 import { _clearGroupCache, _rememberGroup, _rememberSuggestion, DEFAULT_GROUPS, hasMaleVoice, parseGroupList, parsePersonas, personaGroups, pickPersona, suggestGroups } from '../src/services/calling/persona.js';
 import { parseEnquiry, parseProfile } from '../src/services/calling/rules.js';
@@ -150,6 +150,21 @@ describe("the agent's name and voice", () => {
   test('an enquiry keeps its PIN code from any of the usual field names', () => {
     assert.equal(parseEnquiry({ mobile: '9876543210', pin_code: '415001' }).enquiry.context.pincode, '415001');
     assert.equal(parseEnquiry({ mobile: '9876543210', pincode: 'none' }).enquiry.context.pincode, undefined);
+  });
+});
+
+describe("the voice agent's options come from Settings, not its .env", () => {
+  test("the speaker follows the call's voice; the rest is read from Settings → AI calling", () => {
+    const saved = { ...config.calling };
+    Object.assign(config.calling, { voiceFemale: 'ritu', voiceMale: 'rahul', sttMode: 'translate', highVad: 'on', usdInr: 90 });
+    try {
+      assert.equal(voiceAgentOptions('female').speaker, 'ritu');
+      assert.equal(voiceAgentOptions('male').speaker, 'rahul');
+      assert.equal(voiceAgentOptions('female').highVad, true);
+      assert.equal(voiceAgentOptions('female').usdInr, 90);
+    } finally {
+      Object.assign(config.calling, saved);
+    }
   });
 });
 
