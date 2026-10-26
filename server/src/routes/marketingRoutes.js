@@ -133,6 +133,7 @@ export function createMarketingRouter() {
 
   // M6: the dashboard
   router.get('/dashboard', publishing.dashboard);
+  router.get('/dashboard/ads', publishing.ads);
   router.put('/dashboard/targets', publishing.saveTargets);
   router.post('/dashboard/numbers', publishing.saveNumbers);
   router.post('/dashboard/collect', publishing.collect);

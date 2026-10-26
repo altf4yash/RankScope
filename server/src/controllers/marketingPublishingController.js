@@ -1,6 +1,6 @@
 import { approve, reject, withdraw } from '../services/marketing/approval/index.js';
 import { check } from '../services/marketing/approval/rules.js';
-import { attachMedia, optimizeForReach } from '../services/marketing/content/index.js';
+import { attachMedia, optimizeForReach, removeContent } from '../services/marketing/content/index.js';
 import { storeUpload } from '../services/marketing/publishing/uploads.js';
 import { jpegForUploads } from '../services/marketing/media/index.js';
 import { getConnector } from '../integrations/index.js';
@@ -23,6 +23,7 @@ import { setupN8n } from '../integrations/n8n/setup.js';
 import { recentInbound } from '../services/marketing/inbound/index.js';
 import { getDashboard, saveNumbers, saveTargets } from '../services/marketing/dashboard/index.js';
 import { collectResults, liveProfiles, refreshProfiles } from '../services/marketing/dashboard/collect.js';
+import { paidAds } from '../services/marketing/dashboard/ads.js';
 import { publishingStore } from '../store/publishingStore.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
@@ -44,10 +45,15 @@ export const marketingPublishingController = {
     res.json({ content: await approve(site, req.params.contentId, req.body ?? {}, req.actor) });
   },
 
-  /** POST /content/:contentId/reject `{ note }` */
+  /**
+   * POST /content/:contentId/reject `{ note }`: a rejected piece is deleted (the user, 2026-10-26: rejected pieces
+   * piled up in the list). The rejection and its reason stay in the audit trail, recorded before the delete.
+   */
   async reject(req, res) {
     const site = await findSite(req.params.id);
-    res.json({ content: await reject(site, req.params.contentId, req.body ?? {}, req.actor) });
+    await reject(site, req.params.contentId, req.body ?? {}, req.actor);
+    await removeContent(site, req.params.contentId, req.actor);
+    res.json({ content: null, deleted: true });
   },
 
   /** POST /content/:contentId/withdraw `{ note? }` */
@@ -206,6 +212,12 @@ export const marketingPublishingController = {
   async dashboard(req, res) {
     const site = await findSite(req.params.id);
     res.json(await getDashboard(site));
+  },
+
+  /** GET /dashboard/ads — Paid ads: the ad tools for the brand's channels, and what to run (code, from its own numbers) */
+  async ads(req, res) {
+    const site = await findSite(req.params.id);
+    res.json(await paidAds(site));
   },
 
   /** POST /dashboard/collect — ask n8n for the latest numbers now (the daily task does it on its own) */

@@ -319,6 +319,60 @@ function Review({ quality }) {
   );
 }
 
+/**
+ * Keyword density of the copy (the server's `keywords`, measured by the SEO audit's keyword engine): the focus keyword
+ * when the piece has one, the most used words and repeated phrases, and notes when something reads as stuffed.
+ */
+function KeywordDensity({ keywords }) {
+  if (!keywords?.wordCount) return null;
+  const { focus, notes } = keywords;
+  const list = (title, entries) =>
+    entries.length > 0 && (
+      <div className="min-w-0">
+        <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{title}</div>
+        <ul className="space-y-0.5 text-[13px]">
+          {entries.map((entry) => (
+            <li key={entry.term} className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate">{entry.term}</span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {entry.count}× · {entry.density}%
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-[13px] font-medium">Keyword density</h4>
+        <span className="text-xs text-muted-foreground">{keywords.wordCount} words, hashtags left out</span>
+      </div>
+      {focus && (
+        <p className="text-[13px]">
+          Focus keyword <span className="font-medium">“{focus.term}”</span>: {focus.count}× · {focus.density}%{' '}
+          <span className={focus.inOpening ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>
+            {focus.count ? (focus.inOpening ? '· in the opening' : '· not in the opening') : ''}
+          </span>
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {list('Most used words', keywords.keywords.slice(0, 6))}
+        {list('Repeated phrases', keywords.phrases.slice(0, 6))}
+      </div>
+      {notes.length > 0 && (
+        <ul className="space-y-1">
+          {notes.map((note) => (
+            <li key={note} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {note}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function History({ siteId, contentId, versions }) {
   const [open, setOpen] = useState(null);
   const show = async (version) => {
@@ -416,26 +470,23 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
   const [panel, setPanel] = useState(null); // 'regenerate' | 'repurpose'
   const panelRef = useRef(null);
 
-  // The panels open at the end of a long dialog, below the fold. Scroll the dialog until the panel sits
-  // just above the sticky footer. Measured rather than a fixed margin: on a phone the footer stacks four
-  // buttons and is several times taller than on a desktop. A panel taller than the space shows its top.
+  // The Regenerate and Repurpose panels open at the top of the piece (the user, 2026-10-26: at the bottom of a long
+  // dialog they were out of sight), so the dialog scrolls up to them
   useEffect(() => {
     if (!panel) return undefined;
-    const frame = requestAnimationFrame(() => {
-      const element = panelRef.current;
-      const dialog = element?.closest('[role="dialog"]');
-      if (!element || !dialog) return;
-      const box = element.getBoundingClientRect();
-      const footer = dialog.querySelector('[data-slot="dialog-footer"]')?.getBoundingClientRect();
-      const bottomLimit = (footer?.top ?? dialog.getBoundingClientRect().bottom) - 12;
-      const topLimit = dialog.getBoundingClientRect().top + 12;
-      const room = bottomLimit - topLimit;
-      const delta = box.height > room ? box.top - topLimit : box.bottom - bottomLimit;
-      if (delta > 0) dialog.scrollBy({ top: delta, behavior: 'smooth' });
-    });
+    const frame = requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     return () => cancelAnimationFrame(frame);
   }, [panel]);
   const [busy, setBusy] = useState(null);
+
+  // The dialog stays open while another piece is opened in it: nothing of the last piece carries over (found
+  // 2026-10-26: the Rewrite box and its typed instruction showed on the next piece)
+  useEffect(() => {
+    setView(null);
+    setPanel(null);
+    setInstruction('');
+    setTab('preview');
+  }, [contentId]);
 
   const load = useCallback(async () => {
     try {
@@ -465,8 +516,10 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
       if (success) toast.success(success);
       await load();
       onChanged();
+      return true;
     } catch (err) {
       toast.error(err.message);
+      return false;
     } finally {
       setBusy(null);
     }
@@ -514,11 +567,60 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
               </div>
             ) : (
               <>
+                {/* Regenerate / Repurpose: opened from the footer, shown here at the top */}
+                <div ref={panelRef} className="scroll-mt-2 empty:hidden">
+                  {panel === 'regenerate' && (
+                    <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="regen-instruction" className="text-[13px] font-medium">
+                          Rewrite it. Optionally say how:
+                        </label>
+                        <Button size="icon-sm" variant="ghost" className="text-muted-foreground" aria-label="Close" onClick={() => setPanel(null)}>
+                          <X />
+                        </Button>
+                      </div>
+                      <Input id="regen-instruction" autoFocus value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Shorter, and lead with the waiting-period question" />
+                      <Button
+                        size="sm"
+                        needs="write"
+                        disabled={Boolean(busy)}
+                        onClick={() =>
+                          act('regenerate', () => api.regenerateContentPiece(siteId, content.id, { instruction: instruction || null }), 'Rewriting; the previous version stays in History').then((done) => {
+                            if (!done) return;
+                            setPanel(null);
+                            setInstruction('');
+                          })
+                        }
+                      >
+                        {busy === 'regenerate' ? <Loader2 className="animate-spin" /> : <RotateCcw />} Regenerate
+                      </Button>
+                    </div>
+                  )}
+                  {panel === 'repurpose' && (
+                    <Repurpose
+                      siteId={siteId}
+                      content={content}
+                      formats={formats.filter((format) => format.route === 'social')}
+                      onDone={() => {
+                        setPanel(null);
+                        onChanged();
+                      }}
+                    />
+                  )}
+                </div>
                 {/* A publishing failure is explained per destination in the panel below */}
                 {content.error && !['publish_failed', 'published'].includes(content.status) && (
                   <p className="rounded-md bg-red-500/10 p-2 text-[13px] text-red-600 [overflow-wrap:anywhere] dark:text-red-400">{content.error}</p>
                 )}
-                <WorkflowPanel siteId={siteId} view={view} onChanged={refresh} />
+                <WorkflowPanel
+                  siteId={siteId}
+                  view={view}
+                  onChanged={refresh}
+                  onRemoved={() => {
+                    onChanged();
+                    onClose();
+                  }}
+                />
                 {/* min-h: inside the dialog's grid, a row that clips its own overflow can be squeezed to
                     zero height when the content outgrows a phone screen, and the tabs vanish */}
                 <div className="min-h-9 max-w-full shrink-0 overflow-x-auto overflow-y-hidden">
@@ -549,44 +651,13 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                 {tab === 'review' && (
                   <div className="space-y-3">
                     <Review quality={content.quality} />
+                    <KeywordDensity keywords={view.keywords} />
                     <ReachSection reach={view.reach} last={content.quality?.reach} />
                   </div>
                 )}
                 {tab === 'manual' && spec?.route === 'social' && <ManualMaker key={content.id} siteId={siteId} content={content} editable={editable} onChanged={refresh} />}
                 {tab === 'history' && <History siteId={siteId} contentId={content.id} versions={view.versions} />}
                 {tab === 'publishing' && <PublishingHistory view={view} />}
-
-                <div ref={panelRef} className="empty:hidden">
-                {panel === 'regenerate' && (
-                  <div className="space-y-2 rounded-md border bg-muted/20 p-3">
-                    <label htmlFor="regen-instruction" className="text-[13px] font-medium">
-                      Rewrite it. Optionally say how:
-                    </label>
-                    <Input id="regen-instruction" autoFocus value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Shorter, and lead with the waiting-period question" />
-                    <Button
-                      size="sm"
-                      needs="write"
-                      disabled={Boolean(busy)}
-                      onClick={() =>
-                        act('regenerate', () => api.regenerateContentPiece(siteId, content.id, { instruction: instruction || null }), 'Rewriting; the previous version stays in History')
-                      }
-                    >
-                      {busy === 'regenerate' ? <Loader2 className="animate-spin" /> : <RotateCcw />} Regenerate
-                    </Button>
-                  </div>
-                )}
-                {panel === 'repurpose' && (
-                  <Repurpose
-                    siteId={siteId}
-                    content={content}
-                    formats={formats.filter((format) => format.route === 'social')}
-                    onDone={() => {
-                      setPanel(null);
-                      onChanged();
-                    }}
-                  />
-                )}
-                </div>
 
                 <DialogFooter className="sticky -bottom-5 -mx-5 -mb-5 flex-wrap border-t bg-background px-5 py-3">
                   <Button
@@ -604,7 +675,7 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
                           ? 'It stays on the platform where it was posted (delete it there too if you want it gone); here its versions, approvals and numbers are removed. This cannot be undone.'
                           : 'Its versions, review and approvals are removed. This cannot be undone.',
                       });
-                      if (ok) act('delete', () => api.removeContentPiece(siteId, content.id), 'Deleted').then(onClose);
+                      if (ok) act('delete', () => api.removeContentPiece(siteId, content.id), 'Deleted').then((done) => done && onClose());
                     }}
                   >
                     <Trash2 /> Delete

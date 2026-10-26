@@ -146,7 +146,9 @@ const PLATFORM_NAMES = { facebook: 'Facebook', instagram: 'Instagram', linkedin:
 
 function SiteContent({ siteId, sites }) {
   const [params, setParams] = useSearchParams();
-  const status = params.get('status') ?? '';
+  // The screen opens on what waits for a person, Pending approval (the user, 2026-10-26); "All" is `status=all`
+  const statusParam = params.get('status');
+  const status = statusParam === null ? 'pending_approval' : statusParam === 'all' ? '' : statusParam;
   const campaignId = params.get('campaign') ?? '';
   const platform = params.get('platform') ?? '';
   const openId = params.get('open');
@@ -207,6 +209,12 @@ function SiteContent({ siteId, sites }) {
   const visible = useMemo(() => (rows ?? []).filter((row) => !platform || row.platform === platform), [rows, platform]);
 
   const counts = useMemo(() => {
+    // With no platform or campaign chosen, the cards count the whole site whatever the status tab (the screen opens on
+    // Pending approval, and "Needs changes 0" there would be wrong); with one chosen, they count what is listed
+    if (statusCounts && !platform && !campaignId) {
+      const of = (...keys) => keys.reduce((sum, key) => sum + (statusCounts[key] ?? 0), 0);
+      return { total: Object.values(statusCounts).reduce((sum, value) => sum + value, 0), pending: of('pending_approval'), changes: of('draft'), ready: of('approved', 'scheduled', 'publishing'), published: of('published') };
+    }
     const all = visible;
     return {
       total: all.length,
@@ -215,7 +223,7 @@ function SiteContent({ siteId, sites }) {
       ready: all.filter((row) => ['approved', 'scheduled', 'publishing'].includes(row.status)).length,
       published: all.filter((row) => row.status === 'published').length,
     };
-  }, [visible]);
+  }, [visible, statusCounts, platform, campaignId]);
   const formatLabel = (row) => formats.find((entry) => entry.platform === row.platform && entry.format === row.format)?.label ?? row.format;
   const campaignName = (id) => campaigns.find((campaign) => campaign.id === id)?.name ?? null;
 
@@ -235,7 +243,7 @@ function SiteContent({ siteId, sites }) {
       />
 
       <MetricRow className="lg:grid-cols-5">
-        <Metric info="Every post, carousel, script and article the content agent has written for this site." label="Pieces" value={counts.total} hint={status || campaignId || platform ? 'in this filter' : 'all content'} />
+        <Metric info="Every post, carousel, script and article the content agent has written for this site." label="Pieces" value={counts.total} hint={campaignId || platform ? 'in this filter' : 'all content'} />
         <Metric label="Pending approval" value={counts.pending} hint="passed the AI review" tone={counts.pending ? 'text-primary' : undefined} />
         <Metric label="Needs changes" value={counts.changes} hint="did not pass the AI review" tone={counts.changes ? 'text-amber-600 dark:text-amber-400' : undefined} />
         <Metric info="Approved pieces, and those already given a time to go out." label="Approved / scheduled" value={counts.ready} hint={`${counts.published} published`} tone={counts.ready ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
@@ -258,7 +266,7 @@ function SiteContent({ siteId, sites }) {
                 type="button"
                 role="tab"
                 aria-selected={status === entry.id}
-                onClick={() => setParam('status', entry.id)}
+                onClick={() => setParam('status', entry.id || 'all')}
                 className={cn('h-7 rounded-md px-2.5 text-xs font-medium', status === entry.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60')}
               >
                 {entry.label}

@@ -189,11 +189,16 @@ export async function writeManualPrompts(site, contentId, actor) {
   }
 
   const look = squash(data?.look).slice(0, 300);
+  let setAside = 0;
   const items = jobs.map((job) => {
     if (job.kind === 'video') {
-      // A clip a person already uploaded for a scene stays with it when the prompts are written again
-      const kept = new Map(((row.manualPrompts?.items ?? []).find((item) => item.kind === 'video')?.scenes ?? []).filter((scene) => scene.clip).map((scene) => [scene.number, scene.clip]));
-      const clips = job.scenes.map((scene) => ({ ...scene, prompt: scenePrompt(scene, (data?.scenes ?? []).find((entry) => Number(entry.number) === scene.number)?.prompt, { ratio: job.ratio, look }), ...(kept.get(scene.number) ? { clip: kept.get(scene.number) } : {}) }));
+      // A clip a person already uploaded stays with its scene when the prompts are written again, but only while the
+      // scene is the same: after a rewrite (8 scenes to 5) scene 3 may show something else, and its old clip would not fit
+      const before = ((row.manualPrompts?.items ?? []).find((item) => item.kind === 'video')?.scenes ?? []).filter((scene) => scene.clip);
+      const same = (old, scene) => old.visual === scene.visual || (old.voiceover && old.voiceover === scene.voiceover);
+      const keptClip = (scene) => before.find((old) => old.number === scene.number && same(old, scene))?.clip ?? null;
+      const clips = job.scenes.map((scene) => ({ ...scene, prompt: scenePrompt(scene, (data?.scenes ?? []).find((entry) => Number(entry.number) === scene.number)?.prompt, { ratio: job.ratio, look }), ...(keptClip(scene) ? { clip: keptClip(scene) } : {}) }));
+      setAside = before.length - clips.filter((scene) => scene.clip).length;
       return { id: job.id, kind: 'video', index: job.index, title: job.title, ratio: job.ratio, scenes: clips, voiceover: clips.map((scene) => scene.voiceover).filter(Boolean).join('\n') };
     }
     const size = sizeFor(job.ratio);
@@ -202,7 +207,7 @@ export async function writeManualPrompts(site, contentId, actor) {
     const { prompt, words } = imagePrompt(job, written, { kit, theme, brand: site.name, layout, size });
     return { id: job.id, kind: job.kind, index: job.index, title: job.title, ratio: job.ratio, prompt, words, body: job.body ?? '', counter: job.counter ?? '' };
   });
-  const manualPrompts = { version: row.version ?? 1, at: new Date().toISOString(), look, items, written: Boolean(data) };
+  const manualPrompts = { version: row.version ?? 1, at: new Date().toISOString(), look, items, written: Boolean(data), ...(setAside > 0 ? { setAside } : {}) };
   const updated = await contentStore.items.update(site.id, contentId, { manualPrompts });
   recordEvent({ actor, siteId: site.id, action: 'marketing.content.manual-prompts', entityType: 'marketing_content', entityId: contentId, platform: row.platform, summary: `Wrote ${items.length} prompt set(s) to make "${row.title}" by hand` });
   return updated;

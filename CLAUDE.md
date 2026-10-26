@@ -619,6 +619,18 @@ client/src/
   editing it on the plan makes it 'person'. Brand → Channels: `referenceCategory` + `referenceShare` (%); `planning/blend.js`
   `blendPicks` (code, deterministic over the whole plan, by the category's own label words, any business) picks which
   posts on other categories also carry it (`brief.blend`).
+- **Content screen and piece dialog (2026-10-26)**: the list opens on Pending approval (`status=all` is All; the cards count the
+  whole site from `statusCounts` unless a platform or campaign is chosen). The dialog stays mounted across pieces, so it resets
+  its panel, instruction, tab and view per `contentId`; Regenerate/Repurpose open at the top. **Reject deletes the piece**
+  (the controller rejects, which records the reason in the audit trail, then `removeContent`; the dialog closes via
+  `onRemoved`). A rewrite of a piece that had Manual prompts writes them again (`runJob` marks `manualPrompts.refreshing`,
+  the tab polls), and a clip stays only on a scene the rewrite left the same (`setAside` counts the rest). The AI review
+  shows keyword density (`content/keywords.js` `pieceKeywords`, the SEO audit's own engine, hashtags left out, focus = the
+  final check's keyword or the planned search phrase; a term is flagged only when both frequent and dense).
+- **Paid ads (Performance, `dashboard/ads.js`, `GET …/dashboard/ads`)**: code, not a model, and nothing spends. Ad tools for
+  the brand's channels with direct links (opened 2026-10-26), and suggestions: boost a post at 120%+ of its platform's
+  typical post (the learning loop's measure, mature posts only), promote occasion posts due within 21 days (`occasionOf` on
+  title + theme), and Search ads on non-brand Search Console queries ranked 8–20 with their landing page. No budgets made up.
 - **The content list shows media being made** (`making` on a row while the media agent works, like a video's progress).
 - **Pictures with words are drawn by code, never by an AI model** (`services/marketing/media`): the approved words and any
   disclaimer must come out exactly. A template is a pure function returning HTML whose fonts, logo and photo are data URIs;
@@ -946,6 +958,12 @@ client/src/
   action changes listens with `useDataChanged(kind, reload)`. Its spend is feature `assistant`, capped daily (`assistant.dailyUsd`).
 
 ## Verifying UI changes
+
+**A screenshot script clicks only tabs, toggles and Close: never a button that changes data, and never a button found
+by its label alone** (2026-10-26: closing the Regenerate panel by clicking "the first button labelled Regenerate" hit the
+panel's own Regenerate, after it moved to the top: two real rewrites of the user's Reel, its videos and clips detached,
+a Sarvam voiceover paid for; ~$0.07, restored from History, the files and the audit trail). Use `aria-label`s or
+closest-container selectors, and prefer a piece made for the test.
 
 Build (`npm run build`) to catch compile errors, then screenshot with Puppeteer from the scratchpad
 using `require('<repo>/node_modules/puppeteer')`. Check desktop (1440×900) and mobile (390×844), and collect
