@@ -65,8 +65,9 @@ export const callingController = {
   /** GET /calls?status= — newest first. */
   async calls(req, res) {
     const site = await findSite(req.params.id);
-    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : null;
-    res.json({ calls: await listCalls(site, { status, limit: 200 }) });
+    const text = (value) => (typeof value === 'string' ? value.slice(0, 100) : '');
+    // `?status=&q=&page=&pageSize=`: one page of the search, newest first
+    res.json(await listCalls(site, { status: text(req.query.status) || null, q: text(req.query.q), page: req.query.page, pageSize: req.query.pageSize }));
   },
 
   async call(req, res) {

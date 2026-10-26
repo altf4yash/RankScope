@@ -153,7 +153,9 @@ export const api = {
   saveCallingProfile: (id, body) => request(`/sites/${id}/calling/profile`, { method: 'PUT', body: JSON.stringify(body) }),
   draftCallingPurpose: (id, body) => request(`/sites/${id}/calling/purposes/draft`, { method: 'POST', body: JSON.stringify(body) }),
   suggestPersonaGroups: (id, body) => request(`/sites/${id}/calling/personas/suggest`, { method: 'POST', body: JSON.stringify(body) }),
-  callingCalls: (id, status = '') => request(`/sites/${id}/calling/calls${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  // One page of calls: `{ calls, total, page, pageSize, counts }` (counts per status for the same search)
+  callingCalls: (id, { status = '', q = '', page = 1, pageSize = 50 } = {}) =>
+    request(`/sites/${id}/calling/calls?${new URLSearchParams({ ...(status ? { status } : {}), ...(q ? { q } : {}), page: String(page), pageSize: String(pageSize) })}`),
   callingCall: (id, callId) => request(`/sites/${id}/calling/calls/${callId}`),
   callNow: (id, callId) => request(`/sites/${id}/calling/calls/${callId}/call-now`, { method: 'POST' }),
   cancelCall: (id, callId) => request(`/sites/${id}/calling/calls/${callId}/cancel`, { method: 'POST' }),
