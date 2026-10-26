@@ -102,6 +102,15 @@ export const config = {
     // App mode: send the session cookie over HTTPS only. Defaults to on when PUBLIC_BASE_URL is https
     secureCookies: process.env.SECURE_COOKIES ? process.env.SECURE_COOKIES === 'true' : /^https:/i.test(process.env.PUBLIC_BASE_URL || ''),
   },
+  // Panel staff sign in with their panel email and password (services/auth/panel.js). Set in Settings → Users
+  panel: {
+    // The panel backend's API, e.g. https://api.example.com/api (RankScope calls …/rankscope/login there)
+    apiUrl: (process.env.PANEL_API_URL || '').trim(),
+    // The secret the backend checks in X-RankScope-Secret (the same one its AI calling routes use)
+    secret: (process.env.PANEL_SECRET || '').trim(),
+    // The site panel staff see; empty = every site
+    siteId: (process.env.PANEL_SITE_ID || '').trim(),
+  },
   vault: {
     // Encrypts connector credentials at rest (AES-256-GCM). 32 bytes, base64 or hex:
     // `openssl rand -base64 32`. Changing it makes stored tokens unreadable, so accounts must reconnect.

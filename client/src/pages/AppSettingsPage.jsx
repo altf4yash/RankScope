@@ -367,6 +367,24 @@ const SECTION_TEXT = {
   calling: 'The AI voice agent: which engine it runs, the Smartflo keys it calls with, and its token.',
 };
 
+/** A section's App settings groups alone, inside another screen (Users → Panel sign-in). Admins only. */
+export function SectionGroups({ section }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    api
+      .appSettings()
+      .then(setData)
+      .catch((err) => toast.error(err.message));
+  }, []);
+  if (!data) return null;
+  return data.groups
+    .filter((group) => group.section === section)
+    .map((group) => {
+      const settings = data.settings.filter((setting) => setting.group === group.id);
+      return settings.length ? <GroupPanel key={group.id} group={group} settings={settings} vault={data.vault} ai={data.ai} onSaved={setData} /> : null;
+    });
+}
+
 /** One section of Settings: the App settings groups that belong to it. A value saved here wins over server/.env. */
 export function AppSettingsSection({ section }) {
   const { appMode, can } = useAuth();

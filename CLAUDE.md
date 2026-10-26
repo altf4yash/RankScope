@@ -442,7 +442,15 @@ client/src/
   a new route under `/api/sites/:id/<part>` needs its part in `SEO_PARTS`/`PART_MODULE` or it is shared. The screen
   mirrors it in `client/src/lib/modules.js` (`moduleForPath`, `accessAllows`): the sidebar shows only a person's
   modules, `ModuleGate` (AppLayout) shows "No access" and sends `/` to their first module, and the site list and crawl
-  list are filtered by site. Users → Access edits it (`AccessEditor`). The panel's own users are separate (for now).
+  list are filtered by site. Users → Access edits it (`AccessEditor`).
+- **Panel staff sign in with their panel email and password** (`services/auth/panel.js`, 2026-10-26). An email typed as the
+  username goes to the panel backend (`POST /rankscope/login`, X-RankScope-Secret = the backend's AI calling secret;
+  Settings → Users → Panel sign-in). The password is checked there and never stored; the account here is `panel-<id>`
+  with `access.panel = { id, syncedAt }`. Their modules live in the panel (`tommyuser_permissions_custom`, category
+  `rankscope`, `<module>:<level>`; the Assign Permissions dialog's RankScope box) and are read at sign-in and every hour
+  (`refreshFromPanel`): inactive or no module left there disables them here. Changing their access on Users writes
+  the panel first (`PUT /rankscope/access/:id`); super admin stays local. The panel's `/permission_assign` replaces all
+  of a user's rows, so its dialog always sends the rankscope rows too.
 - **The level a request needs is one table: `services/auth/policy.js`.** A new route is "write" unless listed
   there; add approve/manage/admin routes to it, not checks in controllers. A module's own settings are 'manage'
   (calling profile, publishing, marketing connections); people, keys, sites and automation are 'admin'. Public routes

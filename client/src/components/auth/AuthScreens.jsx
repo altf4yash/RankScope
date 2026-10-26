@@ -89,9 +89,9 @@ function SignIn() {
     await refresh();
   });
   return (
-    <Shell title="Sign in" description="Use the username and password your admin set up with you.">
+    <Shell title="Sign in" description="Use the username and password your admin set up with you. Panel staff: your panel email and password.">
       <form className="space-y-3" onSubmit={submit}>
-        <Field id="username" label="Username" autoComplete="username" autoFocus required value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} />
+        <Field id="username" label="Username or panel email" autoComplete="username" autoFocus required value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} />
         <Field id="password" label="Password" type="password" autoComplete="current-password" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
         <Problem>{error}</Problem>
         <Button type="submit" className="w-full" disabled={busy}>

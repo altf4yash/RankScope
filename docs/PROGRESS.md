@@ -1562,3 +1562,8 @@ proposed and not built.
   they lack shows No access; the site and crawl lists are filtered by site. Users → Access edits it; existing users keep their
   old role on every module (migration 037, users.access / user_invites.access). Calling settings, publishing and marketing
   connections moved from admin to the module's Manage level. Change password is in the user menu.
+- **2026-10-26 (Panel staff sign in with their panel email and password):** RankScope checks the email and password with
+  the panel backend (new /rankscope/login, the AI calling secret) and never stores the password; the panel holds each person's
+  modules (Assign Permissions → RankScope: a level per module) and RankScope reads them at sign-in and every hour, so switching
+  someone off in the panel signs them out here within the hour. A super admin can also change a panel person's modules on
+  Users; it is written to the panel. Settings → Users → Panel sign-in (address, secret, the site they see).
