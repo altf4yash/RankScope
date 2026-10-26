@@ -1,3 +1,4 @@
+import { visibleSites } from '../services/auth/access.js';
 import { inspectDomain } from '../services/sites/index.js';
 import { gscStore } from '../store/gscStore.js';
 import { jobStore } from '../store/index.js';
@@ -37,8 +38,9 @@ async function withLatest(site) {
 
 export const siteController = {
   /** GET /api/sites */
-  async list(_req, res) {
-    const sites = await siteStore.list();
+  async list(req, res) {
+    // Only the sites this person may see (Users → access); everyone in the proxy modes
+    const sites = visibleSites(req.actor?.access, await siteStore.list());
     res.json({ sites: await Promise.all(sites.map(withLatest)) });
   },
 

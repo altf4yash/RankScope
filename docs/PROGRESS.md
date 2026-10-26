@@ -1556,3 +1556,9 @@ proposed and not built.
   Used on calls (from each finished call's transcript, every engine), By page with one switch each, and Switched off;
   "Download for Muktam" exports the checked knowledge as Muktam's file. Migration 036. Voice settings moved to Settings
   → AI calling the same day.
+- **2026-10-26 (Modules and access):** RankScope is now four modules (SEO, AEO & GEO; Digital marketing; AI calling;
+  Messaging, coming) and a person gets a level per module (View, Edit, Approve, Manage) for all sites or chosen ones, or is a
+  super admin (people, keys, sites, automation). The sidebar is grouped by module and shows only a person's modules; a module
+  they lack shows No access; the site and crawl lists are filtered by site. Users → Access edits it; existing users keep their
+  old role on every module (migration 037, users.access / user_invites.access). Calling settings, publishing and marketing
+  connections moved from admin to the module's Manage level. Change password is in the user menu.

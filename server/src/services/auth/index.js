@@ -5,6 +5,8 @@ import { HttpError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
 import { recordEvent } from '../audit/index.js';
 import { decoyHash, hashPassword, hashToken, newToken, passwordProblem, verifyPassword } from './passwords.js';
+import { siteStore } from '../../store/siteStore.js';
+import { cleanAccess, resolveAccess, roleForAccess } from './access.js';
 import { abilities } from './policy.js';
 
 /**
@@ -32,6 +34,9 @@ export const publicUser = (user) =>
     displayName: user.displayName,
     email: user.email,
     role: user.role,
+    // Modules × level × sites (access.js); `customAccess` is false for someone still on an old role
+    access: resolveAccess(user),
+    customAccess: Boolean(user.access),
     status: user.status,
     hasPassword: Boolean(user.passwordHash),
     mustChangePassword: Boolean(user.mustChangePassword),
@@ -47,6 +52,7 @@ export const actorFor = (user) => ({
   username: user.username,
   name: user.displayName || user.username,
   role: user.role,
+  access: resolveAccess(user),
   abilities: abilities(user.role),
   mustChangePassword: Boolean(user.mustChangePassword),
 });
@@ -66,6 +72,26 @@ function checkPassword(password) {
   const problem = passwordProblem(password);
   if (problem) throw new HttpError(400, problem);
 }
+
+/**
+ * The role and access a form asked for: `{ role: 'admin' }` for a super admin, `{ access }` for module access
+ * (its role column is then the highest level, for the audit trail), or an old `{ role }` alone.
+ */
+async function accessFrom(body = {}, fallbackRole = null) {
+  if (body.role === 'admin') return { role: 'admin', access: null };
+  if (body.access !== undefined && body.access !== null) {
+    const siteIds = (await siteStore.list()).map((site) => site.id);
+    const checked = cleanAccess(body.access, { siteIds });
+    if (checked.error) throw new HttpError(400, checked.error);
+    return { role: roleForAccess(checked.access), access: checked.access };
+  }
+  const role = body.role ?? fallbackRole;
+  if (!ROLES.includes(role)) throw new HttpError(400, `The role is one of ${ROLES.join(', ')}.`);
+  return { role, access: null };
+}
+
+const describeAccess = ({ role, access }) =>
+  role === 'admin' ? 'super admin' : access ? Object.entries(access.modules).map(([id, level]) => `${id}: ${level}`).join(', ') + (access.sites ? ` on ${access.sites.length} site(s)` : '') : role;
 
 const cleanText = (value, max) => {
   const text = String(value ?? '').trim();
@@ -217,14 +243,14 @@ function linkFor(kind, token, base) {
   return `${(config.publicBaseUrl || base || '').replace(/\/+$/, '')}/${kind === 'invite' ? 'join' : 'reset-password'}?token=${token}`;
 }
 
-export async function createInvite(actor, { role = 'editor', email = null } = {}, base) {
-  if (!ROLES.includes(role)) throw new HttpError(400, `The role is one of ${ROLES.join(', ')}.`);
+export async function createInvite(actor, { role = 'editor', access = null, email = null } = {}, base) {
+  const given = await accessFrom({ role, access }, 'editor');
   const address = cleanText(email, 255);
   if (address && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) throw new HttpError(400, 'That email address does not look right.');
   const { token, hash } = newToken();
   const now = new Date();
-  const invite = await accountStore.createInvite({ tokenHash: hash, kind: 'invite', email: address, role, createdBy: actor.username, createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + LINK_DAYS.invite * DAY_MS).toISOString() });
-  recordEvent({ actor, action: 'auth.invite', entityType: 'user_invite', entityId: invite.id, summary: `Invited ${address ?? 'someone'} as ${role}` });
+  const invite = await accountStore.createInvite({ tokenHash: hash, kind: 'invite', email: address, role: given.role, access: given.access, createdBy: actor.username, createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + LINK_DAYS.invite * DAY_MS).toISOString() });
+  recordEvent({ actor, action: 'auth.invite', entityType: 'user_invite', entityId: invite.id, summary: `Invited ${address ?? 'someone'} as ${describeAccess(given)}` });
   return { invite: publicInvite(invite), link: linkFor('invite', token, base) };
 }
 
@@ -240,7 +266,7 @@ export async function createReset(actor, userId, base) {
   return { link: linkFor('reset', token, base) };
 }
 
-const publicInvite = (invite) => ({ id: invite.id, kind: invite.kind, email: invite.email, role: invite.role, createdBy: invite.createdBy, createdAt: invite.createdAt, expiresAt: invite.expiresAt, usedAt: invite.usedAt });
+const publicInvite = (invite) => ({ id: invite.id, kind: invite.kind, email: invite.email, role: invite.role, access: invite.access ? resolveAccess(invite) : null, createdBy: invite.createdBy, createdAt: invite.createdAt, expiresAt: invite.expiresAt, usedAt: invite.usedAt });
 
 async function liveLink(token) {
   const invite = await accountStore.findInvite(hashToken(token ?? ''));
@@ -271,7 +297,7 @@ export async function useLink(token, { username, displayName, password }, meta =
     checkPassword(password);
     if (await accountStore.findUser(name)) throw new HttpError(409, 'That username is taken. Pick another.');
     if (!(await accountStore.useInvite(invite.id))) throw new HttpError(409, 'This link has just been used.');
-    user = await accountStore.createUser({ username: name, displayName: cleanText(displayName, 120), email: invite.email, role: invite.role, passwordHash: await hashPassword(password) });
+    user = await accountStore.createUser({ username: name, displayName: cleanText(displayName, 120), email: invite.email, role: invite.role, access: invite.access ?? null, passwordHash: await hashPassword(password) });
   }
   recordEvent({ actor: actorFor(user), action: invite.kind === 'reset' ? 'auth.reset.used' : 'auth.invite.used', entityType: 'user', entityId: user.id, summary: invite.kind === 'reset' ? 'Set a new password from a reset link' : `Joined as ${user.role}` });
   return { user: publicUser(user), token: await startSession(user, meta) };
@@ -298,9 +324,10 @@ export async function updateUser(actor, userId, body = {}) {
   const user = await accountStore.getUser(userId);
   if (!user) throw new HttpError(404, 'User not found');
   const patch = {};
-  if (body.role !== undefined) {
-    if (!ROLES.includes(body.role)) throw new HttpError(400, `The role is one of ${ROLES.join(', ')}.`);
-    patch.role = body.role;
+  if (body.role !== undefined || body.access !== undefined) {
+    const given = await accessFrom(body, user.role);
+    patch.role = given.role;
+    patch.access = given.access;
   }
   if (body.status !== undefined) {
     if (!['active', 'disabled'].includes(body.status)) throw new HttpError(400, 'Status is active or disabled.');
@@ -316,7 +343,7 @@ export async function updateUser(actor, userId, body = {}) {
   }
   const updated = await accountStore.updateUser(userId, patch);
   if (patch.status === 'disabled') await accountStore.deleteSessionsFor(userId);
-  recordEvent({ actor, action: 'auth.user.update', entityType: 'user', entityId: userId, summary: `Updated "${user.username}"${patch.role ? `: role ${patch.role}` : ''}${patch.status ? `: ${patch.status}` : ''}` });
+  recordEvent({ actor, action: 'auth.user.update', entityType: 'user', entityId: userId, summary: `Updated "${user.username}"${patch.role ? `: ${describeAccess(patch)}` : ''}${patch.status ? `: ${patch.status}` : ''}` });
   return publicUser(updated);
 }
 
@@ -324,20 +351,20 @@ export async function updateUser(actor, userId, body = {}) {
  * An admin adds someone directly with a password, instead of sending an invite link. It is their
  * password: only the default admin is made to choose a new one at sign-in.
  */
-export async function addUser(actor, { username, displayName, email, role = 'editor', password } = {}) {
+export async function addUser(actor, { username, displayName, email, role = 'editor', access = null, password } = {}) {
   const name = checkUsername(username);
-  if (!ROLES.includes(role)) throw new HttpError(400, `The role is one of ${ROLES.join(', ')}.`);
+  const given = await accessFrom({ role, access }, 'editor');
   checkPassword(password);
   const address = cleanText(email, 255);
   if (address && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) throw new HttpError(400, 'That email address does not look right.');
   const existing = await accountStore.findUser(name);
   // A user the proxy created earlier (no password) becomes this account and keeps its history
   if (existing?.passwordHash) throw new HttpError(409, 'That username is taken. Pick another.');
-  const fields = { displayName: cleanText(displayName, 120), email: address, role, passwordHash: await hashPassword(password), mustChangePassword: false };
+  const fields = { displayName: cleanText(displayName, 120), email: address, role: given.role, access: given.access, passwordHash: await hashPassword(password), mustChangePassword: false };
   const user = existing
     ? await accountStore.updateUser(existing.id, { ...fields, status: 'active', failedLogins: 0, lockedUntil: null, passwordChangedAt: new Date().toISOString() })
     : await accountStore.createUser({ username: name, ...fields });
-  recordEvent({ actor, action: 'auth.user.add', entityType: 'user', entityId: user.id, summary: `Added "${user.username}" as ${role}` });
+  recordEvent({ actor, action: 'auth.user.add', entityType: 'user', entityId: user.id, summary: `Added "${user.username}" as ${describeAccess(given)}` });
   return publicUser(user);
 }
 

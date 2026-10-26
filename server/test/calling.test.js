@@ -430,13 +430,13 @@ describe('calling: end to end on the in-memory store', () => {
 });
 
 describe('calling: access', () => {
-  test('settings are an admin\'s, real calls an approver\'s, knowledge an editor\'s', () => {
-    assert.equal(levelFor('PUT', '/api/sites/abc/calling/profile'), 'admin');
+  test('settings are a manager\'s, real calls an approver\'s, knowledge an editor\'s', () => {
+    assert.equal(levelFor('PUT', '/api/sites/abc/calling/profile'), 'manage');
     assert.equal(levelFor('POST', '/api/sites/abc/calling/test'), 'approve');
     assert.equal(levelFor('POST', '/api/sites/abc/calling/calls/x/call-now'), 'approve');
     assert.equal(levelFor('POST', '/api/sites/abc/calling/knowledge'), 'write');
     assert.equal(levelFor('GET', '/api/sites/abc/calling'), 'read');
-    assert.equal(levelFor('GET', '/api/sites/abc/calling/backend-settings'), 'admin', 'the n8n secret is an admin\'s');
+    assert.equal(levelFor('GET', '/api/sites/abc/calling/backend-settings'), 'manage', 'the n8n secret is a calling manager\'s');
   });
 
   test('the voice hook refuses a missing or wrong token', async () => {

@@ -1,6 +1,7 @@
 import { config } from '../config/index.js';
 import { actorFor, isAppMode, SESSION_COOKIE, userFromSession } from '../services/auth/index.js';
-import { allows, isPublic, LEVEL_LABEL, levelFor } from '../services/auth/policy.js';
+import { canDo, canSeeSite, moduleFor, moduleLabel, resolveAccess, siteFor } from '../services/auth/access.js';
+import { isPublic, LEVEL_LABEL, levelFor } from '../services/auth/policy.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -83,9 +84,17 @@ export function authorize(req, res, next) {
   // (changing it is under /api/auth, which is public and so still reachable)
   if (req.actor.mustChangePassword) return res.status(403).json({ error: 'Choose a new password first.', code: 'password_change_required' });
 
+  // Which module the request is in, the level it needs, and the site it is about (access.js, policy.js)
   const level = levelFor(req.method, path);
-  if (!allows(req.actor.role, level)) {
-    return res.status(403).json({ error: `Your role (${req.actor.role}) cannot ${LEVEL_LABEL[level]}. Ask an admin if you need to.`, code: 'forbidden', level });
+  const module = moduleFor(path);
+  const access = req.actor.access ?? resolveAccess(req.actor);
+  if (!canDo(access, module, level)) {
+    const what = level === 'admin' ? 'manage the workspace (people, keys, sites)' : `${LEVEL_LABEL[level]} ${module ? moduleLabel(module) : 'any module'}`;
+    return res.status(403).json({ error: `You cannot ${what}. Ask a super admin if you need to.`, code: 'forbidden', level, module });
+  }
+  const siteId = siteFor(path);
+  if (siteId && !canSeeSite(access, siteId)) {
+    return res.status(403).json({ error: 'You do not have access to this site. Ask a super admin if you need to.', code: 'forbidden_site' });
   }
   next();
 }

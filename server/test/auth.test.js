@@ -21,8 +21,11 @@ describe('the role policy', () => {
       ['POST', '/api/sites/s1/marketing/content/c1/schedule', 'approve'],
       ['POST', '/api/sites/s1/pipeline/drafts/d1/publish', 'approve'],
       ['POST', '/api/sites/s1/visibility/sweep', 'approve'],
-      ['POST', '/api/sites/s1/marketing/connections/n8n/setup', 'admin'],
-      ['DELETE', '/api/sites/s1/marketing/connections/c1', 'admin'],
+      // A module's own settings are its managers' (access.js); the workspace stays a super admin's
+      ['POST', '/api/sites/s1/marketing/connections/n8n/setup', 'manage'],
+      ['DELETE', '/api/sites/s1/marketing/connections/c1', 'manage'],
+      ['PUT', '/api/sites/s1/calling/profile', 'manage'],
+      ['POST', '/api/sites/inspect', 'admin'],
       ['PUT', '/api/sites/s1/automation', 'admin'],
       ['POST', '/api/sites', 'admin'],
       ['DELETE', '/api/sites/s1', 'admin'],
@@ -34,8 +37,9 @@ describe('the role policy', () => {
       ['GET', '/api/sites/s1/marketing/connections', 'read'],
     ];
     for (const [method, path, level] of cases) assert.equal(levelFor(method, path), level, `${method} ${path}`);
-    assert.deepEqual(abilities('editor'), { read: true, write: true, approve: false, admin: false });
-    assert.deepEqual(abilities('approver'), { read: true, write: true, approve: true, admin: false });
+    assert.deepEqual(abilities('editor'), { read: true, write: true, approve: false, manage: false, admin: false });
+    assert.deepEqual(abilities('approver'), { read: true, write: true, approve: true, manage: false, admin: false });
+    assert.equal(abilities('admin').manage, true);
     assert.equal(abilities('nobody').read, false);
     assert.ok(isPublic('/api/hooks/n8n/s1/result') && isPublic('/api/auth/login') && isPublic('/api/public/posts'));
     assert.equal(isPublic('/api/sites'), false);
@@ -147,7 +151,7 @@ describe('signing in, end to end (app mode, memory stores)', () => {
 
     const approve = await editor.call('POST', '/api/sites/s1/marketing/content/c1/approve', {});
     assert.equal(approve.status, 403);
-    assert.match(approve.body.error, /Your role \(editor\) cannot approve and publish/);
+    assert.match(approve.body.error, /You cannot approve and publish in Digital marketing/);
     assert.equal((await editor.call('GET', '/api/users')).status, 403);
     assert.equal((await editor.call('GET', '/api/admin/settings')).status, 403, 'App settings are admins only');
     assert.equal((await editor.call('PUT', '/api/admin/settings', { changes: { 'crawler.delayMs': 100 } })).status, 403);

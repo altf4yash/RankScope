@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
-import { ChevronRight, CircleHelp, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, UserRound, X } from 'lucide-react';
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { ChevronRight, CircleHelp, KeyRound, Lock, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, UserRound, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { ChangePasswordDialog } from '@/components/auth/AuthScreens';
+import { EmptyState } from '@/components/shared';
 import { useAuth } from '@/lib/auth';
+import { firstModule, LEVEL_NAMES, moduleForPath, moduleLabel, MODULES } from '@/lib/modules';
 import { PageLabelProvider } from '@/components/shell';
 import { api } from '@/lib/api';
 import { docForPath } from '@/lib/docs';
@@ -99,6 +102,7 @@ function HelpButton({ pathname }) {
  */
 function CurrentUser() {
   const { actor, appMode, signOut } = useAuth();
+  const [changing, setChanging] = useState(false);
 
   if (!actor) return null;
   const named = actor.type === 'user';
@@ -114,24 +118,58 @@ function CurrentUser() {
     );
   }
   return (
-    <DropdownMenu>
+    <>
+      <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" className="h-8 max-w-44 gap-1.5 px-2 text-xs text-muted-foreground">
             <UserRound className="size-3.5 shrink-0" />
             <span className="truncate">{actor.name}</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuContent align="end" className="w-60">
           <DropdownMenuLabel className="space-y-0.5">
             <div className="truncate text-sm">{actor.name}</div>
-            <div className="text-xs font-normal capitalize text-muted-foreground">{actor.role}</div>
+            <div className="text-xs font-normal text-muted-foreground">{accessSummary(actor.access)}</div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setChanging(true)}>
+            <KeyRound className="size-3.5" /> Change password
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => signOut()}>
             <LogOut className="size-3.5" /> Sign out
           </DropdownMenuItem>
         </DropdownMenuContent>
-    </DropdownMenu>
+      </DropdownMenu>
+      <ChangePasswordDialog open={changing} onClose={() => setChanging(false)} />
+    </>
+  );
+}
+
+/** "Super admin", or each module and its level ("AI calling: Edit · Digital marketing: View"). Pure. */
+function accessSummary(access) {
+  if (!access) return '';
+  if (access.admin) return 'Super admin';
+  const parts = MODULES.filter((module) => access.modules?.[module.id]).map((module) => `${module.label}: ${LEVEL_NAMES[access.modules[module.id]]}`);
+  return parts.join(' · ') || 'No modules yet';
+}
+
+/**
+ * A screen of a module the person cannot use: the landing page sends them to the first module they have,
+ * any other says so plainly (the server refuses its data anyway).
+ */
+function ModuleGate({ pathname, children }) {
+  const { appMode, access, can } = useAuth();
+  const module = moduleForPath(pathname);
+  if (!appMode || !module || can('read', module)) return children;
+  const first = firstModule(access);
+  if (pathname === '/' && first) return <Navigate to={first.home} replace />;
+  return (
+    <EmptyState
+      icon={Lock}
+      title={`No access to ${moduleLabel(module)}`}
+      description={first ? `You can use ${MODULES.filter((entry) => entry.home && can('read', entry.id)).map((entry) => entry.label).join(', ')}. Ask a super admin if you need this too.` : 'You have not been given any module yet. Ask a super admin.'}
+      action={first ? <Button asChild size="sm" variant="outline"><Link to={first.home}>Open {first.label}</Link></Button> : null}
+    />
   );
 }
 
@@ -184,6 +222,8 @@ export function AppLayout() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [pageLabel, setPageLabel] = useState(null);
   const location = useLocation();
+  // "New crawl" is SEO's: shown only to people who can make changes there
+  const canCrawl = useAuth().can('write', 'seo');
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
@@ -253,11 +293,13 @@ export function AppLayout() {
               <CurrentUser />
               <ApiStatus />
               <HelpButton pathname={location.pathname} />
-              <Button asChild needs="write" size="sm" className="h-7 text-[13px]">
-                <Link to="/crawl/new">
-                  <Plus className="size-3.5" /> New crawl
-                </Link>
-              </Button>
+              {canCrawl && (
+                <Button asChild size="sm" className="h-7 text-[13px]">
+                  <Link to="/crawl/new">
+                    <Plus className="size-3.5" /> New crawl
+                  </Link>
+                </Button>
+              )}
             </div>
           </header>
 
@@ -266,7 +308,9 @@ export function AppLayout() {
               floating button (bottom-5, 48px tall); found on Calling → Settings, 2026-10-19 */}
           <main className="mx-auto w-full max-w-[1600px] px-4 pt-5 pb-24 sm:px-6">
             <PageLabelProvider value={setPageLabel}>
-              <Outlet />
+              <ModuleGate pathname={location.pathname}>
+                <Outlet />
+              </ModuleGate>
             </PageLabelProvider>
           </main>
         </div>

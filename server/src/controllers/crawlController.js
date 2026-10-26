@@ -2,6 +2,7 @@ import { pageAnalyses } from '../services/analysis/runAnalysis.js';
 import { crawlPage } from '../services/crawler/crawler.js';
 import { runSiteChecks } from '../services/crawler/siteChecks.js';
 import { startCrawlJob, toJobDetail, toJobSummary } from '../services/crawlJobService.js';
+import { canSeeSite } from '../services/auth/access.js';
 import { jobStore } from '../store/index.js';
 import { HttpError } from '../utils/errors.js';
 import { parseCrawlOptions } from './crawlOptions.js';
@@ -31,8 +32,10 @@ export function createCrawlController(io) {
       res.json({ page, siteChecks: siteChecks.result });
     },
 
-    async listJobs(_req, res) {
-      const jobs = await jobStore.list();
+    async listJobs(req, res) {
+      // A site's crawls only for people who may see that site; a crawl of no site (a competitor, a one-off) for anyone
+      const access = req.actor?.access;
+      const jobs = (await jobStore.list()).filter((job) => !access || !job.siteId || canSeeSite(access, job.siteId));
       res.json({ jobs: jobs.map(toJobSummary) });
     },
 
