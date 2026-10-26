@@ -118,7 +118,7 @@ const SOURCE_LABELS = {
 };
 /** A finished call from a panel enquiry whose remark has not reached the panel (as the server decides it). */
 const remarkPending = (call) =>
-  call.status === 'completed' &&
+  ['completed', 'missed'].includes(call.status) &&
   Boolean(call.enquiryRef) &&
   !['sent', 'gone'].includes([...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark')?.status);
 /** A follow-up's status in words, where the stored word would read oddly. */
@@ -141,7 +141,9 @@ function sourceLabel(call) {
   const label = SOURCE_LABELS[context.source] ?? '—';
   const where = context.source === 'website-journey' && context.step ? ` (stopped at "${context.step}")` : '';
   const who = context.reference ? ` · ${context.reference}` : '';
-  return `${label}${where}${who}${purpose}`;
+  // "Call with the AI agent" pressed on the enquiry in the panel
+  const started = call.source === 'panel' ? ` · Called from the panel${call.createdBy && call.createdBy !== 'panel' ? ` by ${call.createdBy}` : ''}` : '';
+  return `${label}${where}${who}${started}${purpose}`;
 }
 const listWords = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0] ?? '');
 /** Muktam's payload keys as words, for the note about what it sent empty. */
