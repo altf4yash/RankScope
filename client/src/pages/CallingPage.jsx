@@ -1478,7 +1478,7 @@ function SuggestionCard({ item, purposes, busy, onDecide }) {
             {working('dismiss') && <Loader2 className="size-3.5 animate-spin" />} Dismiss
           </Button>
           {item.kind === 'brief' ? (
-            <Button size="sm" needs="admin" disabled={Boolean(busy)} onClick={() => onDecide('accept')}>
+            <Button size="sm" needs="manage" disabled={Boolean(busy)} onClick={() => onDecide('accept')}>
               {working('accept') ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Accept
             </Button>
           ) : (
@@ -1511,7 +1511,7 @@ function PurposesPanel({ purposes, onEdit, onRemove, saving }) {
         description="For lists that are not enquiries, e.g. vet clinics to partner with. Pick one in the panel's Upload Excel dialog; the agent follows its brief instead of pitching insurance."
         info={null}
         actions={
-          <Button type="button" size="sm" variant="outline" needs="admin" disabled={purposes.length >= 20 || saving} onClick={() => onEdit(null)}>
+          <Button type="button" size="sm" variant="outline" needs="manage" disabled={purposes.length >= 20 || saving} onClick={() => onEdit(null)}>
             <Plus className="size-3.5" /> Add a purpose
           </Button>
         }
@@ -1528,10 +1528,10 @@ function PurposesPanel({ purposes, onEdit, onRemove, saving }) {
                 {purpose.opening && <p className="line-clamp-1 text-xs text-muted-foreground">&ldquo;{purpose.opening}&rdquo;</p>}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button type="button" size="sm" variant="outline" needs="admin" disabled={saving} onClick={() => onEdit(purpose)}>
+                <Button type="button" size="sm" variant="outline" needs="manage" disabled={saving} onClick={() => onEdit(purpose)}>
                   <Pencil className="size-3.5" /> Edit
                 </Button>
-                <Button type="button" size="sm" variant="ghost" needs="admin" disabled={saving} onClick={() => onRemove(purpose)}>
+                <Button type="button" size="sm" variant="ghost" needs="manage" disabled={saving} onClick={() => onRemove(purpose)}>
                   <Trash2 className="size-3.5" /> Remove
                 </Button>
               </div>
@@ -1620,7 +1620,7 @@ function PurposeDialog({ siteId, purpose, onClose, onSave }) {
             <Label className="text-xs">Name (shown in the upload dialog)</Label>
             <div className="flex flex-wrap gap-2">
               <Input className="min-w-0 flex-1 basis-56" value={form.name} maxLength={60} onChange={(event) => set({ name: event.target.value })} placeholder="e.g. Vet clinic partnership" />
-              <Button type="button" variant="outline" needs="admin" disabled={drafting || saving || !named} onClick={draft}>
+              <Button type="button" variant="outline" needs="manage" disabled={drafting || saving || !named} onClick={draft}>
                 {drafting ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Write with AI
               </Button>
             </div>
@@ -1661,7 +1661,7 @@ function PurposeDialog({ siteId, purpose, onClose, onSave }) {
           <Button type="button" variant="outline" onClick={close} disabled={saving}>
             Cancel
           </Button>
-          <Button type="button" needs="admin" disabled={saving || drafting || !named || !form.brief.trim()} onClick={save}>
+          <Button type="button" needs="manage" disabled={saving || drafting || !named || !form.brief.trim()} onClick={save}>
             {saving && <Loader2 className="size-3.5 animate-spin" />} Save purpose
           </Button>
         </DialogFooter>
@@ -1696,7 +1696,7 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
         info={null}
         description="Who takes over after the agent: the first advisor gets the result of every call worth acting on, and at a callback time the customer agreed, Smartflo rings the advisor first and then the customer."
         actions={
-          <Button type="button" size="sm" variant="outline" needs="admin" disabled={advisors.length >= 10} onClick={() => onChange([...advisors, editableAdvisor()])}>
+          <Button type="button" size="sm" variant="outline" needs="manage" disabled={advisors.length >= 10} onClick={() => onChange([...advisors, editableAdvisor()])}>
             <Plus className="size-3.5" /> Add an advisor
           </Button>
         }
@@ -1717,7 +1717,7 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
               <Label className="text-xs">Email (alerts)</Label>
               <Input value={advisor.email} type="email" onChange={(event) => update(advisor.key, { email: event.target.value })} placeholder="name@company.com" />
             </div>
-            <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(advisor)}>
+            <Button type="button" size="sm" variant="ghost" needs="manage" onClick={() => remove(advisor)}>
               <Trash2 className="size-3.5" /> Remove
             </Button>
           </div>
@@ -1843,7 +1843,7 @@ function PersonaPanel({ siteId, personas, onPersonas, groupsText, onGroups, loca
         info={null}
         description="A man hears a female voice and a woman a male one (from Mr/Ms, else the first name). Among that voice's names, the agent introduces itself with the one your customer's name suits."
         actions={
-          <Button type="button" size="sm" variant="outline" needs="admin" disabled={personas.length >= 20} onClick={() => onPersonas((current) => [...current, editablePersona()])}>
+          <Button type="button" size="sm" variant="outline" needs="manage" disabled={personas.length >= 20} onClick={() => onPersonas((current) => [...current, editablePersona()])}>
             <Plus className="size-3.5" /> Add a name
           </Button>
         }
@@ -1891,7 +1891,7 @@ function PersonaPanel({ siteId, personas, onPersonas, groupsText, onGroups, loca
                   <Label className="text-xs">Its Muktam agent ID (its voice)</Label>
                   <Input value={persona.agentId} onChange={(event) => update(persona.key, { agentId: event.target.value.trim() })} placeholder="Empty: the main agent for this voice" />
                 </div>
-                <Button type="button" size="sm" variant="ghost" needs="admin" onClick={() => remove(persona)}>
+                <Button type="button" size="sm" variant="ghost" needs="manage" onClick={() => remove(persona)}>
                   <Trash2 className="size-3.5" /> Remove
                 </Button>
               </div>
@@ -2203,7 +2203,7 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
             <Button type="button" size="sm" variant="ghost" className="h-8" disabled={saving} onClick={discard}>
               Discard
             </Button>
-            <Button type="submit" size="sm" className="h-8" needs="admin" disabled={saving}>
+            <Button type="submit" size="sm" className="h-8" needs="manage" disabled={saving}>
               {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Save
             </Button>
           </div>
@@ -2292,7 +2292,7 @@ function BackendSettings({ siteId }) {
   if (!shown) {
     return (
       <div className="space-y-2">
-        <Button size="sm" variant="outline" needs="admin" disabled={busy} onClick={reveal}>
+        <Button size="sm" variant="outline" needs="manage" disabled={busy} onClick={reveal}>
           {busy && <Loader2 className="size-3.5 animate-spin" />}
           Show the lines
         </Button>

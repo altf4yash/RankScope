@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 const field = 'h-8 w-full rounded-md border border-input bg-background px-2.5 text-[13px]';
 
 export function PublishingCard({ site }) {
-  const blocked = useBlockedReason('admin');
+  const blocked = useBlockedReason('manage');
   const [data, setData] = useState(null);
   const [type, setType] = useState('content-api');
   const [settings, setSettings] = useState({});
@@ -78,7 +78,7 @@ export function PublishingCard({ site }) {
         title="Publishing"
         description={`How approved articles from the content pipeline reach ${site.domain}`}
         actions={
-          <Button size="sm" variant="outline" className="h-8" needs="admin" disabled={Boolean(busy) || dirty || Boolean(data.problem)} title={dirty ? 'Save first, then test' : undefined} onClick={test}>
+          <Button size="sm" variant="outline" className="h-8" needs="manage" disabled={Boolean(busy) || dirty || Boolean(data.problem)} title={dirty ? 'Save first, then test' : undefined} onClick={test}>
             {busy === 'test' ? <Loader2 className="animate-spin" /> : <Send />} Send a test
           </Button>
         }
@@ -152,11 +152,11 @@ export function PublishingCard({ site }) {
                 ) : (
                   <div className="flex gap-2">
                     <input id="publish-secret" readOnly value="••••••••••••••••" className={cn(field, 'font-mono tracking-widest text-muted-foreground')} />
-                    <Button size="sm" variant="outline" className="h-8" needs="admin" onClick={() => setReplacing(true)}>
+                    <Button size="sm" variant="outline" className="h-8" needs="manage" onClick={() => setReplacing(true)}>
                       Replace
                     </Button>
                     {!adapter.secretRequired && (
-                      <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" needs="admin" disabled={Boolean(busy)} onClick={() => save({ secret: null })}>
+                      <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" needs="manage" disabled={Boolean(busy)} onClick={() => save({ secret: null })}>
                         Remove
                       </Button>
                     )}
@@ -176,7 +176,7 @@ export function PublishingCard({ site }) {
         )}
 
         <div className="flex flex-wrap items-center gap-3">
-          <Button size="sm" className="h-8" needs="admin" disabled={Boolean(busy) || !dirty} onClick={() => save()}>
+          <Button size="sm" className="h-8" needs="manage" disabled={Boolean(busy) || !dirty} onClick={() => save()}>
             {busy === 'save' ? <Loader2 className="animate-spin" /> : <Save />} Save
           </Button>
           {!dirty &&

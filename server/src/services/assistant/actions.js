@@ -6,7 +6,7 @@ import { startCrawlJob } from '../crawlJobService.js';
 import { syncSite } from '../gsc/sync.js';
 import { automationStore } from '../../store/automationStore.js';
 import { isAppMode } from '../auth/index.js';
-import { allows } from '../auth/policy.js';
+import { canDo, moduleLabel, resolveAccess } from '../auth/access.js';
 import { frequenciesFor, resolveSchedules, taskById } from '../automation/schedule.js';
 import { createOffering, createPersona, getBrand, saveFact, updateProfile } from '../marketing/brand/index.js';
 import { CONTENT_FORMATS, EMOJI_POLICIES, OBJECTIVE_METRICS, PLATFORMS as PROFILE_PLATFORMS, PRIORITIES, TONES } from '../marketing/brand/profile.js';
@@ -72,6 +72,9 @@ const keyFrom = (label) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 49);
+
+/** The module each action works in (services/auth/access.js); every other action is Digital marketing's. */
+const ACTION_MODULE = { start_crawl: 'seo', sync_search_console: 'seo' };
 
 export const ACTIONS = {
   save_fact: {
@@ -507,9 +510,10 @@ export const actionCatalogue = () =>
 export async function runAction(site, type, params = {}, actor, io = null) {
   const action = ACTIONS[type];
   if (!action) throw new HttpError(400, `The assistant cannot "${type}".`);
-  // The endpoint is an editor's; an action that needs more is checked here, against the same role table
-  if (action.needs && isAppMode() && !allows(actor?.role, action.needs)) {
-    throw new HttpError(403, `Your role (${actor?.role ?? 'none'}) cannot do that: ask an admin.`);
+  // The endpoint is shared by every module; each action is checked here against its own module and level
+  const module = ACTION_MODULE[type] ?? 'marketing';
+  if (isAppMode() && !canDo(actor?.access ?? resolveAccess(actor), action.needs === 'admin' ? null : module, action.needs ?? 'write')) {
+    throw new HttpError(403, action.needs === 'admin' ? 'You cannot do that: only a super admin can.' : `You cannot do that in ${moduleLabel(module)}: ask a super admin.`);
   }
   const result = await action.run(site, params ?? {}, actor, io);
   recordEvent({ actor, agent: 'assistant', siteId: site.id, action: `assistant.${type}`, entityType: 'site', entityId: site.id, summary: action.describe(params ?? {}) });

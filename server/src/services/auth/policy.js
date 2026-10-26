@@ -1,18 +1,19 @@
 /**
- * Who may make which request, by role. Pure.
+ * The level each request needs. Pure.
  *
- *   viewer    reads everything
- *   editor    + writes: content, plans, tools, leads, links, crawls, brand
- *   approver  + approves, rejects, schedules and publishes; runs what spends (sweeps, automation runs)
- *   admin     + users, app settings (keys), connections and channels, sites and their automation settings
+ *   read     views (every GET)
+ *   write    makes changes: content, plans, tools, leads, links, crawls, brand (every other request)
+ *   approve  + approves, rejects, schedules and publishes; runs what spends (sweeps, automation runs)
+ *   manage   + a module's own settings: calling hours and voices, publishing connections and channels
+ *   admin    the workspace: people, app settings (keys), sites and their automation (super admins only)
  *
- * One table in one place, so the server and the screen cannot disagree about what a role can do, and
- * a new route is "write" (an editor's) unless it is listed here.
+ * Which module a request is in, and who holds which level of it, is `access.js`. One table in one place,
+ * so the server and the screen cannot disagree, and a new route is "write" unless it is listed here.
  */
 
-export const ROLE_RANK = { viewer: 0, editor: 1, approver: 2, admin: 3 };
-export const LEVEL_RANK = { read: 0, write: 1, approve: 2, admin: 3 };
-export const LEVEL_LABEL = { read: 'read', write: 'make changes', approve: 'approve and publish', admin: 'manage the workspace' };
+export const ROLE_RANK = { viewer: 0, editor: 1, approver: 2, admin: 4 };
+export const LEVEL_RANK = { read: 0, write: 1, approve: 2, manage: 3, admin: 4 };
+export const LEVEL_LABEL = { read: 'view', write: 'make changes in', approve: 'approve and publish in', manage: 'manage the settings of', admin: 'manage the workspace' };
 
 const S = '/api/sites/[^/]+';
 
@@ -22,20 +23,23 @@ const RULES = [
   ['admin', /^(GET|POST|PATCH|PUT|DELETE) \/api\/users(\/|$)/],
   ['admin', /^(GET|PUT) \/api\/admin\/settings(\/[^/]+\/value)?$/],
   ['admin', /^POST \/api\/sites\/?$/],
+  // Reading a new site's home page for the add-a-site form
+  ['admin', /^POST \/api\/sites\/inspect$/],
   ['admin', new RegExp(`^(PATCH|DELETE) ${S}/?$`)],
   ['admin', new RegExp(`^PUT ${S}/automation$`)],
+  // A module's own settings (manage)
   // When, how often and how a site's AI agent calls people
-  ['admin', new RegExp(`^PUT ${S}/calling/profile$`)],
-  // "Write with AI" for a call purpose: it only fills that form (admins save it), and it spends
-  ['admin', new RegExp(`^POST ${S}/calling/purposes/draft$`)],
-  ['admin', new RegExp(`^POST ${S}/calling/personas/suggest$`)],
+  ['manage', new RegExp(`^PUT ${S}/calling/profile$`)],
+  // "Write with AI" for a call purpose: it only fills that form (managers save it), and it spends
+  ['manage', new RegExp(`^POST ${S}/calling/purposes/draft$`)],
+  ['manage', new RegExp(`^POST ${S}/calling/personas/suggest$`)],
   // Accepting a review suggestion saves a purpose's brief: the same level as saving the calling settings
-  ['admin', new RegExp(`^POST ${S}/calling/suggestions/[^/]+/accept$`)],
+  ['manage', new RegExp(`^POST ${S}/calling/suggestions/[^/]+/accept$`)],
   // The site's n8n secret, for the panel's backend .env
-  ['admin', new RegExp(`^GET ${S}/calling/backend-settings$`)],
+  ['manage', new RegExp(`^GET ${S}/calling/backend-settings$`)],
   // How a site receives what it publishes: where articles go, and the secret that sends them
-  ['admin', new RegExp(`^(PUT|POST) ${S}/publishing(/test)?$`)],
-  ['admin', new RegExp(`^(POST|PUT|PATCH|DELETE) ${S}/marketing/(connections|channels)(/|$)`)],
+  ['manage', new RegExp(`^(PUT|POST) ${S}/publishing(/test)?$`)],
+  ['manage', new RegExp(`^(POST|PUT|PATCH|DELETE) ${S}/marketing/(connections|channels)(/|$)`)],
   // Approve and publish
   ['approve', new RegExp(`^POST ${S}/marketing/content/[^/]+/(approve|reject|withdraw|schedule|publish|unschedule|retry|posted|removed|restore|republish)$`)],
   ['approve', new RegExp(`^POST ${S}/pipeline/drafts/[^/]+/publish$`)],

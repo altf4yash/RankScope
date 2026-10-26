@@ -25,6 +25,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { BrandLockup } from '@/components/layout/BrandLockup';
+import { useAuth } from '@/lib/auth';
 import { FEATURES } from '@/lib/features';
 import { helpForPath } from '@/lib/help';
 import { cn } from '@/lib/utils';
@@ -36,39 +37,36 @@ import { cn } from '@/lib/utils';
  * and every pixel it takes is one the data does not get.
  */
 
+// One group per module (lib/modules.js): a person sees the groups of the modules they can use, nothing else
 const NAV = [
   {
     label: 'Workspace',
     items: [
-      { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-      { to: '/report', label: 'Agent report', icon: ClipboardList },
-      { to: '/sites', label: 'Sites', icon: Globe },
-      { to: '/search', label: 'Search performance', icon: TrendingUp },
-      { to: '/visibility', label: 'AI visibility', icon: Radar },
-      { to: '/competitors', label: 'Competitors', icon: Swords },
-      { to: '/offpage', label: 'Off-page SEO', icon: Network },
-      { to: '/calling', label: 'AI calling', icon: PhoneCall, feature: 'calling' },
-      { to: '/crawls', label: 'Crawls', icon: History },
+      { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, module: 'seo' },
+      { to: '/report', label: 'Agent report', icon: ClipboardList, module: null },
+      { to: '/sites', label: 'Sites', icon: Globe, module: 'seo' },
     ],
   },
   {
-    label: 'Analysis',
+    label: 'SEO, AEO & GEO',
+    module: 'seo',
     items: [
+      { to: '/search', label: 'Search performance', icon: TrendingUp },
       { to: '/seo', label: 'SEO', icon: FileSearch },
       { to: '/aeo-geo', label: 'AEO & GEO', icon: Telescope },
       { to: '/ai', label: 'AI Insights', icon: Bot },
-    ],
-  },
-  {
-    label: 'Create',
-    items: [
+      { to: '/visibility', label: 'AI visibility', icon: Radar },
+      { to: '/competitors', label: 'Competitors', icon: Swords },
+      { to: '/offpage', label: 'Off-page SEO', icon: Network },
       { to: '/pipeline', label: 'Content pipeline', icon: Workflow },
+      { to: '/crawls', label: 'Crawls', icon: History },
     ],
   },
   {
     // The AI marketing agent: brand, plan, content (approved in its dialog) and publishing.
     // `match` because all live under /marketing/:siteId/…, which NavLink's prefix rule cannot tell apart
-    label: 'Marketing',
+    label: 'Digital marketing',
+    module: 'marketing',
     items: [
       { to: '/marketing/brand', label: 'Brand', icon: Megaphone, match: /^\/marketing(\/brand|\/(?!(plan|content|publishing|performance|tools|leads|links)\/?$)[^/]+(\/brand)?)?\/?$/ },
       { to: '/marketing/plan', label: 'Plan', icon: CalendarDays, match: /^\/marketing(\/[^/]+)?\/plan\/?$/ },
@@ -79,6 +77,11 @@ const NAV = [
       { to: '/marketing/leads', label: 'Leads', icon: UserRoundPlus, match: /^\/marketing(\/[^/]+)?\/leads\/?$/ },
       { to: '/marketing/links', label: 'Links', icon: Link2, match: /^\/marketing(\/[^/]+)?\/links\/?$/ },
     ],
+  },
+  {
+    label: 'AI calling',
+    module: 'calling',
+    items: [{ to: '/calling', label: 'Calls & agent', icon: PhoneCall, feature: 'calling' }],
   },
 ];
 
@@ -124,6 +127,12 @@ function NavItem({ to, label, icon: Icon, end, match, onNavigate, collapsed = fa
 
 /** `collapsed` (desktop only, toggled from the top bar): icons alone, each named in its hint. */
 export function AppSidebar({ onNavigate, collapsed = false }) {
+  const { can, appMode } = useAuth();
+  // An item shows when its feature is on and the person can view its module (an item takes its group's module)
+  const groups = NAV.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => (!item.feature || FEATURES[item.feature]) && can('read', item.module === undefined ? group.module : item.module)),
+  })).filter((group) => group.items.length);
   return (
     <div className="flex h-full flex-col">
       <div className={cn('flex h-14 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
@@ -131,7 +140,7 @@ export function AppSidebar({ onNavigate, collapsed = false }) {
       </div>
 
       <nav className={cn('flex-1 overflow-y-auto overflow-x-hidden px-2 pb-4', collapsed ? 'space-y-3' : 'space-y-5')}>
-        {NAV.map((group) => (
+        {groups.map((group) => (
           <div key={group.label} className="space-y-0.5">
             {collapsed ? (
               // A line between groups keeps the map readable without the words
@@ -141,7 +150,7 @@ export function AppSidebar({ onNavigate, collapsed = false }) {
                 {group.label}
               </p>
             )}
-            {group.items.filter((item) => !item.feature || FEATURES[item.feature]).map((item) => (
+            {group.items.map((item) => (
               <NavItem key={item.to} {...item} onNavigate={onNavigate} collapsed={collapsed} />
             ))}
           </div>
@@ -152,7 +161,8 @@ export function AppSidebar({ onNavigate, collapsed = false }) {
           One Settings for everything: automation, the SEO/marketing/AI keys and users are its sections */}
       <div className="space-y-0.5 border-t p-2">
         <NavItem to="/docs" label="Help center" icon={BookOpen} onNavigate={onNavigate} collapsed={collapsed} />
-        <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} collapsed={collapsed} match={/^\/(settings|app-settings|users)(\/|$)/} />
+        {/* Keys, people, sites and automation are the workspace's: super admins only when sign-in is the app's */}
+        {(!appMode || can('admin')) && <NavItem to="/settings" label="Settings" icon={Settings2} onNavigate={onNavigate} collapsed={collapsed} match={/^\/(settings|app-settings|users)(\/|$)/} />}
       </div>
     </div>
   );

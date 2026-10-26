@@ -298,7 +298,7 @@ function Channels({ siteId }) {
                       </Button>
                     )}
                     {connection.status === 'connected' && (
-                      <Button size="sm" variant="outline" className="h-8" needs="admin" disabled={Boolean(busy)} onClick={() => run('sync', () => api.syncConnection(siteId, connection.id), 'Channels refreshed')}>
+                      <Button size="sm" variant="outline" className="h-8" needs="manage" disabled={Boolean(busy)} onClick={() => run('sync', () => api.syncConnection(siteId, connection.id), 'Channels refreshed')}>
                         {busy === 'sync' ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync channels
                       </Button>
                     )}
@@ -306,7 +306,7 @@ function Channels({ siteId }) {
                       size="sm"
                       variant="ghost"
                       className="h-8 text-muted-foreground hover:text-destructive"
-                      needs="admin"
+                      needs="manage"
                       disabled={Boolean(busy)}
                       onClick={async () => {
                         if (await confirmAction({ title: `Disconnect ${connector.label}?`, description: 'Its saved sign-in is deleted, and nothing is posted through it until it is connected again.', confirmLabel: 'Disconnect' })) run('disconnect', () => api.disconnectConnection(siteId, connection.id), 'Disconnected');
@@ -465,7 +465,7 @@ function N8nConnectForm({ siteId, connector, busy, onConnect }) {
         <li>In n8n, <span className="font-medium text-foreground">Save, then Publish</span> the workflow. Then press Connect: the app pings it and checks the answer.</li>
         <li>After connecting, add every Page and profile it posts to, with its ID.</li>
       </ol>
-      <Button size="sm" className="h-8" needs="admin" disabled={busy || Boolean(connector.blocked) || secret.length < 24 || !platforms.length} onClick={() => onConnect({ webhookPath, secret, platforms })}>
+      <Button size="sm" className="h-8" needs="manage" disabled={busy || Boolean(connector.blocked) || secret.length < 24 || !platforms.length} onClick={() => onConnect({ webhookPath, secret, platforms })}>
         {busy ? <Loader2 className="animate-spin" /> : <Link2 />} Connect n8n
       </Button>
     </div>
@@ -641,7 +641,7 @@ function N8nAutoSetup({ siteId, connector, connection, onDone }) {
           <span className="flex items-center gap-1 text-muted-foreground">
             <CheckCircle2 className="size-3.5 text-emerald-500" /> saved in n8n, used again on every rebuild
           </span>
-          <Button size="sm" variant="outline" className="h-7" needs="admin" onClick={() => setReplacing(true)}>
+          <Button size="sm" variant="outline" className="h-7" needs="manage" onClick={() => setReplacing(true)}>
             Replace
           </Button>
         </div>
@@ -673,7 +673,7 @@ function N8nAutoSetup({ siteId, connector, connection, onDone }) {
           </p>
         </div>
       )}
-      <Button size="sm" className="h-8" needs="admin" disabled={busy || Boolean(connector.blocked) || !rows.length || (needsMeta && (!keepsToken || replacing) && !token.trim())} onClick={submit}>
+      <Button size="sm" className="h-8" needs="manage" disabled={busy || Boolean(connector.blocked) || !rows.length || (needsMeta && (!keepsToken || replacing) && !token.trim())} onClick={submit}>
         {busy ? <Loader2 className="animate-spin" /> : <Wand2 />} {managed ? 'Rebuild in n8n' : 'Set up n8n'}
       </Button>
       {result?.needsSignIn?.length > 0 && (
@@ -716,7 +716,7 @@ function N8nAccounts({ connection, busy, onSave }) {
       </div>
       <AccountRows rows={rows} setRows={setRows} channelFor={channelFor} />
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" className="h-8" needs="admin" disabled={busy || !dirty || !rows.length} onClick={() => onSave(fromRows(rows))}>
+        <Button size="sm" className="h-8" needs="manage" disabled={busy || !dirty || !rows.length} onClick={() => onSave(fromRows(rows))}>
           {busy ? <Loader2 className="animate-spin" /> : null} Save accounts
         </Button>
         {dirty && (

@@ -433,9 +433,20 @@ client/src/
 - **Leads: the model suggests, `leads/rules.js` decides when.** Follow-ups go 10:00–21:00 brand time, one a day, four in
   30 days; STOP skips everything and opts out. Nothing in the app sends a message. A field with no column (like
   `replanNeeded`) is silently dropped by MySQL: keep such flags inside a JSON column (`plan`).
-- **What a role may do is one table: `services/auth/policy.js`.** A new route is an editor's ("write") unless listed
-  there; add approve/admin routes to it, not checks in controllers. Public routes (`/api/auth`, `/api/hooks`,
-  `/api/public`, health) are listed there too. App mode only; the proxy modes behave as before.
+- **Access is modules × level × sites (2026-10-26, `services/auth/access.js`, migration 037).** The modules are SEO
+  (SEO, AEO & GEO), Digital marketing, AI calling and Messaging (coming). A person holds a level per module
+  (read/View, write/Edit, approve/Approve, manage/Manage = the module's own settings) for all sites or chosen ones; a
+  super admin (role 'admin') has everything plus the workspace (people, App settings, sites, automation = level
+  'admin'). `users.access` NULL means the old role on every module, so nobody changed when modules arrived.
+  `moduleFor(path)` maps every API path to its module (null = shared: site list, assistant, agent report, automation);
+  a new route under `/api/sites/:id/<part>` needs its part in `SEO_PARTS`/`PART_MODULE` or it is shared. The screen
+  mirrors it in `client/src/lib/modules.js` (`moduleForPath`, `accessAllows`): the sidebar shows only a person's
+  modules, `ModuleGate` (AppLayout) shows "No access" and sends `/` to their first module, and the site list and crawl
+  list are filtered by site. Users → Access edits it (`AccessEditor`). The panel's own users are separate (for now).
+- **The level a request needs is one table: `services/auth/policy.js`.** A new route is "write" unless listed
+  there; add approve/manage/admin routes to it, not checks in controllers. A module's own settings are 'manage'
+  (calling profile, publishing, marketing connections); people, keys, sites and automation are 'admin'. Public routes
+  (`/api/auth`, `/api/hooks`, `/api/public`, health) are listed there too. App mode only; the proxy modes behave as before.
   Tokens (sessions, invite/reset links) are stored as SHA-256, never in clear; a link is shown once. A password
   needs 10+ characters and not an obvious one (`passwordProblem`); it may contain the username (asked for).
 - **A push publish method must succeed before anything is recorded** (`assertReady` then `deliverPublish` in
@@ -448,8 +459,9 @@ client/src/
   (a published post stays on the platform). Found missing on 2026-10-07 on content, campaigns, ideas, plans, tool runs,
   drafts, offerings, personas, facts, competitors, App settings keys and the logo.
 - **Every control that changes something declares its level on screen too**: `<Button needs="write" | "approve" |
-  "admin">` (disabled with the reason on hover when the role lacks it; links via `asChild` swallow the click), and
-  `useBlockedReason(level)` from `lib/auth.jsx` for a switch/select/checkbox that saves on change. The level is the
+  "manage" | "admin">` (disabled with the reason on hover when the person lacks it; links via `asChild` swallow the
+  click), and `useBlockedReason(level)` from `lib/auth.jsx` for a switch/select/checkbox that saves on change. The
+  module is the screen's (from the URL); pass one (`useBlockedReason(level, 'seo')`) for a control of another module. The level is the
   server's (`services/auth/policy.js`) for the API call the control makes; a button that only opens a form for a
   change takes that change's level. Navigation, filters, copy, export and GET refreshes take none. No effect in the
   proxy modes.

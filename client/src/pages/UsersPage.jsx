@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, KeyRound, Link2, Loader2, LogOut, UserPlus, X } from 'lucide-react';
+import { Copy, KeyRound, Link2, Loader2, LogOut, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ChangePasswordDialog, ROLE_WORDS } from '@/components/auth/AuthScreens';
+import { ChangePasswordDialog } from '@/components/auth/AuthScreens';
+import { AccessEditor, accessBody, accessProblem, accessText, editableAccess, NEW_ACCESS } from '@/components/settings/AccessEditor';
+import { useSites } from '@/hooks/useSites';
 import { Panel, PanelHeader } from '@/components/shell';
 import { SettingsHeader } from '@/components/settings/SettingsHeader';
 import { EmptyState } from '@/components/shared';
@@ -20,7 +22,6 @@ import { confirmAction } from '@/components/confirm';
  * copy and send: the app sends no email.
  */
 
-const ROLES = ['admin', 'approver', 'editor', 'viewer'];
 const field = 'h-8 rounded-md border border-input bg-background px-2 text-[13px]';
 
 async function copy(text) {
@@ -93,35 +94,68 @@ function SetPasswordDialog({ user, onClose, onSaved }) {
   );
 }
 
+/** A person's access, changed in a dialog: super admin, or a level per module for all or chosen sites. */
+function AccessDialog({ user, sites, onClose, onSaved }) {
+  const [value, setValue] = useState(() => editableAccess(user?.access));
+  const [busy, setBusy] = useState(false);
+  const problem = accessProblem(value);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.updateUser(user.id, accessBody(value));
+      toast.success(`Access saved for ${user.displayName || user.username}`);
+      onSaved();
+      onClose();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={Boolean(user)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Access for {user?.displayName || user?.username}</DialogTitle>
+          <DialogDescription>What they can open and do. It applies from their next click; nobody is signed out.</DialogDescription>
+        </DialogHeader>
+        <AccessEditor value={value} onChange={setValue} sites={sites} disabled={busy} />
+        {problem && <p className="text-xs text-amber-700 dark:text-amber-400">{problem}</p>}
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button size="sm" disabled={busy || Boolean(problem)} onClick={save}>
+            {busy && <Loader2 className="animate-spin" />} Save access
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Adding someone: with a starting password you give them, or with an invite link they open. */
-function AddPerson({ busy, run, onLink }) {
+function AddPerson({ busy, run, onLink, sites }) {
   const [how, setHow] = useState('password');
-  const [form, setForm] = useState({ username: '', displayName: '', email: '', role: 'editor', password: '' });
+  const [form, setForm] = useState({ username: '', displayName: '', email: '', password: '' });
+  const [access, setAccess] = useState(NEW_ACCESS);
   const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  const problem = accessProblem(access);
 
   const submit = async (event) => {
     event.preventDefault();
+    if (problem) return;
     if (how === 'password') {
-      const out = await run('add', () => api.addUser({ ...form, email: form.email || null }), `${form.username} added`);
+      const out = await run('add', () => api.addUser({ ...form, ...accessBody(access), email: form.email || null }), `${form.username} added`);
       if (out) setForm({ ...form, username: '', displayName: '', email: '', password: '' });
     } else {
-      const out = await run('invite', () => api.inviteUser({ role: form.role, email: form.email || null }));
+      const out = await run('invite', () => api.inviteUser({ ...accessBody(access), email: form.email || null }));
       if (out) {
-        onLink({ title: `Invite as ${form.role}`, url: out.link });
+        onLink({ title: 'Invite link', url: out.link });
         setForm({ ...form, email: '' });
       }
     }
   };
-
-  const roleSelect = (
-    <select aria-label="Role" value={form.role} onChange={set('role')} className={cn(field, 'w-full sm:w-36')}>
-      {ROLES.map((role) => (
-        <option key={role} value={role}>
-          {role[0].toUpperCase() + role.slice(1)}
-        </option>
-      ))}
-    </select>
-  );
 
   return (
     <Panel>
@@ -143,32 +177,26 @@ function AddPerson({ busy, run, onLink }) {
       <form className="space-y-3 p-4" onSubmit={submit}>
         {how === 'password' ? (
           <>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-2 sm:grid-cols-3">
               <input aria-label="Username" placeholder="Username" required autoComplete="off" value={form.username} onChange={set('username')} className={cn(field, 'w-full')} />
               <input aria-label="Name" placeholder="Name (optional)" value={form.displayName} onChange={set('displayName')} className={cn(field, 'w-full')} />
               <input aria-label="Email (optional)" placeholder="Email (optional)" value={form.email} onChange={set('email')} className={cn(field, 'w-full')} />
-              {roleSelect}
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input aria-label="Password" placeholder="Password (10+ characters)" required minLength={10} autoComplete="off" value={form.password} onChange={set('password')} className={cn(field, 'w-full font-mono sm:flex-1')} />
-              <Button type="submit" size="sm" className="h-8" disabled={Boolean(busy)}>
-                {busy === 'add' ? <Loader2 className="animate-spin" /> : <UserPlus />} Add user
-              </Button>
-            </div>
+            <input aria-label="Password" placeholder="Password (10+ characters)" required minLength={10} autoComplete="off" value={form.password} onChange={set('password')} className={cn(field, 'w-full font-mono')} />
           </>
         ) : (
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input aria-label="Their email (optional)" placeholder="Their email (optional, for your records)" value={form.email} onChange={set('email')} className={cn(field, 'w-full sm:flex-1')} />
-            {roleSelect}
-            <Button type="submit" size="sm" className="h-8" disabled={Boolean(busy)}>
-              {busy === 'invite' ? <Loader2 className="animate-spin" /> : <UserPlus />} Make invite link
-            </Button>
-          </div>
+          <input aria-label="Their email (optional)" placeholder="Their email (optional, for your records)" value={form.email} onChange={set('email')} className={cn(field, 'w-full')} />
         )}
-        <p className="text-xs text-muted-foreground">
-          {ROLE_WORDS[form.role]}.{' '}
-          {how === 'password' ? 'Tell them the username and password yourself; the app sends no email.' : 'They choose their username and password. The link works once, for 7 days.'}
-        </p>
+        <AccessEditor value={access} onChange={setAccess} sites={sites} disabled={Boolean(busy)} />
+        {problem && <p className="text-xs text-amber-700 dark:text-amber-400">{problem}</p>}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-muted-foreground">
+            {how === 'password' ? 'Tell them the username and password yourself; the app sends no email.' : 'They choose their username and password. The link works once, for 7 days.'}
+          </p>
+          <Button type="submit" size="sm" className="h-8 shrink-0" disabled={Boolean(busy) || Boolean(problem)}>
+            {busy === 'add' || busy === 'invite' ? <Loader2 className="animate-spin" /> : <UserPlus />} {how === 'password' ? 'Add user' : 'Make invite link'}
+          </Button>
+        </div>
       </form>
     </Panel>
   );
@@ -182,6 +210,9 @@ export function UsersSection() {
   const [settingFor, setSettingFor] = useState(null);
   const [changingOwn, setChangingOwn] = useState(false);
   const [busy, setBusy] = useState(null);
+  const [editingAccess, setEditingAccess] = useState(null);
+  const { sites: siteList } = useSites();
+  const sites = siteList ?? [];
 
   const load = useCallback(async () => {
     try {
@@ -239,10 +270,13 @@ export function UsersSection() {
     <div className="space-y-4">
       <SettingsHeader section="users" description="Who can sign in, and what they can do" />
 
-      <AddPerson busy={busy} run={run} onLink={setLink} />
+      <AddPerson busy={busy} run={run} onLink={setLink} sites={sites} />
 
       <Panel>
-        <PanelHeader info="Viewers can look, editors can change things, approvers can also approve content for publishing, and admins manage keys and people." title={`People (${data.users.length})`} />
+        <PanelHeader
+          info="Each person gets a level per module (View, Edit, Approve, Manage) for all sites or chosen ones. A super admin has everything, including people, keys and sites."
+          title={`People (${data.users.length})`}
+        />
         <ul className="divide-y">
           {data.users.map((user) => {
             const me = user.id === actor?.id;
@@ -259,15 +293,12 @@ export function UsersSection() {
                     {user.locked && <span className="rounded bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-400">locked for now</span>}
                   </div>
                   <div className="text-xs text-muted-foreground">{user.lastSeenAt ? `Last seen ${timeAgo(user.lastSeenAt)}` : 'Not signed in yet'}{user.email ? ` · ${user.email}` : ''}</div>
+                  <div className="text-xs [overflow-wrap:anywhere]">{accessText(user.access, sites)}</div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <select aria-label={`Role of ${user.username}`} value={user.role} disabled={Boolean(busy)} onChange={(event) => run(`role-${user.id}`, () => api.updateUser(user.id, { role: event.target.value }), 'Role changed')} className={field}>
-                    {ROLES.map((role) => (
-                      <option key={role} value={role}>
-                        {role[0].toUpperCase() + role.slice(1)}
-                      </option>
-                    ))}
-                  </select>
+                  <Button size="sm" variant="outline" className="h-8" disabled={Boolean(busy) || me} title={me ? 'Another super admin changes yours' : undefined} onClick={() => setEditingAccess(user)}>
+                    <ShieldCheck className="size-3.5" /> Access
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -320,7 +351,7 @@ export function UsersSection() {
             {data.invites.map((entry) => (
               <li key={entry.id} className="flex items-center gap-2 px-4 py-2 text-[13px]">
                 <span className="min-w-0 flex-1 truncate">
-                  {entry.email ?? 'Someone'} as <span className="font-medium">{entry.role}</span>
+                  {entry.email ?? 'Someone'}: <span className="font-medium">{entry.access ? accessText(entry.access, sites) : entry.role === 'admin' ? 'Super admin' : entry.role}</span>
                   <span className="text-xs text-muted-foreground"> · by {entry.createdBy} · expires {new Date(entry.expiresAt).toLocaleDateString('en-IN')}</span>
                 </span>
                 <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" aria-label="Revoke invite" onClick={() => run(`revoke-${entry.id}`, () => api.revokeInvite(entry.id), 'Invite revoked')}>
@@ -334,6 +365,7 @@ export function UsersSection() {
 
       <LinkDialog link={link} onClose={() => setLink(null)} />
       <SetPasswordDialog user={settingFor} onClose={() => setSettingFor(null)} onSaved={load} />
+      <AccessDialog key={editingAccess?.id ?? 'none'} user={editingAccess} sites={sites} onClose={() => setEditingAccess(null)} onSaved={load} />
       <ChangePasswordDialog open={changingOwn} onClose={() => setChangingOwn(false)} />
     </div>
   );
