@@ -65,6 +65,7 @@ the same for another account (and makes it an admin); `-- --password=Temp-1234` 
 | fal.ai music model (AI-made background music for videos) | `FAL_MUSIC_MODEL` | Lyria 2 |
 | ElevenLabs API key (premium voice and background music) | `ELEVENLABS_API_KEY` | none |
 | Blog renderer ping address and token | `REVALIDATE_URL`, `REVALIDATE_TOKEN` | none (no ping) |
+| Panel sign-in (Settings → Users): the panel backend's API address, its shared secret (the one its AI calling routes use), and the site panel staff see | `PANEL_API_URL`, `PANEL_SECRET`, `PANEL_SITE_ID` | none (panel staff cannot sign in) |
 | Most pages per crawl | `CRAWLER_MAX_PAGES_LIMIT` | 200 |
 | Pages fetched at once | `CRAWLER_CONCURRENCY` | 3 |
 | Pause between fetches (ms) | `CRAWLER_DELAY_MS` | 250 |

@@ -7,6 +7,7 @@ import { recordEvent } from '../audit/index.js';
 import { decoyHash, hashPassword, hashToken, newToken, passwordProblem, verifyPassword } from './passwords.js';
 import { siteStore } from '../../store/siteStore.js';
 import { cleanAccess, resolveAccess, roleForAccess } from './access.js';
+import { panelAccess, panelConfigured, panelLogin, savePanelAccess } from './panel.js';
 import { abilities } from './policy.js';
 
 /**
@@ -37,6 +38,8 @@ export const publicUser = (user) =>
     // Modules × level × sites (access.js); `customAccess` is false for someone still on an old role
     access: resolveAccess(user),
     customAccess: Boolean(user.access),
+    // Signs in with the panel's email and password; the panel holds their modules (services/auth/panel.js)
+    fromPanel: Boolean(user.access?.panel),
     status: user.status,
     hasPassword: Boolean(user.passwordHash),
     mustChangePassword: Boolean(user.mustChangePassword),
@@ -126,7 +129,8 @@ export async function userFromSession(token) {
     await accountStore.deleteSession(hash);
     return null;
   }
-  const user = await accountStore.getUser(session.userId);
+  let user = await accountStore.getUser(session.userId);
+  if (user?.access?.panel && user.status === 'active') user = await refreshFromPanel(user);
   if (!user || user.status !== 'active') return null;
   if (now - new Date(session.lastSeenAt).getTime() > TOUCH_MS) {
     const seen = new Date(now).toISOString();
@@ -151,6 +155,8 @@ export async function endSession(token) {
  */
 export async function login({ username, password }, meta = {}) {
   const user = await accountStore.findUser(username ?? '');
+  // An email is a panel sign-in: usernames here never contain @
+  if (!user && String(username ?? '').includes('@') && panelConfigured()) return panelSignIn(String(username).trim(), String(password ?? ''), meta);
   const refused = new HttpError(401, 'Wrong username or password.');
   if (!user || !user.passwordHash || user.status !== 'active') {
     await verifyPassword(String(password ?? ''), await decoyHash());
@@ -169,6 +175,94 @@ export async function login({ username, password }, meta = {}) {
   const token = await startSession(user, meta);
   recordEvent({ actor: actorFor(user), action: 'auth.login', entityType: 'user', entityId: user.id, summary: `Signed in`, details: { ip: meta.ip ?? null } });
   return { user: publicUser(user), token };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Panel staff (services/auth/panel.js)
+
+const PANEL_SYNC_MS = 60 * 60_000;
+const syncing = new Map();
+
+/** The RankScope user for a panel user id, or null. A handful of users, so a scan is fine. */
+async function panelUser(panelId) {
+  return (await accountStore.listUsers()).find((user) => String(user.access?.panel?.id) === String(panelId)) ?? null;
+}
+
+/**
+ * Signs a panel user in with their panel email and password. Their RankScope account is made at the first
+ * sign-in (username panel-<id>, no password of its own) and its modules follow the panel's at every sign-in.
+ * Sites stay as a super admin set them; a new account gets the panel's site (`panel.siteId`).
+ */
+async function panelSignIn(email, password, meta) {
+  const checked = await panelLogin(email, password);
+  if (!checked.ok) {
+    if (checked.code === 'wrong') {
+      await verifyPassword(password, await decoyHash());
+      throw new HttpError(401, 'Wrong username or password.');
+    }
+    if (checked.code === 'no_access' || checked.code === 'inactive') {
+      const known = await panelUserByEmail(email);
+      if (known && known.status === 'active' && known.role !== 'admin') await accountStore.updateUser(known.id, { status: 'disabled' });
+    }
+    throw new HttpError(checked.code === 'unreachable' ? 503 : 403, checked.message);
+  }
+  const now = new Date().toISOString();
+  const existing = await panelUser(checked.user.id);
+  const panel = { id: checked.user.id, syncedAt: now };
+  let user;
+  if (existing) {
+    const keepsAdmin = existing.role === 'admin';
+    const access = { modules: checked.modules, sites: existing.access?.sites ?? null, panel };
+    user = await accountStore.updateUser(existing.id, {
+      access,
+      role: keepsAdmin ? 'admin' : roleForAccess(access),
+      displayName: cleanText(checked.user.name, 120) ?? existing.displayName,
+      email: cleanText(checked.user.email, 255) ?? existing.email,
+      status: 'active',
+      failedLogins: 0,
+      lockedUntil: null,
+    });
+  } else {
+    const access = { modules: checked.modules, sites: config.panel.siteId ? [config.panel.siteId] : null, panel };
+    const taken = await accountStore.findUser(`panel-${checked.user.id}`);
+    if (taken) throw new HttpError(409, 'A RankScope account already uses this panel user\'s name. Ask a super admin.');
+    user = await accountStore.createUser({ username: `panel-${checked.user.id}`, displayName: cleanText(checked.user.name, 120), email: cleanText(checked.user.email, 255), role: roleForAccess(access), access, passwordHash: null });
+    recordEvent({ actor: { type: 'system', name: 'auth' }, action: 'auth.panel.user', entityType: 'user', entityId: user.id, summary: `Made a RankScope account for panel user ${checked.user.name ?? checked.user.id}` });
+  }
+  const token = await startSession(user, meta);
+  recordEvent({ actor: actorFor(user), action: 'auth.login', entityType: 'user', entityId: user.id, summary: 'Signed in with the panel', details: { ip: meta.ip ?? null } });
+  return { user: publicUser(user), token };
+}
+
+async function panelUserByEmail(email) {
+  const address = String(email).trim().toLowerCase();
+  return (await accountStore.listUsers()).find((user) => user.access?.panel && String(user.email ?? '').toLowerCase() === address) ?? null;
+}
+
+/**
+ * A panel user's modules read again when the last read is over an hour old. Switched off in the panel (inactive,
+ * or no RankScope module left) means disabled here, so their sessions stop; signing in again re-checks. When the
+ * panel cannot be asked, what they had stays. One read at a time per person.
+ */
+async function refreshFromPanel(user) {
+  const syncedAt = new Date(user.access.panel.syncedAt ?? 0).getTime();
+  if (Date.now() - syncedAt < PANEL_SYNC_MS || !panelConfigured()) return user;
+  if (!syncing.has(user.id)) {
+    syncing.set(
+      user.id,
+      (async () => {
+        const state = await panelAccess(user.access.panel.id);
+        if (!state) return user;
+        const panel = { ...user.access.panel, syncedAt: new Date().toISOString() };
+        if (user.role === 'admin') return accountStore.updateUser(user.id, { access: { ...user.access, panel } });
+        const access = { ...user.access, modules: state.modules, panel };
+        const off = !state.active || !Object.keys(state.modules).length;
+        if (off) recordEvent({ actor: { type: 'system', name: 'auth' }, action: 'auth.panel.off', entityType: 'user', entityId: user.id, summary: `"${user.username}" lost RankScope access in the panel and was signed out` });
+        return accountStore.updateUser(user.id, { access, role: roleForAccess(access), ...(off ? { status: 'disabled' } : {}) });
+      })().finally(() => syncing.delete(user.id)),
+    );
+  }
+  return syncing.get(user.id);
 }
 
 /**
@@ -258,6 +352,7 @@ export async function createInvite(actor, { role = 'editor', access = null, emai
 export async function createReset(actor, userId, base) {
   const user = await accountStore.getUser(userId);
   if (!user) throw new HttpError(404, 'User not found');
+  if (user.access?.panel) throw new HttpError(409, 'This person signs in with their panel password. Reset it in the panel.');
   const { token, hash } = newToken();
   const now = new Date();
   await accountStore.createInvite({ tokenHash: hash, kind: 'reset', userId: user.id, email: user.email, role: user.role, createdBy: actor.username, createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + LINK_DAYS.reset * DAY_MS).toISOString() });
@@ -328,6 +423,11 @@ export async function updateUser(actor, userId, body = {}) {
     const given = await accessFrom(body, user.role);
     patch.role = given.role;
     patch.access = given.access;
+    if (user.access?.panel) {
+      // The panel holds a panel user's modules: it is written there first, so both show the same
+      if (given.access) await savePanelAccess(user.access.panel.id, given.access.modules);
+      patch.access = { ...(given.access ?? user.access), panel: { ...user.access.panel, syncedAt: new Date().toISOString() } };
+    }
   }
   if (body.status !== undefined) {
     if (!['active', 'disabled'].includes(body.status)) throw new HttpError(400, 'Status is active or disabled.');
@@ -377,6 +477,7 @@ export async function setUserPassword(actor, userId, { password } = {}) {
   const user = await accountStore.getUser(userId);
   if (!user) throw new HttpError(404, 'User not found');
   if (userId === actor.id) throw new HttpError(409, 'Use "Change password" on your own row: it asks for your current password.');
+  if (user.access?.panel) throw new HttpError(409, 'This person signs in with their panel password. Change it in the panel.');
   checkPassword(password);
   await accountStore.updateUser(userId, { passwordHash: await hashPassword(password), passwordChangedAt: new Date().toISOString(), mustChangePassword: false, failedLogins: 0, lockedUntil: null });
   await accountStore.deleteSessionsFor(userId);

@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ChangePasswordDialog } from '@/components/auth/AuthScreens';
 import { AccessEditor, accessBody, accessProblem, accessText, editableAccess, NEW_ACCESS } from '@/components/settings/AccessEditor';
 import { useSites } from '@/hooks/useSites';
+import { SectionGroups } from '@/pages/AppSettingsPage';
 import { Panel, PanelHeader } from '@/components/shell';
 import { SettingsHeader } from '@/components/settings/SettingsHeader';
 import { EmptyState } from '@/components/shared';
@@ -117,7 +118,10 @@ function AccessDialog({ user, sites, onClose, onSaved }) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Access for {user?.displayName || user?.username}</DialogTitle>
-          <DialogDescription>What they can open and do. It applies from their next click; nobody is signed out.</DialogDescription>
+          <DialogDescription>
+            What they can open and do. It applies from their next click; nobody is signed out.
+            {user?.fromPanel ? ' They sign in with the panel, so their modules are saved to the panel too (super admin stays here).' : ''}
+          </DialogDescription>
         </DialogHeader>
         <AccessEditor value={value} onChange={setValue} sites={sites} disabled={busy} />
         {problem && <p className="text-xs text-amber-700 dark:text-amber-400">{problem}</p>}
@@ -288,9 +292,10 @@ export function UsersSection() {
                     <span className="text-xs text-muted-foreground">@{user.username}</span>
                     {me && <span className="rounded bg-primary/10 px-1.5 text-[10px] text-primary">you</span>}
                     {user.status === 'disabled' && <span className="rounded bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-400">disabled</span>}
-                    {!user.hasPassword && <span className="rounded bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-400">no password yet</span>}
+                    {!user.hasPassword && !user.fromPanel && <span className="rounded bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-400">no password yet</span>}
                     {user.hasPassword && user.mustChangePassword && <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">default password: not changed yet</span>}
                     {user.locked && <span className="rounded bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-400">locked for now</span>}
+                    {user.fromPanel && <span className="rounded bg-violet-500/10 px-1.5 text-[10px] text-violet-700 dark:text-violet-300">panel sign-in</span>}
                   </div>
                   <div className="text-xs text-muted-foreground">{user.lastSeenAt ? `Last seen ${timeAgo(user.lastSeenAt)}` : 'Not signed in yet'}{user.email ? ` · ${user.email}` : ''}</div>
                   <div className="text-xs [overflow-wrap:anywhere]">{accessText(user.access, sites)}</div>
@@ -299,7 +304,8 @@ export function UsersSection() {
                   <Button size="sm" variant="outline" className="h-8" disabled={Boolean(busy) || me} title={me ? 'Another super admin changes yours' : undefined} onClick={() => setEditingAccess(user)}>
                     <ShieldCheck className="size-3.5" /> Access
                   </Button>
-                  <Button
+                  {/* A panel user's password is the panel's: no reset link or set password here */}
+                  {!user.fromPanel && <Button
                     size="sm"
                     variant="outline"
                     className="h-8"
@@ -312,7 +318,7 @@ export function UsersSection() {
                     }}
                   >
                     <Link2 className="size-3.5" /> Reset link
-                  </Button>
+                  </Button>}
                   {me && (
                     <Button size="sm" variant="outline" className="h-8" disabled={Boolean(busy)} title="Asks for your current password" onClick={() => setChangingOwn(true)}>
                       <KeyRound className="size-3.5" /> Change password
@@ -320,9 +326,11 @@ export function UsersSection() {
                   )}
                   {!me && (
                     <>
-                      <Button size="sm" variant="outline" className="h-8" disabled={Boolean(busy)} title="Set a new password for them now" onClick={() => setSettingFor(user)}>
-                        <KeyRound className="size-3.5" /> Set password
-                      </Button>
+                      {!user.fromPanel && (
+                        <Button size="sm" variant="outline" className="h-8" disabled={Boolean(busy)} title="Set a new password for them now" onClick={() => setSettingFor(user)}>
+                          <KeyRound className="size-3.5" /> Set password
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" className="h-8" disabled={Boolean(busy)} title="End every session this person has" onClick={() => run(`out-${user.id}`, () => api.signOutUser(user.id), 'Signed out everywhere')}>
                         <LogOut className="size-3.5" /> Sign out
                       </Button>
@@ -362,6 +370,9 @@ export function UsersSection() {
           </ul>
         </Panel>
       )}
+
+      {/* Panel staff sign in with their panel email and password (Settings group "panel") */}
+      <SectionGroups section="users" />
 
       <LinkDialog link={link} onClose={() => setLink(null)} />
       <SetPasswordDialog user={settingFor} onClose={() => setSettingFor(null)} onSaved={load} />
