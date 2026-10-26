@@ -29,6 +29,7 @@ import { ensureDisclaimers, finishPiece, titleOf, writePiece } from './engine.js
 import { listSpecs, specFor } from './platforms.js';
 import { bodyFromText } from '../tools/rewrite.js';
 import { blendPicks } from '../planning/blend.js';
+import { pieceKeywords } from './keywords.js';
 
 /**
  * The content engine as a service: what gets written, from what, and what happens to it after.
@@ -298,6 +299,8 @@ async function runJob({ siteId, contentId, actor, previousStatus = null }) {
       ...CLEAR_APPROVAL,
       // ...and the media agent starts again on it (its attempts belonged to the old version)
       mediaAgent: null,
+      // The Manual tab's prompts follow the rewrite (written again below): marked meanwhile, so the tab says so
+      ...(row.manualPrompts && spec.route !== 'draft' ? { manualPrompts: { ...row.manualPrompts, refreshing: true } } : {}),
       costUsd: Number(((row.costUsd ?? 0) + (result.costUsd ?? 0)).toFixed(5)) || null,
       profileVersion: brand.profile.version ?? null,
       version,
@@ -330,6 +333,17 @@ async function runJob({ siteId, contentId, actor, previousStatus = null }) {
     logger.info(`Content: ${site.domain} ${spec.label} "${result.title}" — quality ${result.quality.score}${result.costUsd ? `, ${result.costUsd.toFixed(4)}` : ''}`);
     // The media agent makes its pictures or video next (loaded here: it builds on this module)
     if (spec.route !== 'draft' && result.status === 'pending_approval') import('../media/auto.js').then(({ autoMedia }) => autoMedia(site, contentId)).catch(() => {});
+    // A piece that had Manual prompts gets them again for the new version (the user, 2026-10-26: rewritten from 8 scenes
+    // to 5, the tab still showed 8); one AI call, ~1–2¢, only for a piece someone already made prompts for
+    if (row.manualPrompts && spec.route !== 'draft') {
+      import('../media/manual.js')
+        .then(({ writeManualPrompts }) => writeManualPrompts(site, contentId, actor))
+        .catch(async (err) => {
+          logger.warn(`Manual prompts for ${contentId} after the rewrite: ${err.message}`);
+          const latest = await contentStore.items.get(siteId, contentId).catch(() => null);
+          if (latest?.manualPrompts?.refreshing) await contentStore.items.update(siteId, contentId, { manualPrompts: { ...latest.manualPrompts, refreshing: false } }).catch(() => {});
+        });
+    }
   } catch (err) {
     const { message } = describeProviderError(err);
     await contentStore.items.update(siteId, contentId, {
@@ -1071,6 +1085,8 @@ export async function getContent(site, id) {
     hash: contentHash(row),
     // Reach signals, measured by code on every view (free); the keyword is the last final check's
     reach: spec?.route === 'social' && row.body ? reachScore({ spec, body: row.body, keyword: row.quality?.reach?.keywords?.[0] ?? null }) : null,
+    // Keyword density of the copy (code, free), around the final check's keyword or the search phrase it was planned from
+    keywords: row.text ? pieceKeywords(row.text, { focus: row.quality?.reach?.keywords?.[0] ?? keywordsFor(row.brief ?? {})[0] ?? null }) : null,
     approvalHolds: approvalHolds(row),
     approvals,
     attempts: attempts

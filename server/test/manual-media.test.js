@@ -126,6 +126,18 @@ describe('the Manual tab (memory stores, stubbed AI, headless Chrome)', () => {
     answer = { look: 'Warm home', images: [], scenes: [{ number: 1, prompt: 'A new take on scene one.' }, { number: 2, prompt: 'A new take on scene two.' }] };
     const rewritten = await writeManualPrompts(site, reel.id, person);
     assert.equal(rewritten.manualPrompts.items[0].scenes[0].clip.url, clip.url, 'writing the prompts again keeps the clip');
+    assert.equal(rewritten.manualPrompts.setAside, undefined);
+
+    // The piece is rewritten and scene 1 now shows something else: its old clip is set aside, and the tab says so
+    await contentStore.items.update(site.id, reel.id, { body: { caption: 'x', scenes: [{ seconds: 4, visual: 'A family packing the car', voiceover: 'Before you travel, check your cover.' }, { seconds: 5, visual: 'A quiet room', voiceover: 'Make a safe corner.' }] } });
+    const changed = await writeManualPrompts(site, reel.id, person);
+    assert.equal(changed.manualPrompts.items[0].scenes[0].clip, undefined, 'a clip for a changed scene does not carry over');
+    assert.equal(changed.manualPrompts.setAside, 1);
+
+    // Put back on the unchanged script, the clip can be removed as usual
+    await contentStore.items.update(site.id, reel.id, { body: { caption: 'x', scenes: [{ seconds: 4, visual: 'A dog at the door', voiceover: 'Diwali is loud.' }, { seconds: 5, visual: 'A quiet room', voiceover: 'Make a safe corner.' }] } });
+    await writeManualPrompts(site, reel.id, person);
+    await uploadSceneClip(site, reel.id, 1, person, upload);
     assert.equal((await removeSceneClip(site, reel.id, 1, person)).manualPrompts.items[0].scenes[0].clip, null);
   });
 

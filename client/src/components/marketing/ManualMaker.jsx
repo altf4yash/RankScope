@@ -18,9 +18,17 @@ export function ManualMaker({ siteId, content, editable, onChanged }) {
   const prompts = content.manualPrompts;
   const [writing, setWriting] = useState(false);
   const blocked = useBlockedReason('write');
-  const stale = prompts && prompts.version !== content.version;
-  const pictures = (prompts?.items ?? []).filter((item) => item.kind !== 'video');
-  const video = (prompts?.items ?? []).find((item) => item.kind === 'video');
+  const refreshing = Boolean(prompts?.refreshing);
+  const stale = prompts && !refreshing && prompts.version !== content.version;
+  const pictures = refreshing ? [] : (prompts?.items ?? []).filter((item) => item.kind !== 'video');
+  const video = refreshing ? null : (prompts?.items ?? []).find((item) => item.kind === 'video');
+
+  // After a rewrite the server writes the prompts again for the new version: follow it until they are there
+  useEffect(() => {
+    if (!refreshing) return undefined;
+    const timer = setInterval(onChanged, 4000);
+    return () => clearInterval(timer);
+  }, [refreshing, onChanged]);
 
   const write = async () => {
     setWriting(true);
@@ -60,15 +68,26 @@ export function ManualMaker({ siteId, content, editable, onChanged }) {
           </Button>
           <p className="text-[11px] text-muted-foreground">About 1–2¢ of AI, once. They are kept with this piece.</p>
         </div>
+      ) : refreshing ? (
+        <div className="flex items-center gap-2 rounded-lg border border-dashed p-4 text-[13px] text-muted-foreground">
+          <Loader2 className="size-4 shrink-0 animate-spin" /> The piece was rewritten: writing the prompts again for the new version…
+        </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>
-            Prompts written {timeAgo(prompts.at)}
-            {stale && <span className="ml-1 text-amber-700 dark:text-amber-400">· for version {prompts.version}; the piece has changed since</span>}
-          </span>
-          <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" needs="write" disabled={writing} onClick={write}>
-            {writing ? <Loader2 className="animate-spin" /> : <Sparkles />} Write them again
-          </Button>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              Prompts written {timeAgo(prompts.at)}
+              {stale && <span className="ml-1 text-amber-700 dark:text-amber-400">· for version {prompts.version}; the piece has changed since</span>}
+            </span>
+            <Button size="sm" variant="ghost" className="h-7 text-muted-foreground" needs="write" disabled={writing} onClick={write}>
+              {writing ? <Loader2 className="animate-spin" /> : <Sparkles />} Write them again
+            </Button>
+          </div>
+          {prompts.setAside > 0 && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              {prompts.setAside} of your clips were for scenes the rewrite changed, so they were set aside: upload new clips for those scenes.
+            </p>
+          )}
         </div>
       )}
 

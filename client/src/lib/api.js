@@ -365,6 +365,8 @@ export const api = {
   deleteLink: (id, linkId) => request(`/sites/${id}/marketing/links/${linkId}`, { method: 'DELETE' }),
   checkLink: (id, linkId) => request(`/sites/${id}/marketing/links/${linkId}/check`, { method: 'POST' }).then((data) => data.link),
   marketingDashboard: (id) => request(`/sites/${id}/marketing/dashboard`),
+  /** Paid ads: `{ tools, suggestions, measured }`, decided by code from the site's own numbers */
+  paidAds: (id) => request(`/sites/${id}/marketing/dashboard/ads`),
   saveMarketingTargets: (id, body) => request(`/sites/${id}/marketing/dashboard/targets`, { method: 'PUT', body: JSON.stringify(body) }).then((data) => data.targets),
   collectMarketingResults: (id) => request(`/sites/${id}/marketing/dashboard/collect`, { method: 'POST' }),
   marketingLearning: (id) => request(`/sites/${id}/marketing/learning`),

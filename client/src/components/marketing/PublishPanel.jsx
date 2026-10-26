@@ -347,7 +347,7 @@ function PostedForm({ siteId, content, deliveryId = null, onDone }) {
  *
  * @param {object} props `{ siteId, view, onChanged }` — `view` is `GET /content/:id` (content, hash, channel…)
  */
-export function WorkflowPanel({ siteId, view, onChanged }) {
+export function WorkflowPanel({ siteId, view, onChanged, onRemoved = null }) {
   const { content, channel } = view;
   const { can, actor } = useAuth();
   const mayApprove = can('approve');
@@ -356,14 +356,16 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
   const [busy, setBusy] = useState(null);
   const isArticle = view.spec?.route === 'draft';
 
-  const run = async (name, work, success) => {
+  const run = async (name, work, success, { removed = false } = {}) => {
     setBusy(name);
     try {
       await work();
       if (success) toast.success(success);
       setRejecting(false);
       setNote('');
-      onChanged();
+      // A rejected piece is deleted: the dialog closes rather than reloading it
+      if (removed && onRemoved) onRemoved();
+      else onChanged();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -422,8 +424,8 @@ export function WorkflowPanel({ siteId, view, onChanged }) {
           ) : rejecting ? (
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input autoFocus aria-label="Why it is rejected" placeholder="Why, so whoever picks it up knows what to change" value={note} onChange={(event) => setNote(event.target.value)} className="h-8 text-[13px]" />
-              <Button size="sm" variant="destructive" needs="approve" disabled={Boolean(busy) || !note.trim()} onClick={() => run('reject', () => api.rejectContent(siteId, content.id, { note }), 'Rejected')}>
-                {busy === 'reject' ? <Loader2 className="animate-spin" /> : <X />} Reject
+              <Button size="sm" variant="destructive" needs="approve" disabled={Boolean(busy) || !note.trim()} onClick={() => run('reject', () => api.rejectContent(siteId, content.id, { note }), 'Rejected and deleted', { removed: true })}>
+                {busy === 'reject' ? <Loader2 className="animate-spin" /> : <X />} Reject and delete
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>
                 Cancel
