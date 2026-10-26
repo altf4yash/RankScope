@@ -173,7 +173,7 @@ export async function callingStatus(site) {
     automationStore.get(site.id),
     n8nConnection(site),
     callingStore.knowledge.find({ siteId: site.id }, { fields: ['id', 'source', 'enabled', 'createdAt', 'jobId'] }),
-    callingStore.calls.find({ siteId: site.id }, { fields: ['id', 'status', 'createdAt'] }),
+    callingStore.calls.find({ siteId: site.id }, { fields: ['id', 'status', 'createdAt', 'flags'] }),
   ]);
   const enabledPassages = passages.filter((passage) => passage.enabled !== false);
   const missing = [
@@ -214,6 +214,8 @@ export async function callingStatus(site) {
       builtAt: passages.filter((passage) => passage.source === 'crawl').map((passage) => passage.createdAt).sort().at(-1) ?? null,
     },
     week: Object.fromEntries(['completed', 'missed', 'scheduled', 'failed', 'skipped', 'unknown'].map((status) => [status, week.filter((call) => call.status === status).length])),
+    // Calls whose transcript the checks flagged (every call, not only a loaded page)
+    flagged: calls.filter((call) => call.flags?.length).length,
     hooks: hookUrls(site),
     profile,
   };
@@ -224,9 +226,39 @@ export async function callingStatus(site) {
 
 const byNewest = (a, b) => String(b.createdAt).localeCompare(String(a.createdAt));
 
-export async function listCalls(site, { limit = 100, status = null } = {}) {
-  const rows = await callingStore.calls.find({ siteId: site.id, ...(status ? { status } : {}) });
-  return rows.sort(byNewest).slice(0, limit);
+/** The columns a search reads for every call: no transcripts or attempts, so thousands of queued leads stay cheap. */
+const SEARCH_FIELDS = ['id', 'siteId', 'name', 'phone', 'category', 'status', 'outcome', 'enquiryRef', 'createdAt'];
+export const CALLS_PAGE_SIZES = [25, 50, 100];
+
+/**
+ * Does a call match what was typed? Words match the name, category, outcome or panel reference; digits
+ * (3 or more) match anywhere in the number, so "98765" or the last four digits find it. Pure.
+ */
+export function callMatches(call, query) {
+  const text = String(query ?? '').trim().toLowerCase();
+  if (!text) return true;
+  const digits = text.replace(/\D/g, '');
+  if (digits.length >= 3 && digits.length === text.replace(/[\s+-]/g, '').length) return String(call.phone ?? '').includes(digits);
+  const haystack = [call.name, call.category, call.outcome, call.enquiryRef].filter(Boolean).join(' ').toLowerCase();
+  return text.split(/\s+/).every((word) => haystack.includes(word));
+}
+
+/**
+ * One page of calls, newest first: `{ calls, total, page, pageSize, counts }`. `counts` is per status for the
+ * same search, so the filter chips say how many each holds. Only the page's calls are read in full.
+ */
+export async function listCalls(site, { status = null, q = '', page = 1, pageSize = 50 } = {}) {
+  const size = CALLS_PAGE_SIZES.includes(Number(pageSize)) ? Number(pageSize) : 50;
+  const found = (await callingStore.calls.find({ siteId: site.id }, { fields: SEARCH_FIELDS })).filter((call) => callMatches(call, q));
+  const counts = { all: found.length };
+  for (const call of found) counts[call.status] = (counts[call.status] ?? 0) + 1;
+  const matching = (status ? found.filter((call) => call.status === status) : found).sort(byNewest);
+  const pages = Math.max(1, Math.ceil(matching.length / size));
+  const current = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages);
+  const ids = matching.slice((current - 1) * size, current * size).map((call) => call.id);
+  const full = ids.length ? await callingStore.calls.find({ siteId: site.id, id: ids }) : [];
+  const byId = new Map(full.map((call) => [call.id, call]));
+  return { calls: ids.map((id) => byId.get(id)).filter(Boolean), total: matching.length, page: current, pageSize: size, counts };
 }
 
 export async function getCall(site, id) {

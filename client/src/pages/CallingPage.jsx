@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Download, Headphones, Loader2, Pencil, Phone, PhoneCall, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { confirmAction } from '@/components/confirm';
 import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
+import { Pager, rangeLabel } from '@/components/marketing/TrackerKit';
 import { useSites } from '@/hooks/useSites';
 import { useAuth, useBlockedReason } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -188,18 +189,24 @@ function SiteCalling({ siteId, sites }) {
   const [testOpen, setTestOpen] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [callbacks, setCallbacks] = useState([]);
+  // Which page of calls is shown: the status chip, the search and the page (thousands of leads can be queued)
+  const [query, setQuery] = useState({ status: '', q: '', page: 1, pageSize: 50 });
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  // Any change but the page itself starts again from page 1
+  const changeQuery = useCallback((patch) => setQuery((current) => ({ ...current, page: 1, ...patch })), []);
 
   const load = useCallback(async () => {
     try {
       const [next, list, proposed, booked] = await Promise.all([
         api.calling(siteId),
-        api.callingCalls(siteId),
+        api.callingCalls(siteId, queryRef.current),
         // The review agent's suggestions and the advisor callbacks; the page still works if they cannot be read
         api.callingSuggestions(siteId).catch(() => ({ suggestions: [] })),
         api.callingCallbacks(siteId).catch(() => ({ callbacks: [] })),
       ]);
       setStatus(next);
-      setCalls(list.calls);
+      setCalls(list);
       setSuggestions(proposed.suggestions ?? []);
       setCallbacks(booked.callbacks ?? []);
       setError(null);
@@ -212,6 +219,23 @@ function SiteCalling({ siteId, sites }) {
     remember(siteId);
     load();
   }, [siteId, load]);
+
+  // A new search, chip or page reads only the calls again
+  const firstQuery = useRef(true);
+  useEffect(() => {
+    if (firstQuery.current) {
+      firstQuery.current = false;
+      return;
+    }
+    let live = true;
+    api
+      .callingCalls(siteId, query)
+      .then((list) => live && setCalls(list))
+      .catch((err) => live && toast.error(err.message));
+    return () => {
+      live = false;
+    };
+  }, [siteId, query]);
 
   // Sync: resend every recent panel remark that has not arrived, then reload what the page shows
   const [syncing, setSyncing] = useState(false);
@@ -286,7 +310,7 @@ function SiteCalling({ siteId, sites }) {
     );
   }
 
-  const flagged = calls.filter((call) => call.flags?.length).length;
+  const flagged = status.flagged ?? 0;
   const openSuggestions = suggestions.filter((item) => item.status === 'open').length;
 
   return (
@@ -316,7 +340,7 @@ function SiteCalling({ siteId, sites }) {
 
       <div className="flex flex-wrap items-center gap-1.5" role="tablist">
         {[
-          ['calls', `Calls (${calls.length})`],
+          ['calls', `Calls (${calls.counts.all})`],
           ['suggestions', 'Suggestions'],
           ['knowledge', `Knowledge (${status.knowledge.total})`],
           ['settings', 'Settings'],
@@ -338,7 +362,7 @@ function SiteCalling({ siteId, sites }) {
         ))}
       </div>
 
-      {tab === 'calls' && <CallsTab siteId={siteId} calls={calls} callbacks={callbacks} onChange={load} />}
+      {tab === 'calls' && <CallsTab siteId={siteId} list={calls} query={query} onQuery={changeQuery} callbacks={callbacks} onChange={load} />}
       {tab === 'suggestions' && <SuggestionsTab siteId={siteId} suggestions={suggestions} calls={calls} purposes={status.profile?.purposes ?? []} onChange={load} />}
       {tab === 'knowledge' && <KnowledgeTab siteId={siteId} onChange={load} />}
       {tab === 'settings' && <SettingsTab siteId={siteId} profile={status.profile} maleVoiceSet={status.maleVoice} onSaved={load} />}
@@ -386,12 +410,20 @@ function SetupNeeded({ status, siteId }) {
 // ---------------------------------------------------------------------------------------------------
 // Calls
 
-function CallsTab({ siteId, calls, callbacks = [], onChange }) {
-  const [filter, setFilter] = useState('all');
+function CallsTab({ siteId, list, query, onQuery, callbacks = [], onChange }) {
+  const { calls, total, page, pageSize, counts } = list;
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(null);
   const [listening, setListening] = useState(null);
-  const rows = useMemo(() => calls.filter((call) => filter === 'all' || call.status === filter), [calls, filter]);
+  // The search box is typed into freely; the list is asked for once typing pauses
+  const [typed, setTyped] = useState(query.q);
+  useEffect(() => {
+    if (typed.trim() === query.q) return undefined;
+    const timer = setTimeout(() => onQuery({ q: typed.trim() }), 350);
+    return () => clearTimeout(timer);
+  }, [typed, query.q, onQuery]);
+  const rows = calls;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
   const listened = calls.find((call) => call.id === listening) ?? null;
   // The advisor callback a call led to (newest first from the server, so the first match is the latest)
   const callbackOf = (call) => callbacks.find((item) => item.callId === call.id) ?? null;
@@ -448,7 +480,7 @@ function CallsTab({ siteId, calls, callbacks = [], onChange }) {
     }
   };
 
-  if (!calls.length) {
+  if (!counts.all && !query.q) {
     return (
       <EmptyState
         icon={PhoneCall}
@@ -458,24 +490,33 @@ function CallsTab({ siteId, calls, callbacks = [], onChange }) {
     );
   }
 
+  const filter = query.status || 'all';
   return (
     <Panel>
       <PanelHeader
         title="Calls"
         description="Newest first. Open a call for its transcript, the checks and the follow-ups."
       />
-      <div className="flex flex-wrap gap-1 px-4 pb-2">
-        {FILTERS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            onClick={() => setFilter(name)}
-            className={cn('rounded px-2 py-0.5 text-xs', filter === name ? 'bg-muted font-medium' : 'text-muted-foreground hover:text-foreground')}
-          >
-            {name === 'all' ? 'All' : STATUS[name].label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2 px-4 pb-2">
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Search name, number, category" className="h-8 pl-8 text-[13px]" aria-label="Search calls" />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {FILTERS.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => onQuery({ status: name === 'all' ? '' : name })}
+              className={cn('rounded px-2 py-0.5 text-xs', filter === name ? 'bg-muted font-medium' : 'text-muted-foreground hover:text-foreground')}
+            >
+              {name === 'all' ? 'All' : STATUS[name].label}
+              <span className="ml-1 text-muted-foreground">{counts[name] ?? 0}</span>
+            </button>
+          ))}
+        </div>
       </div>
+      {!rows.length && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">No calls match{query.q ? ` "${query.q}"` : ''}.</p>}
       <DataTable>
         <thead>
           <tr>
@@ -557,6 +598,20 @@ function CallsTab({ siteId, calls, callbacks = [], onChange }) {
           ))}
         </tbody>
       </DataTable>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
+        <span>{rangeLabel(page, pageSize, total)}</span>
+        <label className="flex items-center gap-1.5">
+          Rows
+          <select value={pageSize} onChange={(event) => onQuery({ pageSize: Number(event.target.value) })} className="h-7 rounded-md border bg-background px-1.5 text-xs text-foreground">
+            {[25, 50, 100].map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <Pager page={page} pages={pages} onPage={(next) => onQuery({ page: next })} />
       <CallMediaDialog
         key={listened?.id ?? 'none'}
         call={listened}
