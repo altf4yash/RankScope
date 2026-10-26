@@ -23,7 +23,9 @@ import {
   followupMessages,
   freeLines,
   withinHours,
+  nextOpening,
   normalizePhone,
+  OPEN_STATUSES,
   OUTCOMES,
   parseEnquiry,
   parseProfile,
@@ -464,6 +466,7 @@ export async function receiveSmartflo(site, body) {
   const { patch, followup } = afterHangup(call, event, profile, now());
   const updated = await callingStore.calls.update(site.id, call.id, patch);
   if (followup) await sendFollowups(site, updated, profile);
+  if (updated.status === 'missed') await sendRemark(site, updated);
   nextInLine(site);
   return { matched: true, callId: call.id, status: updated.status, followup };
 }
@@ -572,6 +575,78 @@ export async function callNow(site, id) {
   if (!['scheduled', 'failed', 'unknown', 'missed'].includes(call.status)) throw new HttpError(409, `This call is ${call.status}; it cannot be dialled now.`);
   const ready = call.status === 'scheduled' ? call : await callingStore.calls.update(site.id, call.id, { status: 'scheduled', maxAttempts: Math.max(call.maxAttempts ?? 1, (call.attemptCount ?? 0) + 1) });
   return placeAttempt(site, ready);
+}
+
+/**
+ * "Call with the AI agent" on one enquiry in the panel (its backend asks, with the site's n8n secret). A
+ * person chose this lead, so the site's categories do not filter it, but the master switch and calling
+ * hours still apply: outside hours it is booked for the next opening and says when. A call already waiting
+ * for this enquiry or number is rung now instead of making a second; one ringing or in progress is left alone.
+ * Returns `{ placed, scheduledAt?, reason?, callId }` in words the panel shows as they are.
+ */
+export async function callFromPanel(site, body = {}) {
+  const parsed = parseEnquiry(body);
+  if (parsed.error) throw new HttpError(400, parsed.error);
+  const { enquiry } = parsed;
+  const phone = normalizePhone(enquiry.phone);
+  if (!phone) throw new HttpError(400, 'This enquiry has no valid Indian mobile number.');
+  const requestedBy = String(body.requested_by ?? '').trim().slice(0, 100) || null;
+  if (!(await isCallingEnabled(site))) return { placed: false, reason: 'AI calling is switched off in RankScope (Settings → Automation → AI calling).' };
+
+  const open = (await callingStore.calls.find({ siteId: site.id, status: OPEN_STATUSES }, { fields: ['id', 'status', 'phone', 'enquiryRef', 'nextAttemptAt'] }))
+    .find((call) => (enquiry.enquiryRef && call.enquiryRef === enquiry.enquiryRef) || call.phone === phone);
+  if (open && open.status !== 'scheduled') return { placed: false, callId: open.id, reason: 'The AI agent is already on a call with this number.' };
+
+  const profile = await getProfile(site);
+  if (!withinHours(profile, now())) {
+    const at = nextOpening(resolveProfile(profile), now());
+    if (open) return { placed: false, callId: open.id, scheduledAt: open.nextAttemptAt ?? at, reason: 'Outside calling hours: it is already booked for the next opening.' };
+    const call = await callingStore.calls.insert(panelCall(site, enquiry, phone, profile, at, requestedBy));
+    return { placed: false, callId: call.id, scheduledAt: at, reason: 'Outside calling hours: booked for the next opening.' };
+  }
+  if (open) return { ...(await callNow(site, open.id)), callId: open.id };
+  const call = await callingStore.calls.insert(panelCall(site, enquiry, phone, profile, now().toISOString(), requestedBy));
+  return { ...(await placeAttempt(site, call, profile)), callId: call.id };
+}
+
+/** A call a person started from the panel: an advisor's lead (`source: agent`), its reference the person. */
+function panelCall(site, enquiry, phone, profile, at, requestedBy = null) {
+  return {
+    siteId: site.id,
+    enquiryRef: enquiry.enquiryRef,
+    source: 'panel',
+    direction: 'outbound',
+    name: enquiry.name,
+    phone,
+    category: enquiry.category,
+    message: enquiry.message,
+    status: 'scheduled',
+    reason: null,
+    attemptCount: 0,
+    maxAttempts: resolveProfile(profile).maxAttempts,
+    nextAttemptAt: at,
+    attempts: [],
+    // Where the lead came from, as the backend says (its sheet's lead source or the website): the greeting follows it
+    context: enquiry.context ?? {},
+    // Who pressed the button in the panel (the Calling page says it)
+    createdBy: requestedBy ?? 'panel',
+  };
+}
+
+/**
+ * The panel's Latest call column: which of these enquiries ("table:id") have a call still waiting, ringing or
+ * in progress, and when the next try is. `{ calls: { "quotes:12": { status, nextAttemptAt, attemptCount, maxAttempts } } }`.
+ */
+export async function queueForPanel(site, refs = []) {
+  const wanted = new Set((Array.isArray(refs) ? refs : String(refs).split(',')).map((ref) => String(ref).trim()).filter(Boolean).slice(0, 500));
+  if (!wanted.size) return { calls: {} };
+  const open = await callingStore.calls.find({ siteId: site.id, status: OPEN_STATUSES }, { fields: ['id', 'enquiryRef', 'status', 'nextAttemptAt', 'attemptCount', 'maxAttempts', 'createdAt'] });
+  const calls = {};
+  for (const call of open.sort(byNewest)) {
+    if (!call.enquiryRef || !wanted.has(call.enquiryRef) || calls[call.enquiryRef]) continue;
+    calls[call.enquiryRef] = { status: call.status, nextAttemptAt: call.nextAttemptAt ?? null, attemptCount: call.attemptCount ?? 0, maxAttempts: call.maxAttempts ?? 1 };
+  }
+  return { calls };
 }
 
 export async function cancelCall(site, id, actor) {
@@ -866,6 +941,10 @@ const callbackOf = (call, callbackTime = null) =>
 
 /** The remark the panel gets for a finished call, from what the call holds now. Pure. */
 export function remarkFor(call, { callbackTime = null } = {}) {
+  if (call.status === 'missed') {
+    const tries = call.attemptCount ?? (call.attempts ?? []).length;
+    return `AI call: not connected (not answered after ${tries} ${tries === 1 ? 'try' : 'tries'}).`;
+  }
   const callback = callbackOf(call, callbackTime);
   const flags = call.flags ?? [];
   return [
@@ -886,7 +965,8 @@ export function aiCallFor(call, { callbackTime = null } = {}) {
   return {
     call_id: call.id,
     engine: call.engine ?? null,
-    outcome: call.outcome ?? null,
+    // Never answered, after every try: the panel's "Not connected" (its Archive filter)
+    outcome: call.status === 'missed' ? 'not_connected' : call.outcome ?? null,
     summary: call.summary ?? null,
     callback_time: callbackOf(call, callbackTime),
     duration_seconds: Number.isFinite(call.durationSeconds) ? call.durationSeconds : null,
@@ -902,7 +982,7 @@ export function aiCallFor(call, { callbackTime = null } = {}) {
  * whose last remark attempt was not `sent`. A remark that went through is never sent twice. Pure.
  */
 export function remarkPending(call) {
-  if (call.status !== 'completed' || !call.enquiryRef) return false;
+  if (!['completed', 'missed'].includes(call.status) || !call.enquiryRef) return false;
   const last = [...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark');
   // 'gone': the panel has no such enquiry any more, so there is nothing to send it to
   return !['sent', 'gone'].includes(last?.status);
@@ -971,7 +1051,7 @@ const SYNC_MAX = 20;
  */
 export async function syncPending(site, actor) {
   const since = now().getTime() - SYNC_DAYS * 86_400_000;
-  const pending = (await callingStore.calls.find({ siteId: site.id, status: 'completed' }))
+  const pending = (await callingStore.calls.find({ siteId: site.id, status: ['completed', 'missed'] }))
     .filter((call) => remarkPending(call) && new Date(call.createdAt).getTime() >= since)
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   let sent = 0;
@@ -1027,6 +1107,8 @@ export async function receiveMuktam(site, body = {}) {
     const { patch, followup } = afterHangup(withDetails, { status: 'missed', refId: current?.refId ?? null, durationSeconds: result.durationSeconds, recordingUrl: result.recordingUrl }, profile, now());
     const updated = await callingStore.calls.update(site.id, call.id, patch);
     if (followup) await sendFollowups(site, updated, profile);
+    // Every try missed: the panel hears "not connected", so the lead can be archived there
+    if (updated.status === 'missed') await sendRemark(site, updated);
     nextInLine(site);
     return { matched: true, callId: call.id, status: updated.status };
   }
