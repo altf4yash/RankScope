@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   BookOpen,
   Bot,
+  ChevronDown,
   FileSearch,
   Globe,
   History,
@@ -125,36 +127,91 @@ function NavItem({ to, label, icon: Icon, end, match, onNavigate, collapsed = fa
   );
 }
 
+/** Is this item the screen you are on? The same rule NavLink uses, plus an item's own `match`. Pure. */
+const itemActive = (item, pathname) =>
+  item.match ? item.match.test(pathname) : item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
+
+// The module groups a person opened or closed, per browser. Storage can be blocked (private window): then defaults
+const OPEN_GROUPS_KEY = 'rankscope.sidebarGroups';
+function readOpenGroups() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(OPEN_GROUPS_KEY) ?? '{}');
+    return saved && typeof saved === 'object' ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
 /** `collapsed` (desktop only, toggled from the top bar): icons alone, each named in its hint. */
 export function AppSidebar({ onNavigate, collapsed = false }) {
   const { can, appMode } = useAuth();
+  const { pathname } = useLocation();
+  // Which module groups are open: a person's own choice, kept in this browser; unset = open only where you are
+  const [openGroups, setOpenGroups] = useState(readOpenGroups);
+  const toggleGroup = (label, open) =>
+    setOpenGroups((current) => {
+      const next = { ...current, [label]: open };
+      try {
+        localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify(next));
+      } catch {
+        // kept for this visit only
+      }
+      return next;
+    });
   // An item shows when its feature is on and the person can view its module (an item takes its group's module)
   const groups = NAV.map((group) => ({
     ...group,
     items: group.items.filter((item) => (!item.feature || FEATURES[item.feature]) && can('read', item.module === undefined ? group.module : item.module)),
   })).filter((group) => group.items.length);
+
+  // Going to a screen (a link, the assistant, the back button) opens its group if it was folded away
+  const currentGroup = groups.find((group) => group.module && group.items.some((item) => itemActive(item, pathname)))?.label ?? null;
+  useEffect(() => {
+    if (currentGroup && openGroups[currentGroup] === false) toggleGroup(currentGroup, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentGroup]);
   return (
     <div className="flex h-full flex-col">
       <div className={cn('flex h-14 items-center gap-2.5', collapsed ? 'justify-center px-2' : 'px-4')}>
         <BrandLockup compact={collapsed} />
       </div>
 
-      <nav className={cn('flex-1 overflow-y-auto overflow-x-hidden px-2 pb-4', collapsed ? 'space-y-3' : 'space-y-5')}>
-        {groups.map((group) => (
-          <div key={group.label} className="space-y-0.5">
-            {collapsed ? (
-              // A line between groups keeps the map readable without the words
-              <div role="separator" aria-label={group.label} className="mx-2 mb-2 border-t" />
-            ) : (
-              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-                {group.label}
-              </p>
-            )}
-            {group.items.map((item) => (
-              <NavItem key={item.to} {...item} onNavigate={onNavigate} collapsed={collapsed} />
-            ))}
-          </div>
-        ))}
+      <nav className={cn('flex-1 overflow-y-auto overflow-x-hidden px-2 pb-4', collapsed ? 'space-y-3' : 'space-y-3')}>
+        {groups.map((group) => {
+          // A module's group of several screens folds away under its name; the one you are in opens by itself
+          const foldable = !collapsed && Boolean(group.module) && group.items.length > 1;
+          const here = group.items.some((item) => itemActive(item, pathname));
+          const open = !foldable || (openGroups[group.label] ?? here);
+          return (
+            <div key={group.label} className="space-y-0.5">
+              {collapsed ? (
+                // A line between groups keeps the map readable without the words
+                <div role="separator" aria-label={group.label} className="mx-2 mb-2 border-t" />
+              ) : foldable ? (
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.label, !open)}
+                  aria-expanded={open}
+                  className="flex w-full items-center justify-between rounded-md px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 transition-colors hover:bg-muted/60 hover:text-foreground"
+                >
+                  <span className="flex items-center gap-1.5">
+                    {group.label}
+                    {/* Folded while one of its screens is open: a dot says where you are */}
+                    {!open && here && <span className="size-1.5 rounded-full bg-primary" />}
+                  </span>
+                  <ChevronDown className={cn('size-3.5 transition-transform', !open && '-rotate-90')} />
+                </button>
+              ) : (
+                <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+                  {group.label}
+                </p>
+              )}
+              {open && group.items.map((item) => (
+                <NavItem key={item.to} {...item} onNavigate={onNavigate} collapsed={collapsed} />
+              ))}
+            </div>
+          );
+        })}
       </nav>
 
       {/* Pinned below the scrolling nav so it is always one click away; "New crawl" lives in the top bar.
