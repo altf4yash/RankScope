@@ -117,7 +117,19 @@ const SOURCE_LABELS = {
 };
 /** A finished call from a panel enquiry whose remark has not reached the panel (as the server decides it). */
 const remarkPending = (call) =>
-  call.status === 'completed' && Boolean(call.enquiryRef) && [...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark')?.status !== 'sent';
+  call.status === 'completed' &&
+  Boolean(call.enquiryRef) &&
+  !['sent', 'gone'].includes([...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark')?.status);
+/** A follow-up's status in words, where the stored word would read oddly. */
+const FOLLOWUP_STATUS = { gone: 'not in the panel any more' };
+/** Follow-ups with the same channel, status and error in a row (one per Sync), as one line and a count. */
+const sameInARow = (followups = []) =>
+  followups.reduce((rows, entry) => {
+    const last = rows.at(-1);
+    if (last && last.entry.channel === entry.channel && last.entry.status === entry.status && (last.entry.error ?? '') === (entry.error ?? '')) last.times += 1;
+    else rows.push({ entry, times: 1 });
+    return rows;
+  }, []);
 
 function sourceLabel(call) {
   const context = call.context ?? {};
@@ -207,9 +219,13 @@ function SiteCalling({ siteId, sites }) {
     setSyncing(true);
     try {
       const result = await api.syncCalling(siteId);
+      // Enquiries deleted or replaced in the panel: named once, then they stop waiting
+      const gone = result.gone?.length
+        ? `${result.gone.join(', ')}: ${result.gone.length === 1 ? 'the enquiry is' : 'the enquiries are'} no longer in the panel, so ${result.gone.length === 1 ? 'its result stays' : 'their results stay'} here only.`
+        : '';
       if (!result.pending) toast.success('Up to date: every call result has reached the panel.');
-      else if (!result.left) toast.success(`${result.sent} ${result.sent === 1 ? 'remark' : 'remarks'} sent to the panel.`);
-      else toast.error(`${result.sent ? `${result.sent} sent, ` : ''}${result.left} still waiting: ${result.reason ?? 'n8n did not take them'}`);
+      else if (!result.left) toast.success(`${result.sent ? `${result.sent} ${result.sent === 1 ? 'remark' : 'remarks'} sent to the panel.` : 'Nothing left to send.'}${gone ? ` ${gone}` : ''}`);
+      else toast.error(`${result.sent ? `${result.sent} sent, ` : ''}${result.left} still waiting: ${result.reason ?? 'n8n did not take them'}${gone ? ` ${gone}` : ''}`);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -824,9 +840,10 @@ function CallDetail({ call, callback = null, onCallback, busy = null, onListen, 
           <div>
             <div className="text-xs font-medium text-muted-foreground">Follow-ups</div>
             <ul className="space-y-0.5">
-              {call.followups.map((entry, index) => (
+              {sameInARow(call.followups).map(({ entry, times }, index) => (
                 <li key={index} className="[overflow-wrap:anywhere]">
-                  {FOLLOWUP[entry.channel] ?? entry.channel}: {entry.status}
+                  {FOLLOWUP[entry.channel] ?? entry.channel}: {FOLLOWUP_STATUS[entry.status] ?? entry.status}
+                  {times > 1 ? ` (${times} times)` : null}
                   {entry.error ? <span className="text-muted-foreground"> · {entry.error}</span> : null}
                 </li>
               ))}

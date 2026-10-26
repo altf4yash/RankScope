@@ -459,6 +459,13 @@ export function readableRefusal(error) {
   return `${who} refused it (${code}): ${typeof words === 'string' ? words : JSON.stringify(words)}`;
 }
 
+/**
+ * The panel no longer has the enquiry a remark is for (deleted, or replaced by a new upload): a 404 that
+ * sending again can never fix, so the remark stops waiting. Pure.
+ *   'Panel refused it (404): Enquiry not found.' → true
+ */
+export const enquiryGone = (error) => /\(404\)/.test(String(error ?? '')) && /not found/i.test(String(error ?? ''));
+
 /** One message to n8n's calling step; returns `{ ok, error }` and never throws. */
 export async function toN8n(site, body) {
   const connection = await n8nConnection(site);
@@ -865,8 +872,11 @@ export function aiCallFor(call, { callbackTime = null } = {}) {
 export function remarkPending(call) {
   if (call.status !== 'completed' || !call.enquiryRef) return false;
   const last = [...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark');
-  return last?.status !== 'sent';
+  // 'gone': the panel has no such enquiry any more, so there is nothing to send it to
+  return !['sent', 'gone'].includes(last?.status);
 }
+
+const ENQUIRY_GONE = 'The enquiry is no longer in the panel (deleted, or replaced by a new upload), so there is nothing to add this result to. It stays here.';
 
 /** Writes the call's result to its enquiry in the panel, through n8n, and keeps the attempt on the call. */
 async function sendRemark(site, call, { callbackTime = null } = {}) {
@@ -887,7 +897,8 @@ async function sendRemark(site, call, { callbackTime = null } = {}) {
     remark: remarkFor(call, { callbackTime }),
     aiCall: aiCallFor(call, { callbackTime }),
   });
-  const entry = { channel: 'remark', at: now().toISOString(), status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error };
+  const gone = !sent.ok && !sent.skipped && enquiryGone(sent.error);
+  const entry = { channel: 'remark', at: now().toISOString(), status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : gone ? 'gone' : 'failed', error: sent.ok ? null : gone ? ENQUIRY_GONE : sent.error };
   return callingStore.calls.update(site.id, call.id, { followups: [...(call.followups ?? []), entry] });
 }
 
@@ -934,19 +945,29 @@ export async function syncPending(site, actor) {
   let sent = 0;
   let failed = 0;
   let reason = null;
+  // Enquiries the panel no longer has: their remarks stop waiting, and the page names them once
+  const gone = [];
   for (const call of pending.slice(0, SYNC_MAX)) {
     const last = (await sendRemark(site, call)).followups.at(-1);
     if (last.status === 'sent') {
       sent += 1;
       continue;
     }
+    if (last.status === 'gone') {
+      gone.push(call.name || maskPhone(call.phone));
+      continue;
+    }
     failed += 1;
-    reason = last.error ?? 'n8n did not take it';
+    // Named, so the person can open that call
+    reason = `${call.name || maskPhone(call.phone)}: ${last.error ?? 'n8n did not take it'}`;
     if (last.status === 'skipped' || failed >= 3) break;
   }
-  const left = pending.length - sent;
-  if (pending.length) recordEvent({ actor, siteId: site.id, action: 'calling.sync', entityType: 'site', entityId: site.id, summary: `Synced AI calling: ${sent} remark(s) sent, ${left} still waiting`, error: reason });
-  return { pending: pending.length, sent, failed, left, reason };
+  const left = pending.length - sent - gone.length;
+  if (pending.length) {
+    const goneWords = gone.length ? `, ${gone.length} no longer in the panel` : '';
+    recordEvent({ actor, siteId: site.id, action: 'calling.sync', entityType: 'site', entityId: site.id, summary: `Synced AI calling: ${sent} remark(s) sent${goneWords}, ${left} still waiting`, error: reason });
+  }
+  return { pending: pending.length, sent, failed, left, reason, gone };
 }
 
 /**

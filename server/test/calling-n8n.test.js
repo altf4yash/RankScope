@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { createApp } from '../src/app.js';
 import { starterWorkflow } from '../src/integrations/n8n/workflow.js';
-import { backendSettings, remarkFor, remarkPending, saveProfile, sendFollowups, syncCall, syncPending } from '../src/services/calling/index.js';
+import { backendSettings, enquiryGone, remarkFor, remarkPending, saveProfile, sendFollowups, syncCall, syncPending } from '../src/services/calling/index.js';
 import { auditStore } from '../src/store/auditStore.js';
 import { connectWithToken } from '../src/services/marketing/publishing/connections.js';
 import { _resetVaultKey } from '../src/services/vault/index.js';
@@ -105,7 +105,13 @@ describe('calling: follow-ups through a stand-in n8n', () => {
       if (req.headers['x-rankscope-secret'] !== SECRET) return res.writeHead(403).end();
       const body = JSON.parse(raw);
       seen.push(body);
-      const out = body.event === 'ping' ? { ok: true } : { ok: true, sent: { whatsapp: true, sms: false }, errors: ['sms: no SMS provider address in "Calling settings"'] };
+      // The panel answers 404 for an enquiry it no longer has, and n8n passes that on as it reports it
+      const deleted = body.type === 'result' && body.call?.enquiryRef === 'quotes:404';
+      const out = body.event === 'ping'
+        ? { ok: true }
+        : deleted
+          ? { ok: false, error: 'Panel: 404 - "{\\"status\\":false,\\"message\\":\\"Enquiry not found.\\"}"' }
+          : { ok: true, sent: { whatsapp: true, sms: false }, errors: ['sms: no SMS provider address in "Calling settings"'] };
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -215,6 +221,27 @@ describe('calling: follow-ups through a stand-in n8n', () => {
     assert.equal(result.sent, 2);
     assert.equal(result.left, 0);
     assert.equal((await syncPending(site, null)).pending, 0, 'nothing left the second time');
+  });
+
+  test('an enquiry the panel no longer has stops waiting, named once instead of refused at every Sync', async () => {
+    assert.equal(enquiryGone('Panel refused it (404): Enquiry not found.'), true);
+    assert.equal(enquiryGone('Panel refused it (422): source_id and remark are required.'), false);
+    assert.equal(enquiryGone('Panel refused it (500): not found the database'), false);
+
+    const call = await callingStore.calls.insert({
+      siteId: site.id, source: 'n8n', direction: 'outbound', name: 'Veena', phone: '9876500013', category: 'pet', enquiryRef: 'quotes:404',
+      status: 'completed', outcome: 'interested', summary: 'Wants a quote.', attempts: [], followups: [],
+    });
+    const result = await syncPending(site, { username: 'tester' });
+    assert.deepEqual(result.gone, ['Veena']);
+    assert.equal(result.left, 0, 'not counted as waiting');
+    const saved = await callingStore.calls.get(site.id, call.id);
+    assert.equal(saved.followups.at(-1).status, 'gone');
+    assert.match(saved.followups.at(-1).error, /no longer in the panel/);
+    assert.equal(remarkPending(saved), false);
+    const before = seen.length;
+    assert.equal((await syncPending(site, null)).pending, 0, 'not sent again');
+    assert.equal(seen.length, before);
   });
 });
 
