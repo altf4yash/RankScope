@@ -13,6 +13,9 @@ import { EmptyState } from '@/components/shared';
 import { Pager, rangeLabel } from '@/components/marketing/TrackerKit';
 import { InboxPanel } from '@/components/messaging/InboxPanel';
 import { TemplatesPanel } from '@/components/messaging/TemplatesPanel';
+import { CampaignsPanel } from '@/components/messaging/CampaignsPanel';
+import { JourneysPanel } from '@/components/messaging/JourneysPanel';
+import { LearningPanel } from '@/components/messaging/LearningPanel';
 import { useSites } from '@/hooks/useSites';
 import { useCan } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -104,6 +107,7 @@ function SiteMessaging({ siteId, sites }) {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState(null);
+  const [templateSeed, setTemplateSeed] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -169,7 +173,10 @@ function SiteMessaging({ siteId, sites }) {
   const tabs = [
     ['inbox', 'Inbox'],
     ['messages', 'Messages'],
+    ['campaigns', 'Campaigns'],
+    ['journeys', 'Journeys'],
     ['templates', 'Templates'],
+    ['learning', 'Learning'],
     ['send', 'Send a test'],
     ['opt-outs', 'Opted out'],
     ['settings', 'Settings'],
@@ -203,7 +210,10 @@ function SiteMessaging({ siteId, sites }) {
             type="button"
             role="tab"
             aria-selected={tab === id}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              setTab(id);
+              setTemplateSeed(null);
+            }}
             className={cn('inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px]', tab === id ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground')}
           >
             {label}
@@ -213,7 +223,18 @@ function SiteMessaging({ siteId, sites }) {
 
       {tab === 'inbox' && <InboxPanel siteId={siteId} ready={status.ready.whatsapp} />}
       {tab === 'messages' && <MessagesTab siteId={siteId} />}
-      {tab === 'templates' && <TemplatesPanel siteId={siteId} ready={status.ready.whatsapp} />}
+      {tab === 'campaigns' && <CampaignsPanel siteId={siteId} ready={status.ready.whatsapp || status.ready.sms} />}
+      {tab === 'journeys' && <JourneysPanel siteId={siteId} ready={status.ready.whatsapp || status.ready.sms} />}
+      {tab === 'templates' && <TemplatesPanel key={templateSeed ? templateSeed.name : 'plain'} siteId={siteId} ready={status.ready.whatsapp} seed={templateSeed} />}
+      {tab === 'learning' && (
+        <LearningPanel
+          siteId={siteId}
+          onDraftTemplate={(seed) => {
+            setTemplateSeed(seed);
+            setTab('templates');
+          }}
+        />
+      )}
       {tab === 'send' && <SendTab siteId={siteId} status={status} onSent={() => setTab('messages')} />}
       {tab === 'opt-outs' && <OptOutsTab siteId={siteId} />}
       {tab === 'settings' && <SettingsTab siteId={siteId} status={status} onSaved={(next) => setStatus(next)} />}
@@ -583,6 +604,12 @@ const formFrom = (settings) => ({
   holdingReply: settings.holdingReply ?? '',
   ctaUrls: (settings.ctaUrls ?? []).join(', '),
   ctaNumbers: (settings.ctaNumbers ?? []).join(', '),
+  dailyLimit: String(settings.dailyLimit ?? 1000),
+  priceUtility: String(settings.prices?.whatsappUtility ?? 0.115),
+  priceMarketing: String(settings.prices?.whatsappMarketing ?? 0.88),
+  priceSms: String(settings.prices?.sms ?? 0.25),
+  hoursFrom: String(settings.sendingHours?.from ?? 10),
+  hoursTo: String(settings.sendingHours?.to ?? 21),
 });
 
 function SettingsTab({ siteId, status, onSaved }) {
@@ -605,7 +632,13 @@ function SettingsTab({ siteId, status, onSaved }) {
     || form.callbacks !== (saved.callbacks ?? 'calling')
     || form.holdingReply.trim() !== (saved.holdingReply ?? '')
     || words(form.ctaUrls) !== (saved.ctaUrls ?? []).join(',')
-    || words(form.ctaNumbers) !== (saved.ctaNumbers ?? []).join(',');
+    || words(form.ctaNumbers) !== (saved.ctaNumbers ?? []).join(',')
+    || Number(form.dailyLimit) !== (saved.dailyLimit ?? 1000)
+    || Number(form.priceUtility) !== (saved.prices?.whatsappUtility ?? 0.115)
+    || Number(form.priceMarketing) !== (saved.prices?.whatsappMarketing ?? 0.88)
+    || Number(form.priceSms) !== (saved.prices?.sms ?? 0.25)
+    || Number(form.hoursFrom) !== (saved.sendingHours?.from ?? 10)
+    || Number(form.hoursTo) !== (saved.sendingHours?.to ?? 21);
 
   const save = async () => {
     setSaving(true);
@@ -620,6 +653,9 @@ function SettingsTab({ siteId, status, onSaved }) {
         holdingReply: form.holdingReply,
         ctaUrls: form.ctaUrls,
         ctaNumbers: form.ctaNumbers,
+        dailyLimit: Number(form.dailyLimit),
+        prices: { whatsappUtility: form.priceUtility, whatsappMarketing: form.priceMarketing, sms: form.priceSms },
+        sendingHours: { from: Number(form.hoursFrom), to: Number(form.hoursTo) },
       };
       if (form.authkey.trim()) body.authkey = form.authkey.trim();
       const next = await api.saveMessaging(siteId, body);
@@ -702,6 +738,40 @@ function SettingsTab({ siteId, status, onSaved }) {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">Exactly as whitelisted on the DLT portal (CTA), separated by commas. An SMS template may show only these; DLT blocks any other link or number.</p>
+          </div>
+          <div className="space-y-3 border-t pt-4">
+            <p className="text-[13px] font-medium">Campaigns and journeys</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Messages a day, at most</Label>
+                <Input type="number" min={1} value={form.dailyLimit} onChange={(event) => set({ dailyLimit: event.target.value })} disabled={!canManage} />
+                <p className="text-xs text-muted-foreground">Keep it under your WhatsApp tier (2,000 people a day for a new number).</p>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Send from (hour)</Label>
+                <Input type="number" min={10} max={20} value={form.hoursFrom} onChange={(event) => set({ hoursFrom: event.target.value })} disabled={!canManage} />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Until (hour)</Label>
+                <Input type="number" min={11} max={21} value={form.hoursTo} onChange={(event) => set({ hoursTo: event.target.value })} disabled={!canManage} />
+                <p className="text-xs text-muted-foreground">Within 10:00–21:00, in the brand's time zone.</p>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">₹ per WhatsApp utility message</Label>
+                <Input type="number" step="0.001" min={0} value={form.priceUtility} onChange={(event) => set({ priceUtility: event.target.value })} disabled={!canManage} />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">₹ per WhatsApp marketing message</Label>
+                <Input type="number" step="0.001" min={0} value={form.priceMarketing} onChange={(event) => set({ priceMarketing: event.target.value })} disabled={!canManage} />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">₹ per SMS</Label>
+                <Input type="number" step="0.001" min={0} value={form.priceSms} onChange={(event) => set({ priceSms: event.target.value })} disabled={!canManage} />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">The prices are for the cost estimate before a campaign is approved: set them to what MSG91 charges your account.</p>
           </div>
           <div className="space-y-3 border-t pt-4">
             <p className="text-[13px] font-medium">Inbox</p>

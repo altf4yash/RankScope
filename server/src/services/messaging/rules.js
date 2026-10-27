@@ -24,6 +24,11 @@ export const DEFAULT_SETTINGS = {
   holdingReply: '',
   ctaUrls: [],
   ctaNumbers: [],
+  // Campaigns (MS5): at most this many a day across campaigns, and ₹ per message for the estimate
+  dailyLimit: 1000,
+  prices: { whatsappUtility: 0.115, whatsappMarketing: 0.88, sms: 0.25 },
+  // When campaigns and journeys may send, in the brand's zone; never wider than 10:00–21:00
+  sendingHours: { from: 10, to: 21 },
 };
 export const CHANNELS = ['whatsapp', 'sms'];
 
@@ -101,6 +106,27 @@ export function cleanSettings(input = {}, current = DEFAULT_SETTINGS) {
     const bad = numbers.find((number) => !/^\+?\d{8,15}$/.test(number));
     if (bad) return { error: `"${bad}" is not a phone number: write it as whitelisted on DLT, e.g. 8470067555.` };
     next.ctaNumbers = [...new Set(numbers)].slice(0, 20);
+  }
+  if ('dailyLimit' in input) {
+    const limit = Math.round(Number(input.dailyLimit));
+    if (!Number.isFinite(limit) || limit < 1 || limit > 100_000) return { error: 'The daily limit is a number of messages from 1 to 100,000 (keep it under your WhatsApp tier: 2,000 a day for a new number).' };
+    next.dailyLimit = limit;
+  }
+  if ('prices' in input && input.prices && typeof input.prices === 'object') {
+    const prices = { ...DEFAULT_SETTINGS.prices, ...(current.prices ?? {}) };
+    for (const key of Object.keys(DEFAULT_SETTINGS.prices)) {
+      if (input.prices[key] == null || input.prices[key] === '') continue;
+      const value = Number(input.prices[key]);
+      if (!Number.isFinite(value) || value < 0 || value > 100) return { error: 'A price per message is in rupees, from 0 to 100.' };
+      prices[key] = value;
+    }
+    next.prices = prices;
+  }
+  if ('sendingHours' in input && input.sendingHours) {
+    const from = Math.round(Number(input.sendingHours.from));
+    const to = Math.round(Number(input.sendingHours.to));
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from < 10 || to > 21 || to - from < 1) return { error: 'Sending hours sit within 10:00–21:00, at least an hour long.' };
+    next.sendingHours = { from, to };
   }
   return { settings: next };
 }

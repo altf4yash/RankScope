@@ -71,6 +71,28 @@ export function createSiteRouter() {
   router.put('/:id/messaging/studio/:templateId', messagingController.updateTemplate);
   router.post('/:id/messaging/studio/:templateId/submit', messagingController.submitTemplate);
   router.delete('/:id/messaging/studio/:templateId', messagingController.removeTemplate);
+  router.get('/:id/messaging/campaigns', messagingController.campaigns);
+  router.post('/:id/messaging/campaigns', messagingController.createCampaign);
+  router.get('/:id/messaging/campaigns/:campaignId', messagingController.campaign);
+  router.put('/:id/messaging/campaigns/:campaignId', messagingController.updateCampaign);
+  router.post('/:id/messaging/campaigns/:campaignId/preview', messagingController.previewCampaign);
+  router.post('/:id/messaging/campaigns/:campaignId/approve', messagingController.approveCampaign);
+  router.post('/:id/messaging/campaigns/:campaignId/pause', messagingController.pauseCampaign);
+  router.post('/:id/messaging/campaigns/:campaignId/resume', messagingController.resumeCampaign);
+  router.post('/:id/messaging/campaigns/:campaignId/cancel', messagingController.cancelCampaign);
+  router.delete('/:id/messaging/campaigns/:campaignId', messagingController.removeCampaign);
+  router.get('/:id/messaging/campaigns/:campaignId/recipients', messagingController.recipients);
+  router.get('/:id/messaging/journeys', messagingController.journeys);
+  router.post('/:id/messaging/journeys', messagingController.createJourney);
+  router.put('/:id/messaging/journeys/:journeyId', messagingController.updateJourney);
+  router.post('/:id/messaging/journeys/:journeyId/approve', messagingController.approveJourney);
+  router.post('/:id/messaging/journeys/:journeyId/pause', messagingController.pauseJourney);
+  router.post('/:id/messaging/journeys/:journeyId/resume', messagingController.resumeJourney);
+  router.delete('/:id/messaging/journeys/:journeyId', messagingController.removeJourney);
+  router.get('/:id/messaging/journeys/:journeyId/people', messagingController.enrolments);
+  router.get('/:id/messaging/learning', messagingController.learning);
+  router.post('/:id/messaging/learning/:findingId/accept', messagingController.acceptFinding);
+  router.post('/:id/messaging/learning/:findingId/dismiss', messagingController.dismissFinding);
   router.get('/:id/messaging/opt-outs', messagingController.optOuts);
   router.post('/:id/messaging/opt-outs', messagingController.setOptOut);
 

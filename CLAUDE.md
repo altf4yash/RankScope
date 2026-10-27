@@ -175,7 +175,9 @@ client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/Au
                            client pages/MessagingPage.jsx (/messaging/:siteId). MS3 inbox: inbox.js (pure: intent, 24h window,
                            checkReply, disclaimers), drafts.js (knowledge search, then the model), migration 039,
                            client components/messaging/InboxPanel.jsx. MS4 studio: templates.js (pure: Meta's and DLT's
-                           rules, MSG91 submit body), studio.js, migration 040, client components/messaging/TemplatesPanel.jsx
+                           rules, MSG91 submit body), studio.js, migration 040, client components/messaging/TemplatesPanel.jsx.
+                           MS5–MS7: campaignRules.js (pure), campaigns.js (041), journeys.js, learning.js (042); client
+                           CampaignsPanel.jsx, JourneysPanel.jsx, LearningPanel.jsx, sendKit.jsx (shared choosers)
   services/calling/        AI calling agent: rules.js (pure: hours, retries, duplicates, Smartflo webhook, follow-ups),
                            knowledge.js (pure: crawl → passages, BM25 search), checks.js (pure: transcript vs knowledge),
                            prompt.js, smartflo.js (Click-to-Call Support), index.js; store/callingStore.js (024);
@@ -877,6 +879,11 @@ client/src/
   is locked; a rejected one edited becomes a new draft under a new name (Meta keeps the old). DLT has no API: SMS templates
   are copied to the portal by hand and their 19-digit IDs pasted back. TommyAndFurry's CTA whitelist on SmartPing:
   `https://tommyandfurry.com` and `8470067555`.
+  **Campaigns and journeys (MS5/MS6): a person approves, code sends.** Approval needs the consent statement and is bound to
+  a hash (`campaignHash`, `journeyHash`); a campaign's audience is frozen into one recipient row per number at approval; each
+  recipient or journey step is claimed with `updateIf` before it is sent; the scheduler task `campaigns` (off by default,
+  like AI calling) sends 60 a run, within `settings.sendingHours` (inside 10–21) and `dailyLimit`, shared by both. A journey
+  takes only events after `activatedAt`. The learning loop (MS7, `messaginglearn`, daily, free) proposes; a person accepts.
 - **AI calling: the model talks, code decides** (`services/calling`). Who is called, when (calling hours, never outside
   09:00–21:00), how often, and what follows a miss are `rules.js`; the agent answers only from `calling_knowledge` and the
   transcript is checked by code (`checks.js`). The Automation task `calling` is the master switch for new enquiries too.

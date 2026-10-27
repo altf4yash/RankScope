@@ -118,7 +118,114 @@ const templates = defineTable({
   },
 });
 
-const TABLES = { settings, messages, contacts, replies, templates };
+const campaigns = defineTable({
+  table: 'messaging_campaigns',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    name: { column: 'name' },
+    channel: { column: 'channel' },
+    templateName: { column: 'template_name' },
+    templateRef: { column: 'template_ref' },
+    language: { column: 'language' },
+    category: { column: 'category' },
+    variableCount: { column: 'variable_count', type: 'number', fallback: 0 },
+    variableMap: { column: 'variable_map', type: 'json', fallback: [] },
+    audience: { column: 'audience', type: 'json', fallback: {} },
+    estimate: { column: 'estimate', type: 'json', fallback: null },
+    status: { column: 'status' },
+    approvalHash: { column: 'approval_hash' },
+    consentNote: { column: 'consent_note' },
+    approvedBy: { column: 'approved_by' },
+    approvedAt: { column: 'approved_at', type: 'datetime' },
+    startedAt: { column: 'started_at', type: 'datetime' },
+    finishedAt: { column: 'finished_at', type: 'datetime' },
+    pausedReason: { column: 'paused_reason' },
+    createdBy: { column: 'created_by' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const recipients = defineTable({
+  table: 'messaging_campaign_recipients',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    campaignId: { column: 'campaign_id' },
+    number: { column: 'msisdn' },
+    name: { column: 'name' },
+    fields: { column: 'row_fields', type: 'json', fallback: {} },
+    params: { column: 'params', type: 'json', fallback: [] },
+    status: { column: 'status' },
+    messageId: { column: 'message_id' },
+    error: { column: 'error' },
+    sentAt: { column: 'sent_at', type: 'datetime' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const journeys = defineTable({
+  table: 'messaging_journeys',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    name: { column: 'name' },
+    trigger: { column: 'trigger_def', type: 'json', fallback: {} },
+    steps: { column: 'steps', type: 'json', fallback: [] },
+    consentNote: { column: 'consent_note' },
+    status: { column: 'status' },
+    approvalHash: { column: 'approval_hash' },
+    approvedBy: { column: 'approved_by' },
+    approvedAt: { column: 'approved_at', type: 'datetime' },
+    activatedAt: { column: 'activated_at', type: 'datetime' },
+    pausedReason: { column: 'paused_reason' },
+    createdBy: { column: 'created_by' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const enrolments = defineTable({
+  table: 'messaging_enrolments',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    journeyId: { column: 'journey_id' },
+    number: { column: 'msisdn' },
+    name: { column: 'name' },
+    fields: { column: 'row_fields', type: 'json', fallback: {} },
+    stepIndex: { column: 'step_index', type: 'number', fallback: 0 },
+    nextAt: { column: 'next_at', type: 'datetime' },
+    status: { column: 'status' },
+    stopReason: { column: 'stop_reason' },
+    history: { column: 'history', type: 'json', fallback: [] },
+    lastSentAt: { column: 'last_sent_at', type: 'datetime' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const findings = defineTable({
+  table: 'messaging_findings',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    kind: { column: 'kind' },
+    subject: { column: 'subject' },
+    words: { column: 'words' },
+    evidence: { column: 'evidence', type: 'json', fallback: {} },
+    proposal: { column: 'proposal', type: 'json', fallback: null },
+    status: { column: 'status' },
+    decidedBy: { column: 'decided_by' },
+    decidedAt: { column: 'decided_at', type: 'datetime' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const TABLES = { settings, messages, contacts, replies, templates, campaigns, recipients, journeys, enrolments, findings };
 const fresh = () => Object.fromEntries(Object.entries(TABLES).map(([name, table]) => [name, table.memory()]));
 let active = fresh();
 
@@ -139,4 +246,9 @@ export const messagingStore = {
   contacts: proxy('contacts'),
   replies: proxy('replies'),
   templates: proxy('templates'),
+  campaigns: proxy('campaigns'),
+  recipients: proxy('recipients'),
+  journeys: proxy('journeys'),
+  enrolments: proxy('enrolments'),
+  findings: proxy('findings'),
 };

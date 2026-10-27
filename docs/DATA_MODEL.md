@@ -781,3 +781,34 @@ A studio template (`messaging_templates`, migration 040; settings gain `ctaUrls`
   providerId /* MSG91's id */, dltTemplateId /* 19 digits */, msg91TemplateId, rejectedReason,
   draftedBy, submittedBy, submittedAt, approvedAt, createdAt, updatedAt }
 ```
+
+Campaigns (migration 041; settings gain `dailyLimit`, `prices { whatsappUtility, whatsappMarketing, sms }` in ₹,
+`sendingHours { from, to }`):
+
+```js
+// messaging_campaigns
+{ id, siteId, name, channel, templateName, templateRef /* MSG91 SMS template ID */, language, category, variableCount,
+  variableMap: [{ source: 'name' | 'category' | 'column' | 'text', value }],
+  audience: { source: 'enquiries' | 'conversations' | 'list', filters: { sinceDays, categories, outcomes }, list },
+  estimate: { recipients, excluded: { invalid, duplicate, optedOut, missingValue }, perMessage, costInr, days, at },
+  status: 'draft' | 'approving' | 'sending' | 'paused' | 'done' | 'cancelled', approvalHash, consentNote,
+  approvedBy, approvedAt, startedAt, finishedAt, pausedReason, createdBy, createdAt, updatedAt }
+// messaging_campaign_recipients (unique per campaign + number)
+{ id, siteId, campaignId, number, name, fields, params, status: 'pending' | 'sending' | 'sent' | 'failed' | 'unknown' | 'blocked' | 'skipped',
+  messageId, error, sentAt }
+```
+
+Journeys and learning (migration 042):
+
+```js
+// messaging_journeys
+{ id, siteId, name, trigger: { type: 'enquiry' | 'missed' | 'outcome', categories, sources, outcomes },
+  steps: [{ delayHours, channel, templateName, templateRef, language, category, variableCount, variableMap }],
+  consentNote, status: 'draft' | 'active' | 'paused' | 'removed', approvalHash, approvedBy, approvedAt, activatedAt, pausedReason }
+// messaging_enrolments (unique per journey + number)
+{ id, siteId, journeyId, number, name, fields: { category, source }, stepIndex, nextAt,
+  status: 'active' | 'sending' | 'done' | 'stopped', stopReason, history: [{ step, at, status, messageId, error }], lastSentAt }
+// messaging_findings
+{ id, siteId, kind: 'template' | 'hours' | 'channel' | 'journey', subject, words, evidence,
+  proposal: { action: 'set-hours' | 'draft-template', value } | null, status: 'open' | 'accepted' | 'dismissed' | 'outdated', decidedBy, decidedAt }
+```

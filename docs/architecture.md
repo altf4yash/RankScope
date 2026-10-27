@@ -375,7 +375,7 @@ M2 added research and planning, split so that **the model decides what and code 
 - `aiClient.generateJson({ provider })` can now target one provider for one call (trend research → Perplexity).
 - `store/tableStore.js` declares a table once for both the memory and MySQL stores; the planning store uses it.
 
-## Messaging (MS1–MS4 implemented)
+## Messaging (MS1–MS7 implemented)
 
 WhatsApp templates and SMS through each site's own MSG91 company, called directly from the server (not n8n).
 
@@ -411,6 +411,25 @@ WhatsApp templates and SMS through each site's own MSG91 company, called directl
   a new draft under a new name; an SMS one takes its DLT and MSG91 IDs), `submitTemplate` (WhatsApp: refused while a check
   blocks, claimed with `updateIf`, then `createWhatsappTemplate`; SMS: recorded as registered on DLT), `listStudio` (statuses
   read back from MSG91's template list, plus MSG91's own templates the studio does not track). Migration 040.
+- **Campaigns (MS5).** `campaignRules.js` (pure): `parseList` (CSV or one number a line), `buildAudience` (91 + 10
+  digits, each number once, opted-out left out, with counts of why), `paramsFor` (first name or "there", the enquiry's
+  category, a list column, fixed text; a missing value leaves the person out), sending hours (settings, within 10–21),
+  `batchSize` (60 a run within the daily limit), `estimateCost` (₹ prices in settings), `campaignHash`. `campaigns.js`:
+  create/edit (drafts only; an approved one edited goes back to draft), `previewCampaign`, `approveCampaign` (approve level,
+  consent confirmed, template still approved, the audience frozen into `messaging_campaign_recipients`, one row per number),
+  pause/resume (resume re-checks the hash)/cancel (pending → skipped), `runCampaigns` (the `campaigns` scheduler task: each
+  recipient claimed with `updateIf` before `sendWhatsapp`/`sendSms` with purpose `campaign` and ref `campaign:<id>`; a batch
+  that mostly failed pauses the campaign), `getCampaign` (delivery from the messages, replies within 3 days, calls asked for,
+  cost per reply). Migration 041.
+- **Journeys (MS6).** `journeys.js`: triggers from AI calling's calls (`enquiry` by source/category, `missed`, `outcome`),
+  1–5 steps (later steps 12 h+ apart) of approved templates; `eventsToEnrol` (only events after `activatedAt`, each number
+  once), `stopReason` (opted out, any inbound since joining, a later call that spoke with us or said no), `journeyHash`.
+  `runJourneys` (inside the `campaigns` task, sharing the daily limit and hours) enrols, stops, claims each step with
+  `updateIf` on `{ status, stepIndex }`, sends with purpose `journey` and ref `journey:<id>:<step>`. Migration 042.
+- **Learning (MS7).** `learning.js`: `measure` (delivered, read, a reply within 48 h; by template, two-hour block, channel,
+  journey step; advisor messages left out), `findingsFrom` (30+ messages a side and a clear gap: ½× or 1.5× and 3 points;
+  proposals `set-hours` or `draft-template`), `runMessagingLearning` (daily free task `messaginglearn`; a proposal a person
+  already decided is not asked again), `decideFinding` (accepting `set-hours` saves the sending hours). Migration 042.
 
 API (`/api/sites/:id/messaging`): `GET /` status (never the key) · `PUT /settings` (manage) · `GET /webhook` (manage; the
 address carries the token) · `GET /templates?refresh=1` · `POST /test` (approve; `{ channel, to, template, params }` or
@@ -420,7 +439,10 @@ address carries the token) · `GET /templates?refresh=1` · `POST /test` (approv
 `POST /conversations/:number/reply` (approve; `{ text, replyId, acknowledge }`, answers `needs-ack` with the checks) ·
 `POST /conversations/:number/callback` (approve) · `DELETE /replies/:replyId` · studio: `GET /studio` · `POST /studio/draft`
 `{ channel, purpose, category, language }` · `POST /studio` (by hand) · `PUT /studio/:templateId` · `POST /studio/:templateId/submit`
-(manage) · `DELETE /studio/:templateId`. Hook: `POST /api/hooks/msg91/:siteId/:token` (MSG91's Webhook
+(manage) · `DELETE /studio/:templateId` · campaigns: `GET|POST /campaigns` · `GET|PUT|DELETE /campaigns/:campaignId` ·
+`POST /campaigns/:campaignId/{preview, approve (approve), pause, resume (approve), cancel}` · `GET /campaigns/:campaignId/recipients` ·
+journeys: `GET|POST /journeys` · `PUT|DELETE /journeys/:journeyId` · `POST /journeys/:journeyId/{approve (approve), pause, resume (approve)}` ·
+`GET /journeys/:journeyId/people` · learning: `GET /learning` · `POST /learning/:findingId/accept` (manage) · `POST /learning/:findingId/dismiss`. Hook: `POST /api/hooks/msg91/:siteId/:token` (MSG91's Webhook
 (New); constant-time token check, the same 401 for every failure).
 
 ## Development Phases

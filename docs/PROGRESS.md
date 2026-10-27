@@ -30,6 +30,9 @@
 | M4 — Marketing: approval & social publishing | — | Hash-bound approvals, vault, Zoho Social connector, scheduling, post by hand | ✅ **Done** (Zoho Social removed 2026-10-06) |
 | MS1 — Messaging: MSG91 connection | — | Per-site AuthKey (sealed), WhatsApp templates + SMS, test send, delivery reports and replies, opt-outs, Messaging screen | ✅ **Built** 2026-10-27 (live run needs the AuthKey and the webhook on the deployed server) |
 | MS2 — Messaging: the calling agent sends through it | — | Missed-call WhatsApp + SMS, details after a call, advisor alerts, callback reminders through MSG91 | ✅ **Built** 2026-10-27 (switch AI calling → WhatsApp route to MSG91) |
+| MS5 — Messaging: bulk campaigns | — | Audiences (enquiries, conversations, a list), consent, preview with cost, approval bound to a hash, batches within sending hours and the daily limit, report | ✅ **Built** 2026-10-27 (sending switch `campaigns` starts off) |
+| MS6 — Messaging: journeys | — | Triggered by enquiries, missed calls or call outcomes; up to 5 steps; stop on a reply, a call, a no or an opt-out | ✅ **Built** 2026-10-27 |
+| MS7 — Messaging: learning loop | — | Delivered/read/replied by template, hour and channel; suggestions a person accepts (sending hours, a new template version) | ✅ **Built** 2026-10-27 |
 | MS4 — Messaging: template studio | — | The agent drafts WhatsApp and SMS templates; code checks Meta's and DLT's rules; WhatsApp submitted through MSG91 with approval read back; SMS pasted on DLT, IDs pasted back | ✅ **Built** 2026-10-27 (submitting not yet run against live MSG91) |
 | MS3 — Messaging: inbox with AI replies | — | Conversations, drafts from the calling knowledge + brand digest, code checks, a person sends inside the 24-hour window, "call me" → AI calling | ✅ **Built** 2026-10-27 (free-text send not yet run against live MSG91) |
 | M5 — Marketing: live publishing via Zapier | — | Server-side Zapier connector (FB, IG, YouTube), final check | ✅ **Done** (Zapier removed 2026-10-06; the final check stays) |
@@ -432,6 +435,12 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 
 ---
 ## Next task
+
+**Messaging MS5–MS7 built (2026-10-27) on `feature/msg91`: the whole messaging roadmap.** Campaigns (approve level; the
+scheduler task "Send messaging campaigns" starts off), journeys and the learning loop (daily, free). All of it is tested
+against a stand-in MSG91 only. **Next:** deploy and the live checks (template send, webhook, inbox reply, template
+submit, a small campaign to your own numbers), then RCS once MSG91 enables it, automatic replies for chosen intents, and
+the Regtech site.
 
 **Messaging MS4 (the template studio) built (2026-10-27) on `feature/msg91`.** Messaging → Templates: "Draft with the
 agent" (WhatsApp or SMS), code's checks under each template, Submit to Meta (through MSG91's `client-panel-template`, not
@@ -1621,3 +1630,8 @@ proposed and not built.
   read back from MSG91), `createWhatsappTemplate` in the MSG91 client, settings `ctaUrls`/`ctaNumbers`, the Templates tab
   (`components/messaging/TemplatesPanel.jsx`). Found by the screenshots: three header buttons squeezed the panel's title to
   nothing on a phone, so the actions sit in their own row.
+- **2026-10-27 (Messaging MS5–MS7):** campaigns (`campaignRules.js`, `campaigns.js`, migration 041), journeys (`journeys.js`),
+  learning (`learning.js`, migration 042), scheduler tasks `campaigns` (continuous, off by default) and `messaginglearn`
+  (daily, free), settings `dailyLimit`/`prices`/`sendingHours`, the Campaigns, Journeys and Learning tabs. Migration 041 had
+  run on the dev DB before a column rename (`fields` → `row_fields`, the table store does not quote names): its two empty
+  tables and `schema_migrations` row were dropped and it ran again.

@@ -17,6 +17,9 @@ import {
   webhookAddress,
 } from '../services/messaging/index.js';
 import { addTemplate, draftTemplate, listStudio, removeTemplate, submitTemplate, updateTemplate } from '../services/messaging/studio.js';
+import * as campaigns from '../services/messaging/campaigns.js';
+import * as journeys from '../services/messaging/journeys.js';
+import { decideFinding, getLearning } from '../services/messaging/learning.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -137,6 +140,78 @@ export const messagingController = {
   /** DELETE — removes a template from the studio (a WhatsApp one stays in MSG91). */
   async removeTemplate(req, res) {
     res.json(await removeTemplate(await findSite(req.params.id), req.params.templateId, req.actor));
+  },
+
+  // Campaigns (MS5)
+  async campaigns(req, res) {
+    res.json(await campaigns.listCampaigns(await findSite(req.params.id)));
+  },
+  async createCampaign(req, res) {
+    res.json({ campaign: await campaigns.createCampaign(await findSite(req.params.id), req.body ?? {}, req.actor) });
+  },
+  async campaign(req, res) {
+    res.json(await campaigns.getCampaign(await findSite(req.params.id), req.params.campaignId));
+  },
+  async updateCampaign(req, res) {
+    res.json({ campaign: await campaigns.updateCampaign(await findSite(req.params.id), req.params.campaignId, req.body ?? {}, req.actor) });
+  },
+  async previewCampaign(req, res) {
+    res.json(await campaigns.previewCampaign(await findSite(req.params.id), req.params.campaignId));
+  },
+  async approveCampaign(req, res) {
+    res.json({ campaign: await campaigns.approveCampaign(await findSite(req.params.id), req.params.campaignId, { consentConfirmed: req.body?.consentConfirmed === true }, req.actor) });
+  },
+  async pauseCampaign(req, res) {
+    res.json({ campaign: await campaigns.pauseCampaign(await findSite(req.params.id), req.params.campaignId, req.actor) });
+  },
+  async resumeCampaign(req, res) {
+    res.json({ campaign: await campaigns.resumeCampaign(await findSite(req.params.id), req.params.campaignId, req.actor) });
+  },
+  async cancelCampaign(req, res) {
+    res.json({ campaign: await campaigns.cancelCampaign(await findSite(req.params.id), req.params.campaignId, req.actor) });
+  },
+  async removeCampaign(req, res) {
+    res.json(await campaigns.removeCampaign(await findSite(req.params.id), req.params.campaignId, req.actor));
+  },
+  async recipients(req, res) {
+    res.json(await campaigns.listRecipients(await findSite(req.params.id), req.params.campaignId, { status: req.query.status || null, page: req.query.page }));
+  },
+
+  // Journeys (MS6)
+  async journeys(req, res) {
+    res.json(await journeys.listJourneys(await findSite(req.params.id)));
+  },
+  async createJourney(req, res) {
+    res.json({ journey: await journeys.createJourney(await findSite(req.params.id), req.body ?? {}, req.actor) });
+  },
+  async updateJourney(req, res) {
+    res.json({ journey: await journeys.updateJourney(await findSite(req.params.id), req.params.journeyId, req.body ?? {}, req.actor) });
+  },
+  async approveJourney(req, res) {
+    res.json({ journey: await journeys.approveJourney(await findSite(req.params.id), req.params.journeyId, { consentConfirmed: req.body?.consentConfirmed === true }, req.actor) });
+  },
+  async pauseJourney(req, res) {
+    res.json({ journey: await journeys.pauseJourney(await findSite(req.params.id), req.params.journeyId, req.actor) });
+  },
+  async resumeJourney(req, res) {
+    res.json({ journey: await journeys.resumeJourney(await findSite(req.params.id), req.params.journeyId, req.actor) });
+  },
+  async removeJourney(req, res) {
+    res.json(await journeys.removeJourney(await findSite(req.params.id), req.params.journeyId, req.actor));
+  },
+  async enrolments(req, res) {
+    res.json(await journeys.listEnrolments(await findSite(req.params.id), req.params.journeyId, { page: req.query.page }));
+  },
+
+  // Learning (MS7)
+  async learning(req, res) {
+    res.json(await getLearning(await findSite(req.params.id)));
+  },
+  async acceptFinding(req, res) {
+    res.json({ finding: await decideFinding(await findSite(req.params.id), req.params.findingId, { accept: true }, req.actor) });
+  },
+  async dismissFinding(req, res) {
+    res.json({ finding: await decideFinding(await findSite(req.params.id), req.params.findingId, { accept: false }, req.actor) });
   },
 
   /** POST — `{ number, optedOut }`: opts a number out, or back in, by hand. */

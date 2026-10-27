@@ -45,6 +45,8 @@ const RULES = [
   ['manage', new RegExp(`^GET ${S}/messaging/webhook$`)],
   // A template submitted to Meta (it is reviewed against the brand's WhatsApp account), or recorded as registered on DLT
   ['manage', new RegExp(`^POST ${S}/messaging/studio/[^/]+/submit$`)],
+  // A learning finding accepted can change the sending hours (a setting)
+  ['manage', new RegExp(`^POST ${S}/messaging/learning/[^/]+/accept$`)],
   // Approve and publish
   ['approve', new RegExp(`^POST ${S}/marketing/content/[^/]+/(approve|reject|withdraw|schedule|publish|unschedule|retry|posted|removed|restore|republish)$`)],
   ['approve', new RegExp(`^POST ${S}/pipeline/drafts/[^/]+/publish$`)],
@@ -59,6 +61,8 @@ const RULES = [
   ['approve', new RegExp(`^POST ${S}/messaging/test$`)],
   // A reply sent to a customer on WhatsApp, and a call booked for them with the AI calling agent
   ['approve', new RegExp(`^POST ${S}/messaging/conversations/[^/]+/(reply|callback)$`)],
+  // A campaign or journey approved (or started again) sends to many people, each message paid for
+  ['approve', new RegExp(`^POST ${S}/messaging/(campaigns|journeys)/[^/]+/(approve|resume)$`)],
   // Connecting an advisor to a customer now is a real call, like "Call now"
   ['approve', new RegExp(`^POST ${S}/calling/callbacks/[^/]+/now$`)],
 ];

@@ -30,10 +30,11 @@ const STATUS = {
 const CHANNEL = { whatsapp: 'WhatsApp', sms: 'SMS (DLT)' };
 const CATEGORY = { UTILITY: 'Utility', MARKETING: 'Marketing', 'service-implicit': 'Service Implicit' };
 
-export function TemplatesPanel({ siteId, ready }) {
+export function TemplatesPanel({ siteId, ready, seed = null }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [mode, setMode] = useState(null); // 'draft' | 'add' | null
+  // A seed (from Learning: a better version of a template) opens the draft form filled in
+  const [mode, setMode] = useState(seed ? 'draft' : null); // 'draft' | 'add' | null
   const [channelFilter, setChannelFilter] = useState('all');
 
   const load = useCallback(async () => {
@@ -74,7 +75,7 @@ export function TemplatesPanel({ siteId, ready }) {
             <Plus className="size-3.5" /> Add by hand
           </Button>
         </div>
-        {mode === 'draft' && <DraftForm siteId={siteId} onDone={(template) => { setMode(null); if (template) load(); }} />}
+        {mode === 'draft' && <DraftForm siteId={siteId} seed={seed} onDone={(template) => { setMode(null); if (template) load(); }} />}
         {mode === 'add' && <AddForm siteId={siteId} onDone={(template) => { setMode(null); if (template) load(); }} />}
         {data?.syncError && (
           <p className="flex items-start gap-1.5 border-b px-4 py-2 text-xs text-amber-700 dark:text-amber-400">
@@ -128,9 +129,9 @@ export function TemplatesPanel({ siteId, ready }) {
   );
 }
 
-function DraftForm({ siteId, onDone }) {
-  const [channel, setChannel] = useState('whatsapp');
-  const [purpose, setPurpose] = useState('');
+function DraftForm({ siteId, seed = null, onDone }) {
+  const [channel, setChannel] = useState(seed?.channel ?? 'whatsapp');
+  const [purpose, setPurpose] = useState(seed ? `A clearer version of ${seed.name}, with the point first and a reason to reply: ` : '');
   const [category, setCategory] = useState('UTILITY');
   const [language, setLanguage] = useState('en');
   const [busy, setBusy] = useState(false);
