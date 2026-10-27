@@ -25,10 +25,14 @@ const STATUS_TONE = {
 /**
  * Competitor crawls share this list with our own, and used to be indistinguishable — a 25-page crawl
  * of acko.com sat next to ours showing its scores as if they were ours. Default to our own sites.
+ * A crawl of a URL that belongs to no site (a test, a site since removed) is "one-off", not ours:
+ * counted as ours, test crawls of motion-test-….invalid sat at the top of "Our sites".
  */
+const kindOf = (job) => job.owner?.kind ?? (job.siteId ? 'site' : 'adhoc');
 const SCOPES = [
-  { id: 'ours', label: 'Our sites', match: (job) => job.owner?.kind !== 'competitor' },
-  { id: 'competitors', label: 'Competitors', match: (job) => job.owner?.kind === 'competitor' },
+  { id: 'ours', label: 'Our sites', match: (job) => kindOf(job) === 'site' },
+  { id: 'competitors', label: 'Competitors', match: (job) => kindOf(job) === 'competitor' },
+  { id: 'oneoff', label: 'One-off', match: (job) => kindOf(job) !== 'site' && kindOf(job) !== 'competitor' },
   { id: 'all', label: 'All', match: () => true },
 ];
 
@@ -41,12 +45,7 @@ export function HistoryPage() {
   const siteName = useMemo(() => Object.fromEntries((sites ?? []).map((site) => [site.id, site.name])), [sites]);
 
   const counts = useMemo(() => {
-    const base = { ours: 0, competitors: 0, all: jobs?.length ?? 0 };
-    for (const job of jobs ?? []) {
-      if (job.owner?.kind === 'competitor') base.competitors += 1;
-      else base.ours += 1;
-    }
-    return base;
+    return Object.fromEntries(SCOPES.map((entry) => [entry.id, (jobs ?? []).filter(entry.match).length]));
   }, [jobs]);
 
   const filtered = useMemo(() => {
@@ -99,8 +98,8 @@ export function HistoryPage() {
       {!loading && jobs?.length > 0 && (
         <>
           <Toolbar search={search} onSearch={setSearch} placeholder="Filter crawls…">
-            <div className="flex gap-1">
-              {SCOPES.map((entry) => (
+            <div className="flex flex-wrap gap-1">
+              {SCOPES.filter((entry) => entry.id !== 'oneoff' || counts.oneoff > 0).map((entry) => (
                 <button
                   key={entry.id}
                   type="button"

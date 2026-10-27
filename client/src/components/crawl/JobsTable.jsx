@@ -76,6 +76,11 @@ export function JobsTable({ jobs, compact = false, onDelete }) {
                       competitor
                     </span>
                   )}
+                  {job.owner?.kind === 'adhoc' && (
+                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                      one-off
+                    </span>
+                  )}
                 </div>
                 <div className="truncate text-xs text-muted-foreground">
                   {job.owner?.kind === 'site' && job.owner.name ? `${job.owner.name} · ` : ''}
