@@ -16,10 +16,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { GapLists } from '@/components/competitors/GapLists';
-import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, ScoreCell, StateDot, Td, Th } from '@/components/shell';
+import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, ScoreCell, StateDot, Td, Th, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
@@ -79,7 +78,7 @@ export function CompetitorsPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading competitors…" className="min-h-96" />;
   return <SiteCompetitors key={siteId} siteId={siteId} sites={sites ?? []} />;
 }
 
@@ -195,7 +194,7 @@ function SiteCompetitors({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading competitors…" className="min-h-96" />
       </>
     );
   }

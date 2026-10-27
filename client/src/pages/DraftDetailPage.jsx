@@ -4,12 +4,11 @@ import { AlertTriangle, ArrowLeft, Check, Copy, Download, Loader2, Upload, X } f
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { IssueList } from '@/components/analysis/IssueList';
 import { LiveBanner } from '@/components/pipeline/LiveStatus';
 import { PlaceholderForm } from '@/components/pipeline/PlaceholderForm';
-import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th } from '@/components/shell';
+import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th, Loading } from '@/components/shell';
 import { KeyValue } from '@/components/shared';
 import { api } from '@/lib/api';
 import { formatNumber, timeAgo } from '@/lib/format';
@@ -146,7 +145,7 @@ export function DraftDetailPage() {
       </>
     );
   }
-  if (!draft) return <Skeleton className="h-96 rounded-lg" />;
+  if (!draft) return <Loading label="Loading the draft…" className="min-h-96" />;
 
   const scores = draft.scores ?? {};
   const blocking = preview?.blocking ?? [];

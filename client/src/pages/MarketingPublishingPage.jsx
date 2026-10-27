@@ -3,12 +3,11 @@ import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ExternalLink, Link2, Loader2, Plus, RefreshCw, Send, Trash2, Unplug, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CONTENT_STATUS, ContentDetailDialog } from '@/components/marketing/ContentDetail';
 import { PlatformBadge } from '@/components/marketing/PlanCalendar';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
-import { DataTable, Metric, MetricRow, PageTitle, Panel, PanelHeader, StateDot, Td, Th } from '@/components/shell';
+import { DataTable, Metric, MetricRow, PageTitle, Panel, PanelHeader, StateDot, Td, Th, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { useAssistantFields } from '@/lib/assistant';
@@ -45,7 +44,7 @@ export function MarketingPublishingPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading publishing…" className="min-h-96" />;
   return <SitePublishing key={siteId} siteId={siteId} sites={sites} />;
 }
 
@@ -152,7 +151,7 @@ function Queue({ siteId, params, setParam }) {
       </div>
 
       {!rows ? (
-        <Skeleton className="h-64 rounded-lg" />
+        <Loading label="Loading the queue…" className="min-h-64" />
       ) : !ordered.length ? (
         <Panel>
           <div className="p-8">
@@ -271,7 +270,7 @@ function Channels({ siteId }) {
     }
   };
 
-  if (!data) return <Skeleton className="h-64 rounded-lg" />;
+  if (!data) return <Loading label="Loading channels…" className="min-h-64" />;
 
   return (
     <div className="space-y-4">

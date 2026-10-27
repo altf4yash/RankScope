@@ -1,8 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { PositionChart, fillDays } from '@/components/search/SearchCharts';
-import { DataTable, Td, Th } from '@/components/shell';
+import { DataTable, Td, Th, Loading } from '@/components/shell';
 import { api } from '@/lib/api';
 import { formatNumber, formatPct, formatPosition, pathOf } from '@/lib/format';
 
@@ -109,7 +108,7 @@ function QueryTrend({ siteId, query }) {
   }, [siteId, query]);
 
   if (error) return <p className="text-xs text-red-600">{error}</p>;
-  if (!data) return <Skeleton className="h-36" />;
+  if (!data) return <Loading label="Loading queries…" inset className="min-h-36" />;
 
   if (!data.period) return <p className="text-xs text-muted-foreground">No data for this query yet.</p>;
   // Start where our data starts, not 90 days back: empty days before verification are not zero traffic

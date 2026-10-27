@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Search } from 'lucide-react';
+import { Loader2, Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { InfoTip } from '@/components/InfoTip';
 import { helpForPath, termHelp } from '@/lib/help';
@@ -79,6 +79,28 @@ export function Toolbar({ search, onSearch, placeholder = 'Search…', children,
 }
 
 /** A bordered surface for a table. Replaces Card, which adds padding a table does not want. */
+/**
+ * What a screen or panel shows while its data loads: a spinner and what it is waiting for. A bare grey
+ * skeleton block read as a blank page (2026-10-27). It fades in after a beat, so a quick load does not
+ * flash it. `inset` drops the frame, for a loader inside a panel, a row or a dialog.
+ */
+export function Loading({ label = 'Loading…', inset = false, className }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        'flex min-h-40 flex-col items-center justify-center gap-2.5 px-4 py-8 text-center animate-in fade-in duration-300 [animation-delay:150ms] [animation-fill-mode:backwards]',
+        !inset && 'rounded-lg border bg-card',
+        className,
+      )}
+    >
+      <Loader2 className="size-5 animate-spin text-primary" />
+      <span className="text-[13px] text-muted-foreground">{label}</span>
+    </div>
+  );
+}
+
 export function Panel({ className, children }) {
   return <div className={cn('overflow-hidden rounded-lg border bg-card', className)}>{children}</div>;
 }

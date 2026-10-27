@@ -222,6 +222,8 @@ client/src/
 - **Client:** functional components, `@/` import alias, compose shadcn primitives. Colors: theme tokens
   (`bg-primary`, `text-muted-foreground`), plus emerald/amber/red for pass/warn/fail states.
   Cards are shadcn `Card` (it uses `ring`, not border). Page shells use `PageHeader`.
+- **A screen or panel waiting for its data shows `<Loading label="Loading tools…" />`** (`components/shell.jsx`; `inset`
+  inside a panel, row or dialog), never a lone `Skeleton` block: users read the faint grey block as a blank page.
 - UI must look like a polished SaaS product: sidebar nav, cards, subtle badges, responsive down to 390px.
 - Add shadcn components with: `cd client && npx shadcn@latest add <name> -y`
 

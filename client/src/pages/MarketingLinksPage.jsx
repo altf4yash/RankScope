@@ -3,9 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Download, ExternalLink, Link2, Loader2, Plus, ScanSearch, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
-import { Metric, MetricRow, PageTitle, Panel, PanelHeader } from '@/components/shell';
+import { Metric, MetricRow, PageTitle, Panel, PanelHeader, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { useBlockedReason } from '@/lib/auth';
@@ -42,7 +41,7 @@ export function MarketingLinksPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading links…" className="min-h-96" />;
   return <SiteLinks key={siteId} siteId={siteId} sites={sites} />;
 }
 
@@ -72,7 +71,7 @@ function SiteLinks({ siteId, sites }) {
     setParams(next, { replace: true });
   };
 
-  if (!data) return <Skeleton className="h-96 rounded-lg" />;
+  if (!data) return <Loading label="Loading links…" className="min-h-96" />;
   const shown = data.links.filter((link) => !status || link.status === status);
 
   return (

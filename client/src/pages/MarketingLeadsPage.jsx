@@ -4,10 +4,9 @@ import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CalendarClock, Check, Copy,
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformBadge } from '@/components/marketing/PlanCalendar';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
-import { PageTitle, Panel, PanelHeader } from '@/components/shell';
+import { PageTitle, Panel, PanelHeader, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { useDataChanged } from '@/lib/assistant';
@@ -57,7 +56,7 @@ export function MarketingLeadsPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading leads…" className="min-h-96" />;
   return <SiteLeads key={siteId} siteId={siteId} sites={sites} />;
 }
 
@@ -89,7 +88,7 @@ function SiteLeads({ siteId, sites }) {
     load();
   }, [load]);
 
-  if (!data) return <Skeleton className="h-96 rounded-lg" />;
+  if (!data) return <Loading label="Loading leads…" className="min-h-96" />;
   const shown = data.leads.filter((lead) => !stage || lead.stage === stage);
 
   return (
@@ -335,7 +334,7 @@ function LeadDialog({ siteId, leadId, timezone, onClose, onChanged }) {
               <DialogTitle>Loading…</DialogTitle>
               <DialogDescription>Fetching the lead.</DialogDescription>
             </DialogHeader>
-            <Skeleton className="h-48" />
+            <Loading label="Loading the lead…" inset className="min-h-48" />
           </>
         ) : (
           <>

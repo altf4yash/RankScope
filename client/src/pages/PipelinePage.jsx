@@ -5,14 +5,13 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FixList } from '@/components/pipeline/FixList';
 import { FocusBar } from '@/components/pipeline/FocusBar';
 import { LiveStatus } from '@/components/pipeline/LiveStatus';
 import { NextUpCard } from '@/components/pipeline/NextUpCard';
 import { PublishedList } from '@/components/pipeline/PublishedList';
-import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, ScoreCell, StateDot, Td, Th } from '@/components/shell';
+import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, ScoreCell, StateDot, Td, Th, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
@@ -79,7 +78,7 @@ export function PipelinePage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading the pipeline…" className="min-h-96" />;
   return <SitePipeline key={siteId} siteId={siteId} sites={sites ?? []} />;
 }
 
@@ -236,7 +235,7 @@ function SitePipeline({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading the pipeline…" className="min-h-96" />
       </>
     );
   }

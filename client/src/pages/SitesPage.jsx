@@ -3,21 +3,8 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, Globe, Plus, X } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { SiteForm } from '@/components/sites/SiteForm';
-import {
-  DataTable,
-  Delta,
-  LinkRow,
-  Panel,
-  PageTitle,
-  RowLink,
-  ScoreCell,
-  Sparkline,
-  Td,
-  Th,
-  Toolbar,
-} from '@/components/shell';
+import { DataTable, Delta, LinkRow, Panel, PageTitle, RowLink, ScoreCell, Sparkline, Td, Th, Toolbar, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { timeAgo } from '@/lib/format';
@@ -93,7 +80,7 @@ export function SitesPage() {
         </div>
       )}
 
-      {!sites && <Skeleton className="h-64 rounded-lg" />}
+      {!sites && <Loading label="Loading sites…" className="min-h-64" />}
 
       {sites && sites.length === 0 && !adding && (
         <EmptyState

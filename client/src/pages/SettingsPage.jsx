@@ -6,8 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Metric, MetricRow, Panel, PanelHeader } from '@/components/shell';
+import { Metric, MetricRow, Panel, PanelHeader, Loading } from '@/components/shell';
 import { SettingsHeader, SETTINGS_SECTIONS } from '@/components/settings/SettingsHeader';
 import { AppSettingsSection } from '@/pages/AppSettingsPage';
 import { UsersSection } from '@/pages/UsersPage';
@@ -84,7 +83,7 @@ function AutomationSettings() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading settings…" className="min-h-96" />;
   return <SiteSettings key={siteId} siteId={siteId} sites={sites ?? []} />;
 }
 
@@ -185,7 +184,7 @@ function SiteSettings({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading settings…" className="min-h-96" />
       </>
     );
   }

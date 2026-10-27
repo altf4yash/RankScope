@@ -5,14 +5,13 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CampaignsPanel } from '@/components/marketing/CampaignsPanel';
 import { IdeasPanel } from '@/components/marketing/IdeasPanel';
 import { PlanCalendar, periodLabel } from '@/components/marketing/PlanCalendar';
 import { ResearchPanel } from '@/components/marketing/ResearchPanel';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
-import { Panel, PageTitle } from '@/components/shell';
+import { Panel, PageTitle, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { useDataChanged } from '@/lib/assistant';
@@ -43,7 +42,7 @@ export function MarketingPlanPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading the plan…" className="min-h-96" />;
   return <SitePlan key={siteId} siteId={siteId} sites={sites} />;
 }
 
@@ -231,7 +230,7 @@ function SitePlan({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading the plan…" className="min-h-96" />
       </>
     );
   }
@@ -282,7 +281,7 @@ function SitePlan({ siteId, sites }) {
             regenerating={busy === 'regenerate'}
           />
         ) : plans.length ? (
-          <Skeleton className="h-64 rounded-lg" />
+          <Loading label="Loading the plan…" className="min-h-64" />
         ) : (
           <Panel>
             <div className="p-8">

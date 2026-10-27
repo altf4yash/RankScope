@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, FileSearch, Plus } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { PageTitle } from '@/components/shell';
+import { Loading as LoadingState, PageTitle } from '@/components/shell';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CrawlPicker, defaultJobId } from '@/components/analysis/CrawlPicker';
 import { PillarReport } from '@/components/analysis/PillarReport';
@@ -14,12 +13,7 @@ import { useJobs } from '@/hooks/useJobs';
 import { api } from '@/lib/api';
 import { pillarMeta } from '@/lib/pillars';
 
-const Loading = () => (
-  <div className="space-y-4">
-    <Skeleton className="h-44 rounded-xl" />
-    <Skeleton className="h-72 rounded-xl" />
-  </div>
-);
+const Loading = () => <LoadingState label="Loading the audit…" className="min-h-72" />;
 
 /**
  * Audit view for one or more pillars: the report of the latest analyzed crawl, with a picker for older ones.

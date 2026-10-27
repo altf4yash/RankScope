@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Info } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Skeleton } from '@/components/ui/skeleton';
 import { QueryTable } from '@/components/search/QueryTable';
-import { Metric, MetricRow, Panel, PanelHeader } from '@/components/shell';
+import { Metric, MetricRow, Panel, PanelHeader, Loading } from '@/components/shell';
 import { api } from '@/lib/api';
 import { formatNumber, formatPct, formatPosition } from '@/lib/format';
 
@@ -40,7 +39,7 @@ export function PageSearchTab({ siteId, url }) {
       </Alert>
     );
   }
-  if (!data) return <Skeleton className="h-64 rounded-lg" />;
+  if (!data) return <Loading label="Loading search data…" className="min-h-64" />;
 
   if (!data.period) {
     return (

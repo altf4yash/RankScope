@@ -1,7 +1,6 @@
 import { ExternalLink, Telescope } from 'lucide-react';
-import { DataTable, Panel, PanelHeader, ScoreCell, Td, Th } from '@/components/shell';
+import { DataTable, Panel, PanelHeader, ScoreCell, Td, Th, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
-import { Skeleton } from '@/components/ui/skeleton';
 import { timeAgo } from '@/lib/format';
 
 /**
@@ -48,7 +47,7 @@ export function ResearchPanel({ run, runs, onSelectRun, trendsConfigured }) {
       </Panel>
     );
   }
-  if (!run) return <Skeleton className="h-96 rounded-lg" />;
+  if (!run) return <Loading label="Loading research…" className="min-h-96" />;
 
   const trends = run.trends ?? {};
   const dropped = Array.isArray(trends.dropped) ? trends.dropped : [];

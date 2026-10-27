@@ -1572,3 +1572,6 @@ proposed and not built.
   sat in it, and the SEO screen opened on a 42 for a test crawl. Crawls now has Our sites (attached to a site) / Competitors /
   One-off / All, with a "one-off" badge. The SEO, AEO & GEO and AI Insights picker is Website (latest crawl, grouped) then
   Crawl date (only when that website has several), and opens on our site's latest crawl (`CrawlPicker.jsx`).
+- **2026-10-27 (A loader, not a blank page):** every screen loading its data showed one bare `Skeleton` block, so faint it
+  read as a blank page on each switch. `Loading` in `components/shell.jsx` (spinner + "Loading tools…", fades in after
+  150ms so a quick load does not flash it; `inset` inside panels, rows and dialogs) replaces them on 36 screens and panels.

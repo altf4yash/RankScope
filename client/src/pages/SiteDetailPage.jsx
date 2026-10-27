@@ -4,27 +4,11 @@ import { AlertTriangle, ExternalLink, Pencil, Play, Trash2, TrendingUp } from 'l
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { SiteForm } from '@/components/sites/SiteForm';
 import { PublishingCard } from '@/components/sites/PublishingCard';
 import { OffPageCard } from '@/components/sites/OffPageCard';
 import { ScoreTrend } from '@/components/sites/ScoreTrend';
-import {
-  DataTable,
-  Delta,
-  LinkRow,
-  Metric,
-  MetricRow,
-  Panel,
-  PanelHeader,
-  PageTitle,
-  RowLink,
-  ScoreCell,
-  StateDot,
-  Td,
-  Th,
-  scoreTone,
-} from '@/components/shell';
+import { DataTable, Delta, LinkRow, Metric, MetricRow, Panel, PanelHeader, PageTitle, RowLink, ScoreCell, StateDot, Td, Th, scoreTone, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSite, useSites } from '@/hooks/useSites';
 import { useJobs } from '@/hooks/useJobs';
@@ -69,7 +53,7 @@ export function SiteDetailPage() {
     );
   }
 
-  if (loading || !site) return <Skeleton className="h-96 rounded-lg" />;
+  if (loading || !site) return <Loading label="Loading the site…" className="min-h-96" />;
 
   const latest = site.latest;
 

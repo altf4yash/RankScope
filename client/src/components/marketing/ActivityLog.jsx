@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Bot, ChevronDown, History, User, Workflow } from 'lucide-react';
-import { Panel, PanelHeader, StateDot } from '@/components/shell';
+import { Panel, PanelHeader, StateDot, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
-import { Skeleton } from '@/components/ui/skeleton';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -72,7 +71,7 @@ function EventRow({ event }) {
 }
 
 export function ActivityLog({ events }) {
-  if (!events) return <Skeleton className="h-64 rounded-lg" />;
+  if (!events) return <Loading label="Loading activity…" className="min-h-64" />;
   return (
     <Panel>
       <PanelHeader title="Activity" description="Who changed what, newest first. Includes approvals and publishing." />

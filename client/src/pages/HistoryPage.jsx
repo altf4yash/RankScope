@@ -3,10 +3,9 @@ import { Link } from 'react-router-dom';
 import { History, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { JobsTable } from '@/components/crawl/JobsTable';
 import { EmptyState } from '@/components/shared';
-import { PageTitle, Panel, ScoreCell, StateDot, Toolbar } from '@/components/shell';
+import { PageTitle, Panel, ScoreCell, StateDot, Toolbar, Loading } from '@/components/shell';
 import { useJobs } from '@/hooks/useJobs';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
@@ -78,7 +77,7 @@ export function HistoryPage() {
 
       {error && <p className="mb-3 text-[13px] text-red-600">{error}</p>}
 
-      {loading && <Skeleton className="h-72 rounded-lg" />}
+      {loading && <Loading label="Loading crawls…" className="min-h-72" />}
 
       {!loading && jobs?.length === 0 && (
         <EmptyState

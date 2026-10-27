@@ -4,14 +4,13 @@ import { AlertTriangle, BadgeCheck, Loader2, ShieldAlert, Wand2 } from 'lucide-r
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BrandKitPanel } from '@/components/marketing/BrandKitPanel';
 import { BrandOverview, CompletenessPanel } from '@/components/marketing/BrandOverview';
 import { FactsPanel } from '@/components/marketing/FactsPanel';
 import { OfferingsPanel, PersonasPanel } from '@/components/marketing/ListEditors';
 import { ProfileForm } from '@/components/marketing/ProfileForm';
-import { PageTitle } from '@/components/shell';
+import { PageTitle, Loading } from '@/components/shell';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -60,7 +59,7 @@ export function MarketingBrandPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading the brand…" className="min-h-96" />;
   return <SiteBrand key={siteId} siteId={siteId} sites={sites} />;
 }
 
@@ -181,7 +180,7 @@ function SiteBrand({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading the brand…" className="min-h-96" />
       </>
     );
   }

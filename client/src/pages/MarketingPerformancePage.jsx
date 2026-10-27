@@ -3,12 +3,11 @@ import { AlertTriangle, ExternalLink, Gauge, Loader2, Pencil, RefreshCw, Save, T
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { LearningPanel } from '@/components/marketing/LearningPanel';
 import { PaidAds } from '@/components/marketing/PaidAds';
 import { PlatformBadge } from '@/components/marketing/PlanCalendar';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
-import { DataTable, Metric, MetricRow, PageTitle, Panel, PanelHeader, Sparkline, StateDot, Td, Th } from '@/components/shell';
+import { DataTable, Metric, MetricRow, PageTitle, Panel, PanelHeader, Sparkline, StateDot, Td, Th, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { formatNumber, timeAgo } from '@/lib/format';
@@ -75,7 +74,7 @@ export function MarketingPerformancePage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading performance…" className="min-h-96" />;
   return <SitePerformance key={siteId} siteId={siteId} sites={sites} />;
 }
 
@@ -176,7 +175,7 @@ function SitePerformance({ siteId, sites }) {
       {data?.collection && <CollectionLine collection={data.collection} />}
 
       {!data ? (
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading performance…" className="min-h-96" />
       ) : (
         <>
           <MetricRow className="lg:grid-cols-5">
