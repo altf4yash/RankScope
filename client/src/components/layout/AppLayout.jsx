@@ -222,8 +222,11 @@ export function AppLayout() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [pageLabel, setPageLabel] = useState(null);
   const location = useLocation();
-  // "New crawl" is SEO's: shown only to people who can make changes there
-  const canCrawl = useAuth().can('write', 'seo');
+  // "New crawl" is SEO's: shown on SEO screens only (not on marketing, calling or settings), to people who
+  // can make changes there, and not on the new-crawl form itself
+  const canCrawl = useAuth().can('write', 'seo')
+    && moduleForPath(location.pathname) === 'seo'
+    && location.pathname !== '/crawl/new';
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
