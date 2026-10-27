@@ -21,6 +21,7 @@ import { useMySqlOffpage } from './offpageStore.js';
 import { useMySqlInbox } from './inboxStore.js';
 import { useMySqlAssistant } from './assistantStore.js';
 import { useMySqlCalling } from './callingStore.js';
+import { useMySqlMessaging } from './messagingStore.js';
 import { useMySqlCompetitors } from './competitorStore.js';
 import { useMySqlDrafts } from './draftStore.js';
 import { useMySqlFocus } from './focusStore.js';
@@ -88,6 +89,7 @@ export async function initStore() {
     useMySqlInbox(pool);
     useMySqlAssistant(pool);
     useMySqlCalling(pool);
+    useMySqlMessaging(pool);
     useMySqlAudit(pool);
     useMySqlMarketing(pool);
     useMySqlPlanning(pool);

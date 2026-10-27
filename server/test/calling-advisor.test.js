@@ -180,7 +180,7 @@ describe('after the call, through a stand-in n8n', () => {
       assert.equal(sends[0].language, 'en');
       const row = await getCall(site, call.id);
       assert.deepEqual(row.followups.map((entry) => `${entry.channel}:${entry.status}`), ['remark:skipped', 'advisor-whatsapp:sent', 'advisor-email:sent', 'details-whatsapp:sent']);
-      assert.match(parseProfile({ advisorAlerts: { whatsappVia: 'sms' } }).error, /n8n or through your panel/);
+      assert.match(parseProfile({ advisorAlerts: { whatsappVia: 'sms' } }).error, /n8n, your panel or MSG91/);
     } finally {
       await saveProfile(site, { advisorAlerts: { whatsappVia: 'n8n' } }, null);
     }

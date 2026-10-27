@@ -741,3 +741,19 @@ Server → client (every payload includes `jobId`):
 | `crawl:failed` | `{ error }` |
 
 The client (`useCrawlJob`) patches state from these events and refetches the full job on complete/failed.
+
+## Messaging (migration 038)
+
+A message (`messaging_messages`, `messagingStore.messages`):
+
+```js
+{ id, siteId, channel: 'whatsapp' | 'sms', direction: 'outbound' | 'inbound', number: '91XXXXXXXXXX',
+  template, params: ['Rahul', 'pet insurance'], body /* an incoming message's text */,
+  status: 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'unknown' | 'blocked' | 'received',
+  requestId /* MSG91's reference */, error, purpose: 'test' | 'missed-call' | 'details' | 'advisor-alert' | 'callback-reminder',
+  ref: 'calling_call:<id>', reports: [{ at, status, reason }], createdBy, createdAt, updatedAt }
+```
+
+Settings (`messaging_settings`): `settings = { whatsappNumber, whatsappLanguage, smsSender, optOutWords }` and `secret`,
+the vault-sealed `{ authkey, webhookToken }`. Contacts (`messaging_contacts`): `{ number, optedOut, optedOutAt, optNote,
+lastInboundAt }`; an opted-out number is never sent to.

@@ -13,6 +13,7 @@ import {
   Link2,
   Megaphone,
   MessageCircleQuestion,
+  MessageSquareText,
   Network,
   Radar,
   Rocket,
@@ -42,7 +43,7 @@ const media = (name) => `/guide/${name}`;
 const shot = (name, caption) => ({ type: 'image', src: media(`${name}.webp`), caption });
 const video = (name, caption) => ({ type: 'video', src: media(`${name}.mp4`), poster: media(`${name}-poster.webp`), caption });
 
-export const DOC_GROUPS = ['Getting started', 'Workspace', 'Analysis', 'Create', 'Marketing', 'Admin', 'Reference'];
+export const DOC_GROUPS = ['Getting started', 'Workspace', 'Analysis', 'Create', 'Marketing', 'Messaging', 'Admin', 'Reference'];
 
 export const DOCS = [
   // ------------------------------------------------------------------------------------------------
@@ -830,6 +831,43 @@ export const DOCS = [
       {
         title: 'A post failed. Should I press retry?',
         text: ['First check the platform: if the error was a timeout, the post may already be there. If it is not, retry. Clear failures are retried automatically.'],
+      },
+    ],
+  },
+  {
+    slug: 'messaging',
+    group: 'Messaging',
+    icon: MessageSquareText,
+    title: 'WhatsApp & SMS',
+    summary: 'Send WhatsApp templates and SMS through your MSG91 account, and see what happened to each message.',
+    open: '/messaging',
+    paths: [/^\/messaging(\/|$)/],
+    sections: [
+      {
+        title: 'What it does',
+        text: [
+          'Every WhatsApp and SMS the app sends goes through your own MSG91 account, and is listed under **Messages** with the status MSG91 reports: Sent, Delivered, Read or Failed. Replies people send come in too.',
+          'The AI calling agent uses it when its WhatsApp route is MSG91 (AI calling → Settings): the missed-call WhatsApp and SMS, the details sent after a call, and the advisor alerts and callback reminders.',
+        ],
+      },
+      {
+        title: 'Set it up once',
+        steps: [
+          'In MSG91, switch to the company this site sends from and create an AuthKey named “RankScope” (AuthKey, at the top of the dashboard).',
+          'In Messaging → Settings, paste the AuthKey, the WhatsApp number as MSG91 shows it (91 and 10 digits) and, for SMS, the 6-letter DLT sender ID. Save.',
+          'Click “Show the webhook address” and paste it into MSG91 → WhatsApp → Webhook (New), with the events Outbound Report and Inbound Request. Delivery reports and replies then reach the app.',
+          'Send yourself a test from “Send a test”. Its status should move from Sent to Delivered and Read.',
+        ],
+      },
+      {
+        title: 'Good to know',
+        items: [
+          ['Templates', 'Every message the business starts is an approved WhatsApp template. Create and approve them in MSG91 → WhatsApp → Templates; the app reads the approved ones from there.'],
+          ['Numbers', 'Type an Indian mobile with or without 91. A number without the country code would be read as another country, so the app adds 91 itself.'],
+          ['Opted out', 'Someone who replies STOP gets nothing more, from any part of the app, until they reply START. You can also opt a number out by hand.'],
+          ['Unknown', 'MSG91 did not answer in time, so the message may or may not have gone. It is never sent again automatically: check MSG91 → Logs first.'],
+          ['Cost', 'Each message costs what MSG91 charges, from the wallet of that MSG91 company. A test needs the Approver role; the settings need Manage.'],
+        ],
       },
     ],
   },

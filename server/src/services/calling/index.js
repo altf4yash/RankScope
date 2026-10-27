@@ -44,7 +44,8 @@ import { DEFAULT_GROUPS, guessGroup, hasMaleVoice, parseGroupList, personaGroups
 import { isAiConfigured } from '../ai/aiClient.js';
 import { introLine } from './intro.js';
 // advisor.js imports this module back; both only use each other inside functions, so the cycle is safe
-import { afterCall, runCallbacks, whatsappConsent } from './advisor.js';
+import { afterCall, runCallbacks, viaMessaging, whatsappConsent } from './advisor.js';
+import { sendSms as sendMessagingSms } from '../messaging/index.js';
 
 /**
  * The AI calling agent: a new enquiry is called by the voice agent, which answers only from the site's
@@ -517,7 +518,31 @@ export async function toN8n(site, body) {
   }
 }
 
-/** The WhatsApp and SMS after a missed call, through n8n. Each channel's outcome is kept on the call. */
+/**
+ * The missed-call WhatsApp and SMS through the Messaging module (the site's MSG91 company). The SMS goes
+ * through the MSG91 template whose ID is the follow-up's SMS template ID, its variables var1 = the
+ * person's name and var2 = what they enquired about. One entry per channel.
+ */
+async function followupsViaMessaging(site, call, wanted, at) {
+  const entries = [];
+  if (wanted.whatsapp) {
+    const { template, language, params } = wanted.whatsapp;
+    entries.push({ channel: 'whatsapp', at, ...(await viaMessaging(site, { phone: call.phone, template, language, params, call, purpose: 'missed-call' })) });
+  }
+  if (wanted.sms) {
+    try {
+      const variables = { var1: call.name || 'there', var2: categoryLabel(call.category, site.categories ?? []) || 'your' };
+      const result = await sendMessagingSms(site, { to: call.phone, templateId: wanted.sms.templateId, variables, purpose: 'missed-call', ref: `calling_call:${call.id}`, actor: ACTOR });
+      const status = result.status === 'sent' ? 'sent' : result.status === 'blocked' ? 'skipped' : result.status;
+      entries.push({ channel: 'sms', at, status, error: status === 'sent' ? null : result.message?.error ?? null, messageId: result.message?.id ?? null });
+    } catch (err) {
+      entries.push({ channel: 'sms', at, status: err.status === 409 ? 'skipped' : 'failed', error: err.message });
+    }
+  }
+  return entries;
+}
+
+/** The WhatsApp and SMS after a missed call, through n8n or MSG91. Each channel's outcome is kept on the call. */
 export async function sendFollowups(site, call, profile = null) {
   const settings = profile ?? (await getProfile(site));
   const messages = followupMessages({ call, profile: settings, brandName: site.name ?? site.domain, categoryLabel: categoryLabel(call.category, site.categories ?? []) });
@@ -525,7 +550,9 @@ export async function sendFollowups(site, call, profile = null) {
   const wanted = Object.fromEntries(['whatsapp', 'sms'].filter((channel) => !messages[channel].skip).map((channel) => [channel, messages[channel]]));
   let entries = ['whatsapp', 'sms'].filter((channel) => messages[channel].skip).map((channel) => ({ channel, at, status: 'skipped', error: messages[channel].skip }));
 
-  if (Object.keys(wanted).length) {
+  if (Object.keys(wanted).length && resolveProfile(settings).advisorAlerts.whatsappVia === 'msg91') {
+    entries = [...entries, ...(await followupsViaMessaging(site, call, wanted, at))];
+  } else if (Object.keys(wanted).length) {
     const sent = await toN8n(site, { type: 'followup', call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category }, phone: call.phone, name: call.name, ...wanted });
     // The workflow answers per channel (`sent: { whatsapp, sms }`, `errors: ['sms: …']`), so a WhatsApp that went
     // and an SMS that did not are recorded as such; an older answer without it counts for both

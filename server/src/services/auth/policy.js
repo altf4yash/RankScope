@@ -40,6 +40,9 @@ const RULES = [
   // How a site receives what it publishes: where articles go, and the secret that sends them
   ['manage', new RegExp(`^(PUT|POST) ${S}/publishing(/test)?$`)],
   ['manage', new RegExp(`^(POST|PUT|PATCH|DELETE) ${S}/marketing/(connections|channels)(/|$)`)],
+  // The site's MSG91 AuthKey and numbers, and the webhook address (it carries the site's token)
+  ['manage', new RegExp(`^PUT ${S}/messaging/settings$`)],
+  ['manage', new RegExp(`^GET ${S}/messaging/webhook$`)],
   // Approve and publish
   ['approve', new RegExp(`^POST ${S}/marketing/content/[^/]+/(approve|reject|withdraw|schedule|publish|unschedule|retry|posted|removed|restore|republish)$`)],
   ['approve', new RegExp(`^POST ${S}/pipeline/drafts/[^/]+/publish$`)],
@@ -50,6 +53,8 @@ const RULES = [
   ['approve', new RegExp(`^POST ${S}/(visibility/sweep|automation/run)$`)],
   // A real phone call from the AI agent, which costs money and rings a person
   ['approve', new RegExp(`^POST ${S}/calling/(test|calls/[^/]+/call-now)$`)],
+  // A real WhatsApp or SMS to a person, which costs money
+  ['approve', new RegExp(`^POST ${S}/messaging/test$`)],
   // Connecting an advisor to a customer now is a real call, like "Call now"
   ['approve', new RegExp(`^POST ${S}/calling/callbacks/[^/]+/now$`)],
 ];

@@ -81,7 +81,7 @@ export function turnPrompt({ siteId, screen = {}, fields = [], history = [], loo
 const ID = '[0-9a-f-]{8,36}';
 const APP_PATHS = [
   /^\/$/,
-  new RegExp(`^/(report|sites|search|visibility|competitors|offpage|crawls|pipeline|settings)(/${ID})?/?$`),
+  new RegExp(`^/(report|sites|search|visibility|competitors|offpage|crawls|pipeline|settings|calling|messaging)(/${ID})?/?$`),
   new RegExp(`^/crawls/${ID}/pages/${ID}$`),
   new RegExp(`^/pipeline/${ID}/drafts/${ID}$`),
   /^\/(seo|aeo-geo|ai|crawl\/new)\/?$/,

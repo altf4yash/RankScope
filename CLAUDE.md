@@ -168,6 +168,11 @@ client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/Au
                            index.js (sync, import, crawler check + lost-link alerts, scores, AI-cited sources, news mentions,
                            weekly `backlinks`/`mentions` tasks); store/offpageStore.js (021); controllers/offpageController.js
                            (/api/sites/:id/offpage*); client pages/OffPagePage.jsx (/offpage/:siteId), components/sites/OffPageCard.jsx
+  services/messaging/      Messaging (MSG91): rules.js (pure: toMsisdn, settings, opt-out words, report status, webhook
+                           reading), index.js (sealed AuthKey + webhook token, record-first sends, reports, opt-outs);
+                           integrations/msg91/client.js (request shapes); store/messagingStore.js (038);
+                           controllers/messagingController.js (/api/sites/:id/messaging*); hook /api/hooks/msg91/:siteId/:token;
+                           client pages/MessagingPage.jsx (/messaging/:siteId)
   services/calling/        AI calling agent: rules.js (pure: hours, retries, duplicates, Smartflo webhook, follow-ups),
                            knowledge.js (pure: crawl → passages, BM25 search), checks.js (pure: transcript vs knowledge),
                            prompt.js, smartflo.js (Click-to-Call Support), index.js; store/callingStore.js (024);
@@ -843,6 +848,16 @@ client/src/
   (`PORT=5055 GSC_SYNC=off IDENTITY_DEV_USER=<name> node src/index.js`) rather than killing theirs. It serves `client/dist`.
 - **A task can only use the frequencies it declares** (`frequencies` in `automation/schedule.js`); `continuous` (every
   tick) exists for publishing and AI calling only (a missed call's retry is due within minutes, not a day).
+- **Messaging goes straight to MSG91, one MSG91 company per site** (2026-10-23/26, `services/messaging`, ROADMAP MS1–MS7):
+  not through n8n. TommyAndFurry sends from MSG91 company **novacred3** (WhatsApp 917758832655); the docboyz company is
+  Zapfin's (its invoices) and still carries the live login OTPs on header NOVATF: never change NOVATF, its templates or
+  docboyz's AuthKeys. A send is recorded before it goes and a timeout is `unknown`, never retried; a report only moves a
+  message forward; STOP blocks every later send (`blocked`, MSG91 is not called). Numbers go through `toMsisdn`: a number
+  without 91 was read by MSG91 as Saudi Arabia (966) and refused. The AuthKey and webhook token are sealed per site and
+  never listed; the webhook address is a manager's (`GET …/messaging/webhook`). AI calling's `whatsappVia: 'msg91'` routes
+  every WhatsApp the agent sends and the missed-call SMS (MSG91 template variables `var1` name, `var2` enquiry). The
+  request shapes follow MSG91's docs but were first run only against a stand-in: if a live send is refused, compare with
+  the template's "Code (JSON)" in MSG91 → Manage Templates and fix `client.js` only.
 - **AI calling: the model talks, code decides** (`services/calling`). Who is called, when (calling hours, never outside
   09:00–21:00), how often, and what follows a miss are `rules.js`; the agent answers only from `calling_knowledge` and the
   transcript is checked by code (`checks.js`). The Automation task `calling` is the master switch for new enquiries too.

@@ -147,6 +147,17 @@ export const api = {
   trackCitedSources: (id, domains) => request(`/sites/${id}/offpage/track`, { method: 'POST', body: JSON.stringify({ domains }) }),
   backlinksCsvUrl: (id) => `/api/sites/${id}/offpage/backlinks.csv`,
 
+  // Messaging: WhatsApp and SMS through MSG91
+  messaging: (id) => request(`/sites/${id}/messaging`),
+  saveMessaging: (id, body) => request(`/sites/${id}/messaging/settings`, { method: 'PUT', body: JSON.stringify(body) }),
+  messagingWebhook: (id) => request(`/sites/${id}/messaging/webhook`),
+  messagingTemplates: (id, { refresh = false } = {}) => request(`/sites/${id}/messaging/templates${refresh ? '?refresh=1' : ''}`),
+  sendTestMessage: (id, body) => request(`/sites/${id}/messaging/test`, { method: 'POST', body: JSON.stringify(body) }),
+  messagingMessages: (id, { channel = '', direction = '', status = '', number = '', limit = 50, offset = 0 } = {}) =>
+    request(`/sites/${id}/messaging/messages?${new URLSearchParams({ ...(channel ? { channel } : {}), ...(direction ? { direction } : {}), ...(status ? { status } : {}), ...(number ? { number } : {}), limit: String(limit), offset: String(offset) })}`),
+  messagingOptOuts: (id) => request(`/sites/${id}/messaging/opt-outs`),
+  setMessagingOptOut: (id, body) => request(`/sites/${id}/messaging/opt-outs`, { method: 'POST', body: JSON.stringify(body) }),
+
   // The AI calling agent
   calling: (id) => request(`/sites/${id}/calling`),
   callingBackendSettings: (id) => request(`/sites/${id}/calling/backend-settings`),

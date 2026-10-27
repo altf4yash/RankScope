@@ -573,6 +573,30 @@ The marketing agent sets its own targets, checks them, and changes course. Spec 
 | Posting rhythm per channel | ✅ | Brand → Channels: posts a week per platform, with a recommended cadence |
 | Later | — | Hooks and lengths that work passed to the writer as examples; more posts suggested on a platform that keeps beating its typical result; LinkedIn once its metrics are read |
 
+## Messaging agent (phases MS1–MS7)
+
+A fourth agent beside SEO, digital marketing and calling: WhatsApp, SMS and (next) RCS through **MSG91**, per site,
+industry-agnostic. **The server calls MSG91 directly, not n8n** (decided 2026-10-23: MSG91 already routes the channels,
+and bulk sends and delivery reports are high volume). **One MSG91 company per site**, each with its own AuthKey, wallet,
+numbers, sender IDs and invoices. As everywhere here: the model writes, code decides who, when, which channel and whether
+consent exists; nothing goes out in bulk without an approval.
+
+| Phase | Scope | Status |
+|-------|-------|--------|
+| 0 — Paperwork | DLT (entity, header, CTA whitelist, templates, PE-TM chain to MSG91 TM 1302157225275643280), Meta business verification + WABA, RCS agent registration | TommyAndFurry: WhatsApp live (novacred3, 917758832655, 5 Utility templates); DLT on SmartPing (PE 1701177580533375689, header NOVATF, chain active); RCS and NOVATF in novacred3 waiting on MSG91 |
+| MS1 — Connection | `integrations/msg91/client.js`, `services/messaging/`, migration 038, Messaging screen: sealed AuthKey, WhatsApp template + SMS sends (record first; a timeout is `unknown`, never retried), templates read from MSG91, delivery reports and replies at `/api/hooks/msg91/:siteId/:token`, STOP/START opt-outs | ✅ Built 2026-10-27 |
+| MS2 — Calling agent | AI calling → WhatsApp route `msg91`: missed-call WhatsApp + SMS (MSG91 SMS template, `##var1##` name, `##var2##` enquiry), details after a call, advisor alerts and callback reminders, each kept on the call and in Messaging | ✅ Built 2026-10-27 |
+| MS3 — Inbox with AI replies | Replies become conversations; the AI drafts answers from the site's knowledge (the calling knowledge base + brand digest), code checks figures, names and disclaimers; STOP by code; "call me" goes to the calling queue; suggest-first, chosen intents automatic later. Inside WhatsApp's 24-hour window only | Next |
+| MS4 — Template studio | The AI drafts templates per channel (WhatsApp categories, DLT `{#var#}`, RCS cards); code checks lengths, variables, categories; WhatsApp/RCS submitted through the API with approval tracked; DLT text to paste by hand (no API), its ID pasted back | Planned |
+| MS5 — Bulk campaigns | Audiences from calling enquiries, panel leads or CSV; code filters consent, DND, quiet hours (promotional SMS 10:00–21:00) and Meta's marketing caps; cost estimate against the wallet; approval; throttled sending by the one scheduler with a per-run cap; idempotent per contact; reports to cost per lead | Planned |
+| MS6 — Journeys | Triggers (new enquiry, missed call, callback due, renewal date, unfinished website journey) into multi-step, multi-channel sequences that stop on a reply, a conversion or an opt-out | Planned |
+| MS7 — Learning loop | As M12: code measures which template, time and channel works, and proposes changes for approval | Planned |
+
+Gotchas found in Phase 0: a number typed without 91 is read as another country (9665… is Saudi Arabia's 966) and refused
+as a blocked prefix, so `toMsisdn` accepts only Indian mobiles and adds the 91; MSG91's WhatsApp balance is separate from
+the main wallet (messages fail at ₹0 there); and an insurance broker's service calls must come from 1600-series numbers
+(TRAI, from 2026-02-15), which matters for the calling agent, not for messaging.
+
 ## Open questions blocking specific phases
 
 1. **What are the three sites built on?** docboyz.in is React; the other two are unidentified and not WordPress.

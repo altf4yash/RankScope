@@ -375,6 +375,26 @@ M2 added research and planning, split so that **the model decides what and code 
 - `aiClient.generateJson({ provider })` can now target one provider for one call (trend research → Perplexity).
 - `store/tableStore.js` declares a table once for both the memory and MySQL stores; the planning store uses it.
 
+## Messaging (MS1–MS2 implemented)
+
+WhatsApp templates and SMS through each site's own MSG91 company, called directly from the server (not n8n).
+
+- `integrations/msg91/client.js`: the request shapes (template send with `body_1…`, SMS Flow with `recipients`, the
+  template list) and error classes: a timeout, 5xx or reset is `ambiguous` (the message may have gone), never retried.
+- `services/messaging/rules.js` (pure): `toMsisdn` (Indian mobiles only, 91 added), settings checks, `optChange`
+  (STOP/START), `readStatus`/`nextStatus` (a report only moves a message forward), `readWebhook` (any field naming).
+- `services/messaging/index.js`: settings with the AuthKey and webhook token sealed by the vault (context
+  `messaging:<siteId>`), record-first sends (`sending` → `sent` | `failed` | `unknown` | `blocked`), template cache,
+  webhook handling, message list, opt-outs. `store/messagingStore.js`, migration 038.
+- AI calling's `advisorAlerts.whatsappVia = 'msg91'` routes every WhatsApp the agent sends, and the missed-call SMS,
+  through `viaMessaging` / `followupsViaMessaging`.
+
+API (`/api/sites/:id/messaging`): `GET /` status (never the key) · `PUT /settings` (manage) · `GET /webhook` (manage; the
+address carries the token) · `GET /templates?refresh=1` · `POST /test` (approve; `{ channel, to, template, params }` or
+`{ channel: 'sms', to, templateId, variables }`) · `GET /messages?channel=&direction=&status=&number=&limit=&offset=` ·
+`GET /opt-outs` · `POST /opt-outs` `{ number, optedOut }`. Hook: `POST /api/hooks/msg91/:siteId/:token` (MSG91's Webhook
+(New); constant-time token check, the same 401 for every failure).
+
 ## Development Phases
 
 Phase 1: Foundation → Phase 2: SEO → Phase 3: AEO/GEO → Phase 4: AI Agent → Phase 5: Content → Phase 6: Dashboard

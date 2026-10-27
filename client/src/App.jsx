@@ -10,6 +10,7 @@ import { ComingSoonPage } from '@/pages/ComingSoonPage';
 import { CompetitorsPage } from '@/pages/CompetitorsPage';
 import { OffPagePage } from '@/pages/OffPagePage';
 import { CallingPage } from '@/pages/CallingPage';
+import { MessagingPage } from '@/pages/MessagingPage';
 import { FEATURES } from '@/lib/features';
 import { CrawlDetailPage } from '@/pages/CrawlDetailPage';
 import { DashboardPage } from '@/pages/DashboardPage';
@@ -104,6 +105,8 @@ export default function App() {
         <Route path="offpage/:siteId" element={<OffPagePage />} />
         <Route path="calling" element={FEATURES.calling ? <CallingPage /> : <Navigate to="/" replace />} />
         <Route path="calling/:siteId" element={FEATURES.calling ? <CallingPage /> : <Navigate to="/" replace />} />
+        <Route path="messaging" element={<MessagingPage />} />
+        <Route path="messaging/:siteId" element={<MessagingPage />} />
         <Route path="crawls" element={<HistoryPage />} />
         <Route path="crawls/:jobId" element={<CrawlDetailPage />} />
         <Route path="crawls/:jobId/pages/:pageId" element={<PageDetailPage />} />

@@ -78,7 +78,7 @@ describe('calling: numbers and hours', () => {
     assert.match(parseProfile({ days: [] }).error, /at least one/);
     assert.match(parseProfile({ maxAttempts: 9 }).error, /1 to 5/);
     assert.match(parseProfile({ fallbackLine: 'no' }).error, /full sentence/);
-    assert.match(parseProfile({ followups: { smsTemplateId: 'abc' } }).error, /digits/);
+    assert.match(parseProfile({ followups: { smsTemplateId: 'ab-12' } }).error, /letters and numbers/);
     const { profile } = parseProfile({ maxAttempts: 2, categories: ['Health', 'motor'] });
     assert.equal(profile.maxAttempts, 2);
     assert.deepEqual(profile.categories, ['health', 'motor']);

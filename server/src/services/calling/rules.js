@@ -40,7 +40,8 @@ export const DEFAULT_PROFILE = Object.freeze({
   // and is connected to the customer at the callback time they agreed. [{ id, name, phone, email }]
   advisors: [],
   // Meta-approved WhatsApp templates for the advisor: the alert after a call and the reminder before a callback
-  // whatsappVia: 'n8n' (Meta's WhatsApp Cloud API step in the workflow) | 'panel' (the panel backend's provider, e.g. MSG91)
+  // whatsappVia: 'n8n' (Meta's WhatsApp Cloud API step in the workflow) | 'panel' (the panel backend's provider) |
+  // 'msg91' (the Messaging module, the site's own MSG91 company): the route for every WhatsApp and SMS the agent sends
   advisorAlerts: { whatsappTemplate: '', reminderTemplate: '', language: 'en', email: true, whatsappVia: 'n8n' },
   excludedUrls: [],
   // Call purposes (2026-10-19): what an uploaded list is called about when it is not an enquiry, e.g. a vet
@@ -168,7 +169,8 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
     if ('smsText' in given) followups.smsText = clip(given.smsText, 480);
     if ('smsTemplateId' in given) {
       const id = clip(given.smsTemplateId, 30);
-      if (id && !/^\d{6,30}$/.test(id)) return { error: 'A DLT template ID is digits only.' };
+      // A DLT template ID (digits) through n8n, or the MSG91 template ID (letters and numbers) through Messaging
+      if (id && !/^[A-Za-z0-9]{6,30}$/.test(id)) return { error: 'The SMS template ID is letters and numbers: the DLT template ID, or the MSG91 template ID when SMS goes through Messaging.' };
       followups.smsTemplateId = id;
     }
     next.followups = followups;
@@ -200,7 +202,7 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
     }
     if ('email' in given) alerts.email = Boolean(given.email);
     if ('whatsappVia' in given) {
-      if (!['n8n', 'panel'].includes(given.whatsappVia)) return { error: 'WhatsApp goes through n8n or through your panel.' };
+      if (!['n8n', 'panel', 'msg91'].includes(given.whatsappVia)) return { error: 'WhatsApp goes through n8n, your panel or MSG91 (Messaging).' };
       alerts.whatsappVia = given.whatsappVia;
     }
     next.advisorAlerts = alerts;

@@ -3,6 +3,7 @@ import { automationController } from '../controllers/automationController.js';
 import { callingController } from '../controllers/callingController.js';
 import { competitorController } from '../controllers/competitorController.js';
 import { gscController } from '../controllers/gscController.js';
+import { messagingController } from '../controllers/messagingController.js';
 import { offpageController } from '../controllers/offpageController.js';
 import { pipelineController } from '../controllers/pipelineController.js';
 import { pagespeedController } from '../controllers/pagespeedController.js';
@@ -49,6 +50,16 @@ export function createSiteRouter() {
   router.post('/:id/offpage/mentions', offpageController.mentions);
   router.post('/:id/offpage/listings/check', offpageController.checkListings);
   router.post('/:id/offpage/track', offpageController.track);
+
+  // Messaging: WhatsApp and SMS through MSG91
+  router.get('/:id/messaging', messagingController.status);
+  router.put('/:id/messaging/settings', messagingController.save);
+  router.get('/:id/messaging/webhook', messagingController.webhook);
+  router.get('/:id/messaging/templates', messagingController.templates);
+  router.post('/:id/messaging/test', messagingController.test);
+  router.get('/:id/messaging/messages', messagingController.messages);
+  router.get('/:id/messaging/opt-outs', messagingController.optOuts);
+  router.post('/:id/messaging/opt-outs', messagingController.setOptOut);
 
   // The AI calling agent
   router.get('/:id/calling', callingController.status);

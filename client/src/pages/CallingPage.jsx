@@ -121,7 +121,7 @@ const remarkPending = (call) =>
   Boolean(call.enquiryRef) &&
   !['sent', 'gone'].includes([...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark')?.status);
 /** A follow-up's status in words, where the stored word would read oddly. */
-const FOLLOWUP_STATUS = { gone: 'not in the panel any more' };
+const FOLLOWUP_STATUS = { gone: 'not in the panel any more', unknown: 'may have been sent (MSG91 did not answer in time; not retried)' };
 /** Follow-ups with the same channel, status and error in a row (one per Sync), as one line and a count. */
 const sameInARow = (followups = []) =>
   followups.reduce((rows, entry) => {
@@ -1750,6 +1750,7 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
             <Select value={alerts.whatsappVia ?? 'n8n'} onValueChange={(value) => onAlerts({ whatsappVia: value })}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
+                <SelectItem value="msg91">MSG91 (Messaging): also the missed-call WhatsApp and SMS</SelectItem>
                 <SelectItem value="panel">Your panel's provider (MSG91)</SelectItem>
                 <SelectItem value="n8n">n8n (Meta's WhatsApp Cloud API)</SelectItem>
               </SelectContent>
@@ -2187,7 +2188,7 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
               <Switch checked={form.followups.sms} onCheckedChange={(value) => setFollowups({ sms: value })} /> SMS
             </label>
             <Textarea value={form.followups.smsText} onChange={(event) => setFollowups({ smsText: event.target.value })} rows={2} placeholder="The DLT-registered text, e.g. Hi {name}, {brand} tried to call you about your {category} enquiry." />
-            <Input value={form.followups.smsTemplateId} onChange={(event) => setFollowups({ smsTemplateId: event.target.value })} placeholder="DLT template ID (digits)" />
+            <Input value={form.followups.smsTemplateId} onChange={(event) => setFollowups({ smsTemplateId: event.target.value })} placeholder="DLT template ID (n8n), or the MSG91 template ID (MSG91: variables ##var1## name, ##var2## enquiry)" />
           </div>
         </div>
       </Panel>

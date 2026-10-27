@@ -28,6 +28,8 @@
 | M2 — Marketing: research & planning | — | Ranked opportunities, grounded trends, ideas, campaigns, editable calendar | ✅ **Done** |
 | M3 — Marketing: campaign & content engine | — | Campaign builder, one engine across 21 formats, quality + compliance | ✅ **Done** |
 | M4 — Marketing: approval & social publishing | — | Hash-bound approvals, vault, Zoho Social connector, scheduling, post by hand | ✅ **Done** (Zoho Social removed 2026-10-06) |
+| MS1 — Messaging: MSG91 connection | — | Per-site AuthKey (sealed), WhatsApp templates + SMS, test send, delivery reports and replies, opt-outs, Messaging screen | ✅ **Built** 2026-10-27 (live run needs the AuthKey and the webhook on the deployed server) |
+| MS2 — Messaging: the calling agent sends through it | — | Missed-call WhatsApp + SMS, details after a call, advisor alerts, callback reminders through MSG91 | ✅ **Built** 2026-10-27 (switch AI calling → WhatsApp route to MSG91) |
 | M5 — Marketing: live publishing via Zapier | — | Server-side Zapier connector (FB, IG, YouTube), final check | ✅ **Done** (Zapier removed 2026-10-06; the final check stays) |
 | M6 — Marketing: n8n hub, dashboard & growth | — | n8n connector + inbound webhooks, workflow templates, dashboard & targets, Growth Planner | ✅ **Done** (n8n not yet run against a real instance) |
 | M7 — Marketing: Postroom toolkit | — | 18 more Postroom tools (19 in all), leads pipeline with rule-bound follow-ups, crawler-checked link tracker | ✅ **Done** (no live AI run of the new tools yet) |
@@ -429,6 +431,16 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**Messaging MS1 + MS2 built (2026-10-27), on `feature/msg91`.** WhatsApp and SMS go through each site's own MSG91 company
+(TommyAndFurry = MSG91 company **novacred3**, WhatsApp `917758832655`, WABA 2397877287697739, 5 Utility templates approved
+and a test delivered from MSG91's panel; SMS header `NOVATF`, DLT PE ID 1701177580533375689 on SmartPing, chain to MSG91
+active). See [ROADMAP.md](ROADMAP.md#messaging-agent-phases-ms1ms7). **Next:** deploy; in Messaging → Settings paste
+novacred3's "RankScope" AuthKey, the number and sender; paste the webhook address into MSG91 → WhatsApp → Webhook (New)
+(Outbound Report + Inbound Request) and check a test moves Sent → Delivered → Read; then set AI calling → Settings → WhatsApp
+route to MSG91 with the template names. Still waiting on MSG91: NOVATF added to novacred3 (SMS), moving 917757904575,
+RCS, deleting novacred4. The request shapes follow MSG91's documented API but were not run live (tests stub MSG91): if the
+first send is refused, compare with the template's "Code (JSON)" in MSG91 → Manage Templates.
+
 **Marketing learning loop (M12) built (2026-10-19), not committed.** The agent predicts every planned post, judges it at day 2
 and day 7, learns what works, and changes the posts nobody has approved (see [MARKETING_AGENT.md](MARKETING_AGENT.md#phase-m12-the-learning-loop-what-exists)).
 Posts a week can now be set per channel (Brand → Channels). **Next:** set TommyAndFurry's rhythm per channel (Use recommended
@@ -632,6 +644,8 @@ proposed and not built.
 
 | Date | Decision | Why |
 |------|----------|-----|
+| 2026-10-23 | Messaging calls MSG91 directly from the server, not through n8n | MSG91 already routes the channels; bulk sends and delivery reports are high volume. n8n stays the route for social posts |
+| 2026-10-26 | One MSG91 company per site; TommyAndFurry uses novacred3, not docboyz | docboyz is billed to Zapfin Teknologies; Novacred needs invoices in its own name. Login OTPs stay in docboyz |
 | 2026-09-21 | npm workspaces monorepo (server + client) | One `npm install` / `npm run dev` |
 | 2026-09-21 | Fetch + Cheerio by default, Puppeteer opt-in (`render: true`) | Fast and cheap; JS rendering is ~5s/page |
 | 2026-09-21 | In-memory job store with async interface | DB is scheduled for Week 7; swap without touching callers |
@@ -1575,3 +1589,9 @@ proposed and not built.
 - **2026-10-27 (A loader, not a blank page):** every screen loading its data showed one bare `Skeleton` block, so faint it
   read as a blank page on each switch. `Loading` in `components/shell.jsx` (spinner + "Loading tools…", fades in after
   150ms so a quick load does not flash it; `inset` inside panels, rows and dialogs) replaces them on 36 screens and panels.
+- **2026-10-27 (Messaging MS1 + MS2):** WhatsApp and SMS through each site's MSG91 company. `integrations/msg91/client.js`
+  (template send as body_1…, SMS Flow, template list; timeouts are ambiguous and never retried), `services/messaging/` (record-first
+  sends, sealed AuthKey + webhook token, reports that only move a message forward, STOP/START opt-outs), migration 038, the
+  `/api/hooks/msg91/:siteId/:token` webhook, the Messaging screen (`/messaging`, Messages, Send a test, Opted out, Settings)
+  and a help guide. AI calling's WhatsApp route gained `msg91`: missed-call WhatsApp + SMS, details, advisor alerts and
+  reminders go through Messaging. Phase 0 done alongside: novacred3's WhatsApp number live with 5 approved templates.
