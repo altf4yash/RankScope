@@ -1567,3 +1567,8 @@ proposed and not built.
   modules (Assign Permissions → RankScope: a level per module) and RankScope reads them at sign-in and every hour, so switching
   someone off in the panel signs them out here within the hour. A super admin can also change a panel person's modules on
   Users; it is written to the panel. Settings → Users → Panel sign-in (address, secret, the site they see).
+- **2026-10-27 (Crawl lists: our sites vs one-off):** "Our sites" counted every crawl that was not a competitor's, so test
+  crawls (motion-test-….invalid) and crawls of URLs with no site (old new.tommyandfurry.com, bimakavach, adityabirlacapital)
+  sat in it, and the SEO screen opened on a 42 for a test crawl. Crawls now has Our sites (attached to a site) / Competitors /
+  One-off / All, with a "one-off" badge. The SEO, AEO & GEO and AI Insights picker is Website (latest crawl, grouped) then
+  Crawl date (only when that website has several), and opens on our site's latest crawl (`CrawlPicker.jsx`).
