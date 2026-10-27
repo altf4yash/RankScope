@@ -578,13 +578,27 @@ function SettingsTab({ siteId, status, onSaved }) {
 
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
 
+  const saved = status.settings;
+  const words = (text) => text.split(',').map((word) => word.trim()).filter(Boolean).join(',');
+  const dirty = !status.hasWebhook || Boolean(form.authkey.trim())
+    || form.whatsappNumber.trim() !== (saved.whatsappNumber ?? '')
+    || form.whatsappLanguage.trim() !== (saved.whatsappLanguage ?? 'en')
+    || form.smsSender.trim() !== (saved.smsSender ?? '')
+    || words(form.optOutWords) !== (saved.optOutWords ?? []).join(',');
+
   const save = async () => {
     setSaving(true);
     try {
       const body = { whatsappNumber: form.whatsappNumber, whatsappLanguage: form.whatsappLanguage, smsSender: form.smsSender, optOutWords: form.optOutWords };
       if (form.authkey.trim()) body.authkey = form.authkey.trim();
       const next = await api.saveMessaging(siteId, body);
-      set({ authkey: '' });
+      setForm({
+        authkey: '',
+        whatsappNumber: next.settings.whatsappNumber ?? '',
+        whatsappLanguage: next.settings.whatsappLanguage ?? 'en',
+        smsSender: next.settings.smsSender ?? '',
+        optOutWords: (next.settings.optOutWords ?? []).join(', '),
+      });
       onSaved(next);
       toast.success('Messaging settings saved.');
     } catch (err) {
@@ -650,9 +664,12 @@ function SettingsTab({ siteId, status, onSaved }) {
             <Label className="text-xs">Opt-out words (a reply that is exactly one of these stops all messages)</Label>
             <Input value={form.optOutWords} onChange={(event) => set({ optOutWords: event.target.value })} disabled={!canManage} />
           </div>
-          <Button needs="manage" onClick={save} disabled={saving}>
-            {saving && <Loader2 className="size-3.5 animate-spin" />} Save
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button needs="manage" onClick={save} disabled={saving || !dirty}>
+              {saving && <Loader2 className="size-3.5 animate-spin" />} Save
+            </Button>
+            {!dirty && !saving && <span className="text-xs text-muted-foreground">No changes to save</span>}
+          </div>
         </div>
       </Panel>
 
