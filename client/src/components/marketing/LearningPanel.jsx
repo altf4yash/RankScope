@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Brain, Clock, Loader2, Play, TrendingDown, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformBadge } from '@/components/marketing/PlanCalendar';
-import { Metric, MetricRow, Panel, PanelHeader, StateDot } from '@/components/shell';
+import { Metric, MetricRow, Panel, PanelHeader, StateDot, Loading } from '@/components/shell';
 import { api } from '@/lib/api';
 import { formatNumber, timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -56,7 +55,7 @@ export function LearningPanel({ siteId }) {
     }
   };
 
-  if (!data) return <Skeleton className="h-64 rounded-lg" />;
+  if (!data) return <Loading label="Loading what the agent has learned…" className="min-h-64" />;
   const { target, scoreboard, findings, bestTimes, readiness, posts, runs } = data;
   const accuracy = percentOf(scoreboard.actualViews, scoreboard.predictedViews);
 

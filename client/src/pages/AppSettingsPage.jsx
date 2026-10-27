@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Loader2, Pencil, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Panel, PanelHeader } from '@/components/shell';
+import { Panel, PanelHeader, Loading } from '@/components/shell';
 import { SettingsHeader } from '@/components/settings/SettingsHeader';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
@@ -424,7 +423,7 @@ export function AppSettingsSection({ section }) {
     return (
       <div className="space-y-4">
         <SettingsHeader section={section} />
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading settings…" className="min-h-96" />
       </div>
     );
   }

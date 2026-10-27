@@ -5,9 +5,9 @@ import { toast } from 'sonner';
 import { BrandLockup } from '@/components/layout/BrandLockup';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { Loading } from '@/components/shell';
 
 /**
  * Sign-in inside the app (IDENTITY_MODE=app): the gate in front of every screen, choosing your own password,
@@ -138,7 +138,7 @@ function ChooseNewPassword() {
 /** Every screen behind it needs a signed-in person when sign-in is inside the app. */
 export function AuthGate({ children }) {
   const { state } = useAuth();
-  if (!state) return <Skeleton className="m-6 h-96 rounded-lg" />;
+  if (!state) return <Loading label="Signing you in…" className="m-6 min-h-96" />;
   if (state.mode !== 'app') return children;
   if (!state.signedIn) return <SignIn />;
   return state.mustChangePassword ? <ChooseNewPassword /> : children;
@@ -173,7 +173,7 @@ function LinkPage({ kind }) {
       </Shell>
     );
   }
-  if (!link) return <Skeleton className="m-6 h-64 rounded-lg" />;
+  if (!link) return <Loading label="Checking your link…" className="m-6 min-h-64" />;
   const reset = link.kind === 'reset';
   return (
     <Shell title={reset ? `New password for ${link.username}` : 'Join RankScope'} description={reset ? 'Choose a new password. Your other sessions have been signed out.' : ROLE_WORDS[link.role]}>

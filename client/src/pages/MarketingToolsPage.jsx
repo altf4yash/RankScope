@@ -3,12 +3,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Bot, CalendarPlus, ExternalLink, FileDown, Link2, Loader2, RefreshCw, PencilLine, Play, Send, Sparkles, Target, Trash2, UserRoundPlus, UsersRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { InfoTip } from '@/components/InfoTip';
 import { ToolResult } from '@/components/marketing/ToolResults';
 import { ToolRunContext } from '@/components/marketing/ToolkitResults';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
-import { PageTitle, Panel, PanelHeader } from '@/components/shell';
+import { PageTitle, Panel, PanelHeader, Loading } from '@/components/shell';
 import { api } from '@/lib/api';
 import { useDataChanged } from '@/lib/assistant';
 import { timeAgo } from '@/lib/format';
@@ -46,7 +45,7 @@ export function MarketingToolsPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading tools…" className="min-h-96" />;
   return <SiteTools key={siteId} siteId={siteId} sites={sites} />;
 }
 
@@ -427,7 +426,7 @@ function SiteTools({ siteId, sites }) {
     }
   };
 
-  if (!tools) return <Skeleton className="h-96 rounded-lg" />;
+  if (!tools) return <Loading label="Loading tools…" className="min-h-96" />;
   const missing = new Set(tool?.prefill?.missing ?? []);
   const sources = tool?.prefill?.sources ?? {};
   const filledCount = Object.keys(sources).length;

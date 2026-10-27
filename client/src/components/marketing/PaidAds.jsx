@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarClock, ExternalLink, Megaphone, Search, TrendingUp } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformBadge } from '@/components/marketing/PlanCalendar';
-import { Panel, PanelHeader } from '@/components/shell';
+import { Panel, PanelHeader, Loading } from '@/components/shell';
 import { api } from '@/lib/api';
 import { formatNumber, pathOf } from '@/lib/format';
 
@@ -47,7 +46,7 @@ export function PaidAds({ siteId }) {
         {failed ? (
           <p className="text-[13px] text-red-600 dark:text-red-400">{failed}</p>
         ) : !data ? (
-          <Skeleton className="h-32" />
+          <Loading label="Loading ad suggestions…" inset className="min-h-32" />
         ) : (
           <>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

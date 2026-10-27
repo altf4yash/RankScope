@@ -8,11 +8,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { confirmAction } from '@/components/confirm';
-import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th } from '@/components/shell';
+import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { Pager, rangeLabel } from '@/components/marketing/TrackerKit';
 import { useSites } from '@/hooks/useSites';
@@ -177,7 +176,7 @@ export function CallingPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading AI calling…" className="min-h-96" />;
   return <SiteCalling key={siteId} siteId={siteId} sites={sites ?? []} />;
 }
 
@@ -307,7 +306,7 @@ function SiteCalling({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading AI calling…" className="min-h-96" />
       </>
     );
   }
@@ -1197,7 +1196,7 @@ function KnowledgeList({ siteId, passages, busy, onBuild, onToggle, onRemove, on
         </Button>
       </div>
       {!rows ? (
-        <Skeleton className="m-4 h-40" />
+        <Loading label="Loading…" inset className="m-4 min-h-40" />
       ) : !all.length ? (
         <p className="px-4 pb-4 text-[13px] text-muted-foreground">Empty. Press &quot;Build from latest crawl&quot; (crawl the site first if it has never been crawled).</p>
       ) : (

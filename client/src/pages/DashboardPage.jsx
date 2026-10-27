@@ -1,20 +1,9 @@
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Globe, Plus, ScanSearch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { JobsTable } from '@/components/crawl/JobsTable';
 import { EmptyState } from '@/components/shared';
-import {
-  Delta,
-  Metric,
-  MetricRow,
-  PageTitle,
-  Panel,
-  PanelHeader,
-  ScoreCell,
-  Sparkline,
-  scoreTone,
-} from '@/components/shell';
+import { Delta, Metric, MetricRow, PageTitle, Panel, PanelHeader, ScoreCell, Sparkline, scoreTone, Loading } from '@/components/shell';
 import { useJobs } from '@/hooks/useJobs';
 import { useSites } from '@/hooks/useSites';
 import { formatNumber, timeAgo } from '@/lib/format';
@@ -108,7 +97,7 @@ export function DashboardPage() {
             }
           />
           {loading ? (
-            <Skeleton className="m-3 h-48 rounded-lg" />
+            <Loading label="Loading crawls…" inset className="m-3 min-h-48" />
           ) : jobs.length === 0 ? (
             <EmptyState
               icon={ScanSearch}
@@ -137,7 +126,7 @@ export function DashboardPage() {
             }
           />
           {!sites ? (
-            <Skeleton className="m-3 h-40 rounded-lg" />
+            <Loading label="Loading sites…" inset className="m-3 min-h-40" />
           ) : sites.length === 0 ? (
             <EmptyState
               icon={Globe}

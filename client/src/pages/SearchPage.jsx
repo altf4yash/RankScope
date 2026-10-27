@@ -5,12 +5,11 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageSpeedPanel } from '@/components/search/PageSpeedPanel';
 import { QueryTable, positionTone } from '@/components/search/QueryTable';
 import { TrafficChart, fillDays } from '@/components/search/SearchCharts';
-import { DataTable, Delta, Metric, MetricRow, Panel, PanelHeader, PageTitle, Td, Th, Toolbar } from '@/components/shell';
+import { DataTable, Delta, Metric, MetricRow, Panel, PanelHeader, PageTitle, Td, Th, Toolbar, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
@@ -76,7 +75,7 @@ export function SearchPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading search performance…" className="min-h-96" />;
   return <SiteSearch key={siteId} siteId={siteId} sites={sites ?? []} />;
 }
 
@@ -179,8 +178,7 @@ function SiteSearch({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="mb-5 h-20 rounded-lg" />
-        <Skeleton className="h-72 rounded-lg" />
+        <Loading label="Loading search performance…" className="min-h-72" />
       </>
     );
   }

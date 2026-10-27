@@ -16,11 +16,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { PageTitle } from '@/components/shell';
+import { Loading, PageTitle } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AiInsights } from '@/components/analysis/AiInsights';
 import { PillarReport } from '@/components/analysis/PillarReport';
@@ -96,13 +95,7 @@ export function CrawlDetailPage() {
     );
   }
   if (!job) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-12 w-1/2" />
-        <Skeleton className="h-52 rounded-xl" />
-        <Skeleton className="h-72 rounded-xl" />
-      </div>
-    );
+    return <Loading label="Loading the crawl…" className="min-h-96" />;
   }
 
   const isActive = ['queued', 'running'].includes(job.status);

@@ -5,10 +5,9 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { StateDot, scoreTone } from '@/components/shell';
+import { StateDot, scoreTone, Loading } from '@/components/shell';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -543,7 +542,7 @@ export function ContentDetailDialog({ siteId, contentId, formats, onClose, onCha
               <DialogTitle>Loading…</DialogTitle>
               <DialogDescription>Fetching the piece.</DialogDescription>
             </DialogHeader>
-            <Skeleton className="h-64" />
+            <Loading label="Loading the piece…" inset className="min-h-64" />
           </>
         ) : (
           <>

@@ -3,11 +3,10 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Check, Copy, ExternalLink, Info, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { PageTitle } from '@/components/shell';
+import { Loading, PageTitle } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { OptimizePageDialog } from '@/components/analysis/OptimizePageDialog';
@@ -415,13 +414,7 @@ export function PageDetailPage() {
     );
   }
   if (!data) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-12 w-2/3" />
-        <Skeleton className="h-10 w-96" />
-        <Skeleton className="h-96 rounded-xl" />
-      </div>
-    );
+    return <Loading label="Loading the page…" className="min-h-96" />;
   }
 
   const { page } = data;

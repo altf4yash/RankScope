@@ -4,8 +4,7 @@ import { AlertTriangle, Bot, CheckCircle2, ClipboardList, ExternalLink, Loader2,
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Metric, MetricRow, PageTitle, Panel, PanelHeader } from '@/components/shell';
+import { Metric, MetricRow, PageTitle, Panel, PanelHeader, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
@@ -71,7 +70,7 @@ export function AgentReportPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading the agent report…" className="min-h-96" />;
   return <SiteReport key={siteId} siteId={siteId} sites={sites ?? []} />;
 }
 
@@ -153,7 +152,7 @@ function SiteReport({ siteId, sites }) {
       />
 
       {!report ? (
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading the agent report…" className="min-h-96" />
       ) : (
         <>
           <Moved report={report} span={span} />

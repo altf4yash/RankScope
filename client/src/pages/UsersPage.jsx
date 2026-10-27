@@ -3,12 +3,11 @@ import { Copy, KeyRound, Link2, Loader2, LogOut, ShieldCheck, UserPlus, X } from
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { ChangePasswordDialog } from '@/components/auth/AuthScreens';
 import { AccessEditor, accessBody, accessProblem, accessText, editableAccess, NEW_ACCESS } from '@/components/settings/AccessEditor';
 import { useSites } from '@/hooks/useSites';
 import { SectionGroups } from '@/pages/AppSettingsPage';
-import { Panel, PanelHeader } from '@/components/shell';
+import { Panel, PanelHeader, Loading } from '@/components/shell';
 import { SettingsHeader } from '@/components/settings/SettingsHeader';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
@@ -265,7 +264,7 @@ export function UsersSection() {
     return (
       <div className="space-y-4">
         <SettingsHeader section="users" />
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading people…" className="min-h-96" />
       </div>
     );
   }

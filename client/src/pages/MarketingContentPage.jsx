@@ -4,13 +4,12 @@ import { FileText, Loader2, PenLine } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { CONTENT_STATUS, ContentDetailDialog } from '@/components/marketing/ContentDetail';
 import { AreaField, TextField } from '@/components/marketing/fields';
 import { FormatPicker } from '@/components/marketing/FormatPicker';
 import { PlatformBadge } from '@/components/marketing/PlanCalendar';
 import { NoSites, SiteSelect, useMarketingSite } from '@/components/marketing/useMarketingSite';
-import { DataTable, Metric, MetricRow, PageTitle, Panel, ScoreCell, StateDot, Td, Th } from '@/components/shell';
+import { DataTable, Metric, MetricRow, PageTitle, Panel, ScoreCell, StateDot, Td, Th, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { api } from '@/lib/api';
 import { useDataChanged } from '@/lib/assistant';
@@ -135,7 +134,7 @@ export function MarketingContentPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading content…" className="min-h-96" />;
   return <SiteContent key={siteId} siteId={siteId} sites={sites} />;
 }
 
@@ -311,7 +310,7 @@ function SiteContent({ siteId, sites }) {
       </div>
 
       {!rows ? (
-        <Skeleton className="h-64 rounded-lg" />
+        <Loading label="Loading content…" className="min-h-64" />
       ) : !visible.length ? (
         <Panel>
           <div className="p-8">

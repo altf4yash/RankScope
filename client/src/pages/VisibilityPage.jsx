@@ -5,10 +5,9 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { QuestionManager } from '@/components/visibility/QuestionManager';
-import { DataTable, Delta, Metric, MetricRow, Panel, PanelHeader, PageTitle, Td, Th, Toolbar } from '@/components/shell';
+import { DataTable, Delta, Metric, MetricRow, Panel, PanelHeader, PageTitle, Td, Th, Toolbar, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { api } from '@/lib/api';
@@ -70,7 +69,7 @@ export function VisibilityPage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading AI visibility…" className="min-h-96" />;
   return <SiteVisibility key={siteId} siteId={siteId} sites={sites ?? []} />;
 }
 
@@ -171,7 +170,7 @@ function SiteVisibility({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="h-72 rounded-lg" />
+        <Loading label="Loading AI visibility…" className="min-h-72" />
       </>
     );
   }
@@ -507,7 +506,7 @@ function AnswerDetail({ siteId, checkId }) {
   }, [siteId, checkId]);
 
   if (error) return <p className="text-xs text-red-600">{error}</p>;
-  if (!check) return <Skeleton className="h-40" />;
+  if (!check) return <Loading label="Loading the answer…" inset className="min-h-40" />;
   if (check.status === 'error') return <p className="text-xs text-red-600">This question failed: {check.error}</p>;
 
   const cited = new Set([...String(check.answer).matchAll(/\[(\d{1,3})\]/g)].map((m) => Number(m[1])));

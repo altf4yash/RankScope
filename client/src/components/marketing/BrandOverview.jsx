@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ChevronDown, Circle } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
-import { Panel, PanelHeader, ScoreCell } from '@/components/shell';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Panel, PanelHeader, ScoreCell, Loading } from '@/components/shell';
 import { formatNumber, timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -84,7 +83,7 @@ function Source({ title, link, section, children }) {
 
 export function BrandOverview({ context, siteId }) {
   const [showDigest, setShowDigest] = useState(false);
-  if (!context) return <Skeleton className="h-64 rounded-lg" />;
+  if (!context) return <Loading label="Loading the brand…" className="min-h-64" />;
   const { audit, search, visibility, gaps } = context.context;
   const competitors = context.context.brand.competitors;
 

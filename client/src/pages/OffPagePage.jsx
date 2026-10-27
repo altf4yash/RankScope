@@ -5,8 +5,7 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
-import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th } from '@/components/shell';
+import { DataTable, Metric, MetricRow, Panel, PanelHeader, PageTitle, StateDot, Td, Th, Loading } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { useSites } from '@/hooks/useSites';
 import { useAuth } from '@/lib/auth';
@@ -88,7 +87,7 @@ export function OffPagePage() {
       </>
     );
   }
-  if (!siteId) return <Skeleton className="h-96 rounded-lg" />;
+  if (!siteId) return <Loading label="Loading off-page SEO…" className="min-h-96" />;
   return <SiteOffPage key={siteId} siteId={siteId} sites={sites ?? []} />;
 }
 
@@ -206,7 +205,7 @@ function SiteOffPage({ siteId, sites }) {
     return (
       <>
         {title}
-        <Skeleton className="h-96 rounded-lg" />
+        <Loading label="Loading off-page SEO…" className="min-h-96" />
       </>
     );
   }
