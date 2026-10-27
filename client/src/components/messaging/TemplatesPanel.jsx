@@ -430,7 +430,7 @@ function EditRow({ siteId, template, onDone }) {
   });
   const [busy, setBusy] = useState(false);
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
-  const count = isSms ? (form.body.match(/\{#var#\}/g) ?? []).length : new Set([...form.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((match) => match[1])).size;
+  const count = isSms ? (form.body.match(/\{#[a-z]{2,20}#\}/gi) ?? []).length : new Set([...form.body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((match) => match[1])).size;
   const setAt = (key, index, value) => set({ [key]: Array.from({ length: Math.max(count, form[key].length) }, (_, i) => (i === index ? value : form[key][i] ?? '')) });
 
   const save = async () => {

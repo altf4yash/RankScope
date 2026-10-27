@@ -10,6 +10,7 @@ import {
   checkWhatsappTemplate,
   isDltTemplateId,
   readTemplateStatus,
+  smsVariableCount,
   toTemplateName,
   whatsappTemplateRequest,
 } from '../src/services/messaging/templates.js';
@@ -59,6 +60,11 @@ describe('template rules', () => {
     const bad = checkSmsTemplate({ name: 'x', body: 'Hi {{1}}, call 9876543210 or see https://bit.ly/abc' }, cta);
     assert.deepEqual(codes(bad).filter((code) => code !== 'parts'), ['brand', 'cta-number', 'cta-url', 'placeholder']);
     assert.ok(codes(checkSmsTemplate({ name: 'x', body: 'नमस्ते {#var#} - TommyAndFurry' }, cta)).includes('unicode'));
+    // As SmartPing approved them: the variables tagged {#alp#} (alphanumeric)
+    const tagged = { name: 'missed_call_followup', body: 'Hi {#alp#}, we tried to call you about your {#alp#} enquiry. Call us on 8470067555 or visit https://tommyandfurry.com - TommyAndFurry' };
+    assert.deepEqual(checkSmsTemplate(tagged, cta).filter((check) => check.level === 'block'), []);
+    assert.equal(smsVariableCount(tagged.body), 2);
+    assert.equal(smsVariableCount('Your code {#num#} for {#alp#} - Acme'), 2);
   });
 
   test('the MSG91 request carries the body with its sample values and the buttons', () => {

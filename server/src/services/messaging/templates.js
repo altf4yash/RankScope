@@ -13,7 +13,8 @@ export const LIMITS = { name: 512, body: 1024, header: 60, footer: 60, buttonTex
 
 const NAME = /^[a-z0-9_]{1,512}$/;
 const WA_VARIABLE = /\{\{\s*(\d+)\s*\}\}/g;
-const SMS_VARIABLE = /\{#var#\}/g;
+// A DLT variable: {#var#}, or a tagged one as portals now ask ({#alp#} alphanumeric, {#num#}, {#url#}, {#cbn#}…)
+const SMS_VARIABLE = /\{#[a-z]{2,20}#\}/gi;
 const URL_PATTERN = /\bhttps?:\/\/[^\s,]+|\bwww\.[^\s,]+/gi;
 const PHONE_PATTERN = /(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)|(?<!\d)1800[\s-]?\d{3}[\s-]?\d{3,4}(?!\d)|(?<!\d)0\d{2,4}[\s-]?\d{6,8}(?!\d)/g;
 
@@ -35,7 +36,7 @@ const numbersIn = (text) => [...String(text ?? '').matchAll(WA_VARIABLE)].map((m
 /** The variables a WhatsApp body uses, in order of first appearance. Pure. */
 export const whatsappVariables = (body) => [...new Set(numbersIn(body))];
 
-/** How many {#var#} an SMS template has. Pure. */
+/** How many DLT variables ({#var#}, {#alp#}…) an SMS template has. Pure. */
 export const smsVariableCount = (text) => (String(text ?? '').match(SMS_VARIABLE) ?? []).length;
 
 const digitsOf = (number) => String(number ?? '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
@@ -116,12 +117,12 @@ export function checkSmsTemplate(template, { brandName = '', ctaUrls = [], ctaNu
   const text = String(template.body ?? '').trim();
   if (!NAME.test(name)) out.push(issue('name', 'block', 'The name is lower-case letters, numbers and underscores only.'));
   if (!text) return [...out, issue('body', 'block', 'The text is empty.')];
-  if (/\{\{\s*\d+\s*\}\}|\{#\w+#\}/.test(text.replace(SMS_VARIABLE, ''))) out.push(issue('placeholder', 'block', 'DLT placeholders are written {#var#}, exactly.'));
+  if (/\{\{\s*\d+\s*\}\}/.test(text)) out.push(issue('placeholder', 'block', 'DLT placeholders are written {#var#} (or the tag your portal shows, like {#alp#}), not {{1}}.'));
   const count = smsVariableCount(text);
   const fixed = text.replace(SMS_VARIABLE, '').length;
   if (fixed + count * LIMITS.smsVariable > LIMITS.smsLength) out.push(issue('length', 'warn', `Up to ${fixed + count * LIMITS.smsVariable} characters once filled: over 3 SMS parts.`));
   else if (fixed + count * 15 > 160) out.push(issue('parts', 'warn', 'Likely over 160 characters once filled, so charged as 2 SMS.'));
-  if (/\{#var#\}\s*\{#var#\}/.test(text)) out.push(issue('variable-adjacent', 'block', 'Two {#var#} side by side are refused: put words between them.'));
+  if (/\{#[a-z]{2,20}#\}\s*\{#[a-z]{2,20}#\}/i.test(text)) out.push(issue('variable-adjacent', 'block', 'Two variables side by side are refused: put words between them.'));
   if (brandName && !text.toLowerCase().includes(String(brandName).toLowerCase())) out.push(issue('brand', 'block', `DLT requires the brand's name in the text (${brandName}).`));
   if (/[^\x20-\x7E\n₹]/.test(text)) out.push(issue('unicode', 'warn', 'Characters outside plain English (Hindi, emoji, curly quotes) make it a Unicode SMS: 70 characters a part instead of 160.'));
 
