@@ -52,7 +52,8 @@ export const DEFAULT_PROFILE = Object.freeze({
   agentPersonas: [],
   // The groups agent and customer names are read against (empty: persona.js DEFAULT_GROUPS)
   agentGroups: [],
-  localLanguage: { enabled: false, languages: [], metroPrefixes: [] },
+  // Automatic when on: every regional language is used except those in `exclude` (locale.js)
+  localLanguage: { enabled: false, exclude: [], metroPrefixes: [] },
 });
 
 /** At most this many saved purposes per site, each with these limits. */
@@ -131,13 +132,13 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
   if (has('agentGroups')) next.agentGroups = parseGroupList(body.agentGroups);
   if (has('localLanguage')) {
     const given = body.localLanguage ?? {};
-    const languages = [...new Set((Array.isArray(given.languages) ? given.languages : []).filter((code) => REGIONAL_LANGUAGES.includes(code)))];
+    const exclude = [...new Set((Array.isArray(given.exclude) ? given.exclude : []).filter((code) => REGIONAL_LANGUAGES.includes(code)))];
     const prefixes = (Array.isArray(given.metroPrefixes) ? given.metroPrefixes : String(given.metroPrefixes ?? '').split(/[\s,]+/))
       .map((value) => String(value).trim())
       .filter(Boolean);
     const bad = prefixes.find((prefix) => !/^[1-9]\d{2}$/.test(prefix));
     if (bad) return { error: `"${bad}" is not a PIN prefix: metro cities are the first three digits of their PIN code, e.g. 400 for Mumbai.` };
-    next.localLanguage = { enabled: Boolean(given.enabled), languages, metroPrefixes: [...new Set(prefixes)].slice(0, 40) };
+    next.localLanguage = { enabled: Boolean(given.enabled), exclude, metroPrefixes: [...new Set(prefixes)].slice(0, 40) };
   }
 
   if (has('categories')) next.categories = [...new Set((Array.isArray(body.categories) ? body.categories : []).map((value) => clip(value, 80).toLowerCase()).filter(Boolean))].slice(0, 30);
@@ -464,11 +465,14 @@ const fill = (text, values) => String(text ?? '').replace(/\{(\w+)\}/g, (match, 
 export function followupMessages({ call, profile, brandName, categoryLabel }) {
   const { followups } = resolveProfile(profile);
   const values = { name: call.name || 'there', brand: brandName || '', category: categoryLabel || call.category || '' };
+  // A template's variables are positional: an empty value keeps its place ("your recent enquiry"), or the
+  // values after it would shift and a 3-variable template would get 2
+  const params = [values.name, values.brand || 'us', values.category || 'recent'];
   const whatsapp = !followups.whatsapp
     ? { skip: 'WhatsApp follow-ups are off.' }
     : !followups.whatsappTemplate
       ? { skip: 'No WhatsApp template is set (Calling → Settings).' }
-      : { template: followups.whatsappTemplate, language: followups.whatsappLanguage || 'en', params: [values.name, values.brand, values.category].filter(Boolean) };
+      : { template: followups.whatsappTemplate, language: followups.whatsappLanguage || 'en', params };
   const sms = !followups.sms
     ? { skip: 'SMS follow-ups are off.' }
     : !followups.smsText || !followups.smsTemplateId

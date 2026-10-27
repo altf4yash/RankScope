@@ -896,7 +896,7 @@ client/src/
   that choice only: never stored, shown, logged or said**; only `agentName`/`agentId` go on the call. A name with an agent ID
   is dialled through that agent (Muktam cannot switch a voice per call, so a voice is a workflow copy; the name is
   `{{agent_name}}`). **Language from the PIN code** (`calling/locale.js`) when `localLanguage` is on: India Post prefixes →
-  region → language, only the ticked ones, metros (first three PIN digits) in English; sent as Muktam's `language` and
+  region → language, automatic (every region; a site may only leave some out, `exclude`), metros (first three PIN digits) in English; sent as Muktam's `language` and
   `{{call_language}}`. The backend sends `pincode` with each enquiry.
   The panel's backend sends `source` with each enquiry: its website-leads work (`services/websiteLeads.js`) adds sales
   support tickets and website journeys left 30 minutes unfinished (`/api/applications`, built there) to `quotes`.

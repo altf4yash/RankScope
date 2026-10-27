@@ -193,6 +193,9 @@ describe('calling: after Smartflo reports', () => {
     });
     assert.deepEqual(set.whatsapp, { template: 'missed_call', language: 'en', params: ['Asha', 'Acme', 'Health insurance'] });
     assert.equal(set.sms.text, 'Hi Asha, Acme tried to call you about Health insurance.');
+    // Variables are positional: an enquiry with no category still sends three values
+    const bare = followupMessages({ call: { phone: '9876543210' }, profile: { ...DEFAULT_PROFILE, followups: { ...on, whatsappTemplate: 'missed_call' } }, brandName: 'Acme', categoryLabel: '' });
+    assert.deepEqual(bare.whatsapp.params, ['there', 'Acme', 'recent']);
   });
 });
 

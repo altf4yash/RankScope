@@ -11,7 +11,7 @@ import { siteStore } from '../src/store/siteStore.js';
 
 /** Who calls: the voice opposite the customer's, the name for that voice and language, the language from the PIN code. */
 
-const MARATHI = { enabled: true, languages: ['mr'], metroPrefixes: [] };
+const MARATHI = { enabled: true, exclude: [], metroPrefixes: [] };
 
 describe('where a customer is, from their PIN code', () => {
   test('a PIN code is six digits whatever was typed around it', () => {
@@ -37,11 +37,11 @@ describe('where a customer is, from their PIN code', () => {
 
 describe('the language a call opens in', () => {
   test('off, or with no PIN code, it is the starting language', () => {
-    assert.equal(callLanguage({ pincode: '415001', settings: { enabled: false, languages: ['mr'] } }).code, 'en');
+    assert.equal(callLanguage({ pincode: '415001', settings: { enabled: false } }).code, 'en');
     assert.equal(callLanguage({ pincode: null, settings: MARATHI, fallback: 'hi' }).code, 'hi');
   });
 
-  test('a switched-on regional language is used where it is spoken; a metro is English', () => {
+  test('switched on, every region gets its own language automatically; a metro is English', () => {
     const satara = callLanguage({ pincode: '415001', settings: MARATHI });
     assert.deepEqual([satara.code, satara.label], ['mr', 'Marathi']);
     assert.match(satara.why, /415001.*Maharashtra.*Marathi/);
@@ -51,11 +51,12 @@ describe('the language a call opens in', () => {
     assert.equal(callLanguage({ pincode: '411001', settings: MARATHI }).code, 'en', 'Pune is a metro too');
   });
 
-  test('a language that is not switched on, or a place with none, keeps the starting language and says why', () => {
-    const rajkot = callLanguage({ pincode: '360001', settings: MARATHI, fallback: 'hi' });
+  test('a language left out, or a place with none, keeps the starting language and says why', () => {
+    assert.equal(callLanguage({ pincode: '360001', settings: MARATHI }).code, 'gu', 'Gujarati with nothing ticked');
+    const rajkot = callLanguage({ pincode: '360001', settings: { ...MARATHI, exclude: ['gu'] }, fallback: 'hi' });
     assert.equal(rajkot.code, 'hi');
-    assert.match(rajkot.why, /Gujarati is not switched on/);
-    assert.equal(callLanguage({ pincode: '682001', settings: { ...MARATHI, languages: ['mr', 'hi'] } }).code, 'en', 'Kerala has no language we can speak, so the start');
+    assert.match(rajkot.why, /Gujarati is left out/);
+    assert.equal(callLanguage({ pincode: '682001', settings: MARATHI }).code, 'en', 'Kerala has no language we can speak, so the start');
   });
 
   test("a site's own metro list replaces the built-in one", () => {
