@@ -11,6 +11,8 @@ import { ConnectorError, classifyNetworkError, classifyStatus } from '../connect
 
 export const WHATSAPP_SEND_URL = 'https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/';
 export const WHATSAPP_TEMPLATES_URL = 'https://control.msg91.com/api/v5/whatsapp/get-template-client/';
+// A free-text reply inside WhatsApp's 24-hour window (the customer wrote first); no template needed
+export const WHATSAPP_SESSION_URL = 'https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/';
 export const SMS_FLOW_URL = 'https://control.msg91.com/api/v5/flow/';
 const TIMEOUT_MS = 20_000;
 
@@ -35,6 +37,14 @@ export function whatsappTemplateBody({ integratedNumber, to, template, language 
       },
     },
   };
+}
+
+/**
+ * The body for a free-text WhatsApp reply. Only valid while the customer's last message is under 24 hours
+ * old: the caller checks the window, MSG91 and Meta refuse it after. Pure.
+ */
+export function whatsappTextBody({ integratedNumber, to, text }) {
+  return { integrated_number: String(integratedNumber), recipient_number: String(to), content_type: 'text', text: String(text) };
 }
 
 /** The SMS (Flow) body: one recipient, its variables named as in the MSG91 template (var1, var2…). Pure. */
@@ -99,6 +109,12 @@ async function call(url, { method = 'GET', authkey, body = null, fetchImpl = fet
 /** Sends one approved WhatsApp template. Returns `{ requestId, answer }`. */
 export async function sendWhatsappTemplate({ authkey, fetchImpl, ...message }) {
   const answer = await call(WHATSAPP_SEND_URL, { method: 'POST', authkey, body: whatsappTemplateBody(message), fetchImpl });
+  return { requestId: requestIdOf(answer), answer };
+}
+
+/** Sends one free-text WhatsApp reply inside the 24-hour window. Returns `{ requestId, answer }`. */
+export async function sendWhatsappText({ authkey, fetchImpl, ...message }) {
+  const answer = await call(WHATSAPP_SESSION_URL, { method: 'POST', authkey, body: whatsappTextBody(message), fetchImpl });
   return { requestId: requestIdOf(answer), answer };
 }
 

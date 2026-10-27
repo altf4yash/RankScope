@@ -535,7 +535,7 @@ export function parseEnquiry(body = {}) {
 }
 
 /** Where an enquiry can come from (calling/intro.js says what each one hears first). */
-export const ENQUIRY_SOURCES = ['form', 'website-request', 'website-journey', 'upload', 'agent'];
+export const ENQUIRY_SOURCES = ['form', 'website-request', 'website-journey', 'upload', 'agent', 'whatsapp'];
 
 /** Minutes the zone is ahead of UTC right now, for the screen's "calls go out in IST". Pure. */
 export const zoneOffsetMinutes = (timezone, now = new Date()) => offsetMinutes(new Date(now).getTime(), timezone);

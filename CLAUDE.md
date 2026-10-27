@@ -172,7 +172,9 @@ client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/Au
                            reading), index.js (sealed AuthKey + webhook token, record-first sends, reports, opt-outs);
                            integrations/msg91/client.js (request shapes); store/messagingStore.js (038);
                            controllers/messagingController.js (/api/sites/:id/messaging*); hook /api/hooks/msg91/:siteId/:token;
-                           client pages/MessagingPage.jsx (/messaging/:siteId)
+                           client pages/MessagingPage.jsx (/messaging/:siteId). MS3 inbox: inbox.js (pure: intent, 24h window,
+                           checkReply, disclaimers), drafts.js (knowledge search, then the model), migration 039,
+                           client components/messaging/InboxPanel.jsx
   services/calling/        AI calling agent: rules.js (pure: hours, retries, duplicates, Smartflo webhook, follow-ups),
                            knowledge.js (pure: crawl → passages, BM25 search), checks.js (pure: transcript vs knowledge),
                            prompt.js, smartflo.js (Click-to-Call Support), index.js; store/callingStore.js (024);
@@ -437,6 +439,11 @@ client/src/
   "natural" scores, contrast, NAP and JSON-LD are code's (`tools/style.js`, `sections.js`, each spec's `finish`). A
   rewrite is always run through `rewriteGuards` (added/dropped figures, names, links). A new tool that writes copy
   answers in the sections shape unless it needs its own.
+- **An Inbox comment says which post it is on** (2026-10-27: two YouTube comments were on two different videos and
+  nothing said which): `listInbox` adds `post` to each row: our piece (by `contentId` or a published piece's
+  `externalId`), else the platform's own link from the post id (`postLink` in `inbox/rules.js`: YouTube watch, Facebook
+  page_post, LinkedIn URN; none for an Instagram media id), and a YouTube video's title and thumbnail from YouTube's free
+  oEmbed (cached a day in memory, 20 videos a list at most; a test stubs fetch).
 - **Leads: the model suggests, `leads/rules.js` decides when.** Follow-ups go 10:00–21:00 brand time, one a day, four in
   30 days; STOP skips everything and opts out. Nothing in the app sends a message. A field with no column (like
   `replanNeeded`) is silently dropped by MySQL: keep such flags inside a JSON column (`plan`).
@@ -858,6 +865,12 @@ client/src/
   every WhatsApp the agent sends and the missed-call SMS (MSG91 template variables `var1` name, `var2` enquiry). The
   request shapes follow MSG91's docs but were first run only against a stand-in: if a live send is refused, compare with
   the template's "Code (JSON)" in MSG91 → Manage Templates and fix `client.js` only.
+  **The inbox (MS3): the model writes a draft, code decides everything else.** A question the calling knowledge cannot
+  answer gets the holding reply with no model call; a reply is checked on the text as sent (`checkReply`: a banned claim or
+  term blocks, a new figure/name/outside link needs `acknowledge`), disclaimers are appended by code when it states money,
+  and only a person sends, inside WhatsApp's 24-hour window. "Call me" goes to AI calling (`source: 'whatsapp'`) under its
+  own rules, except a "call me" naming its own time (`mentionsTime`: "after 5" would have been called at once), which a
+  person books. Automatic drafts (`autoDraft`) are off by default: an AI call per message.
 - **AI calling: the model talks, code decides** (`services/calling`). Who is called, when (calling hours, never outside
   09:00–21:00), how often, and what follows a miss are `rules.js`; the agent answers only from `calling_knowledge` and the
   transcript is checked by code (`checks.js`). The Automation task `calling` is the master switch for new enquiries too.

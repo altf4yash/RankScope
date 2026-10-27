@@ -30,6 +30,7 @@
 | M4 — Marketing: approval & social publishing | — | Hash-bound approvals, vault, Zoho Social connector, scheduling, post by hand | ✅ **Done** (Zoho Social removed 2026-10-06) |
 | MS1 — Messaging: MSG91 connection | — | Per-site AuthKey (sealed), WhatsApp templates + SMS, test send, delivery reports and replies, opt-outs, Messaging screen | ✅ **Built** 2026-10-27 (live run needs the AuthKey and the webhook on the deployed server) |
 | MS2 — Messaging: the calling agent sends through it | — | Missed-call WhatsApp + SMS, details after a call, advisor alerts, callback reminders through MSG91 | ✅ **Built** 2026-10-27 (switch AI calling → WhatsApp route to MSG91) |
+| MS3 — Messaging: inbox with AI replies | — | Conversations, drafts from the calling knowledge + brand digest, code checks, a person sends inside the 24-hour window, "call me" → AI calling | ✅ **Built** 2026-10-27 (free-text send not yet run against live MSG91) |
 | M5 — Marketing: live publishing via Zapier | — | Server-side Zapier connector (FB, IG, YouTube), final check | ✅ **Done** (Zapier removed 2026-10-06; the final check stays) |
 | M6 — Marketing: n8n hub, dashboard & growth | — | n8n connector + inbound webhooks, workflow templates, dashboard & targets, Growth Planner | ✅ **Done** (n8n not yet run against a real instance) |
 | M7 — Marketing: Postroom toolkit | — | 18 more Postroom tools (19 in all), leads pipeline with rule-bound follow-ups, crawler-checked link tracker | ✅ **Done** (no live AI run of the new tools yet) |
@@ -430,6 +431,12 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 
 ---
 ## Next task
+
+**Messaging MS3 (the inbox) built (2026-10-27) on `feature/msg91`, on top of MS1 + MS2.** Messaging → Inbox: conversations,
+"Draft a reply" from the calling knowledge, code checks, a person sends inside the 24-hour window; "call me" books an AI
+call unless it names its own time. Automatic drafts are off until turned on (Settings → Inbox). After deploy, check a real
+reply goes out: the free-text send uses MSG91's session endpoint (`whatsapp-outbound-message/`, JSON body), not yet run
+live. **Next phase:** MS4, the template studio.
 
 **Messaging MS1 + MS2 built (2026-10-27), on `feature/msg91`.** WhatsApp and SMS go through each site's own MSG91 company
 (TommyAndFurry = MSG91 company **novacred3**, WhatsApp `917758832655`, WABA 2397877287697739, 5 Utility templates approved
@@ -1595,3 +1602,9 @@ proposed and not built.
   `/api/hooks/msg91/:siteId/:token` webhook, the Messaging screen (`/messaging`, Messages, Send a test, Opted out, Settings)
   and a help guide. AI calling's WhatsApp route gained `msg91`: missed-call WhatsApp + SMS, details, advisor alerts and
   reminders go through Messaging. Phase 0 done alongside: novacred3's WhatsApp number live with 5 approved templates.
+- **2026-10-27 (Messaging MS3, the inbox):** migration 039 (conversation state on `messaging_contacts`, `messaging_replies`),
+  `services/messaging/inbox.js` (pure: intent, 24-hour window, reply checks, disclaimers, `mentionsTime`), `drafts.js`
+  (knowledge search first; a question with no answer gets the holding reply without a model call), conversation functions
+  in `index.js`, free-text send `sendWhatsappText`, AI calling enquiry source `whatsapp`, the Inbox tab
+  (`components/messaging/InboxPanel.jsx`) and Settings → Inbox. Found while checking the screen: "call me after 5" would
+  have been called at once, so a "call me" naming its own time is left to a person.

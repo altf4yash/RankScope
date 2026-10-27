@@ -55,6 +55,8 @@ const RULES = [
   ['approve', new RegExp(`^POST ${S}/calling/(test|calls/[^/]+/call-now)$`)],
   // A real WhatsApp or SMS to a person, which costs money
   ['approve', new RegExp(`^POST ${S}/messaging/test$`)],
+  // A reply sent to a customer on WhatsApp, and a call booked for them with the AI calling agent
+  ['approve', new RegExp(`^POST ${S}/messaging/conversations/[^/]+/(reply|callback)$`)],
   // Connecting an advisor to a customer now is a real call, like "Call now"
   ['approve', new RegExp(`^POST ${S}/calling/callbacks/[^/]+/now$`)],
 ];

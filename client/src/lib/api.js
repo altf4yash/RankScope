@@ -155,6 +155,14 @@ export const api = {
   sendTestMessage: (id, body) => request(`/sites/${id}/messaging/test`, { method: 'POST', body: JSON.stringify(body) }),
   messagingMessages: (id, { channel = '', direction = '', status = '', number = '', limit = 50, offset = 0 } = {}) =>
     request(`/sites/${id}/messaging/messages?${new URLSearchParams({ ...(channel ? { channel } : {}), ...(direction ? { direction } : {}), ...(status ? { status } : {}), ...(number ? { number } : {}), limit: String(limit), offset: String(offset) })}`),
+  messagingConversations: (id, { status = 'open', q = '', page = 1 } = {}) =>
+    request(`/sites/${id}/messaging/conversations?${new URLSearchParams({ status, page: String(page), ...(q ? { q } : {}) })}`),
+  messagingConversation: (id, number) => request(`/sites/${id}/messaging/conversations/${encodeURIComponent(number)}`),
+  updateMessagingConversation: (id, number, body) => request(`/sites/${id}/messaging/conversations/${encodeURIComponent(number)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  draftMessagingReply: (id, number) => request(`/sites/${id}/messaging/conversations/${encodeURIComponent(number)}/draft`, { method: 'POST' }),
+  sendMessagingReply: (id, number, body) => request(`/sites/${id}/messaging/conversations/${encodeURIComponent(number)}/reply`, { method: 'POST', body: JSON.stringify(body) }),
+  messagingCallback: (id, number) => request(`/sites/${id}/messaging/conversations/${encodeURIComponent(number)}/callback`, { method: 'POST' }),
+  discardMessagingReply: (id, replyId) => request(`/sites/${id}/messaging/replies/${encodeURIComponent(replyId)}`, { method: 'DELETE' }),
   messagingOptOuts: (id) => request(`/sites/${id}/messaging/opt-outs`),
   setMessagingOptOut: (id, body) => request(`/sites/${id}/messaging/opt-outs`, { method: 'POST', body: JSON.stringify(body) }),
 

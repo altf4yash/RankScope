@@ -7,9 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { DataTable, Loading, Metric, MetricRow, PageTitle, Panel, PanelHeader, StateDot, Td, Th } from '@/components/shell';
 import { EmptyState } from '@/components/shared';
 import { Pager, rangeLabel } from '@/components/marketing/TrackerKit';
+import { InboxPanel } from '@/components/messaging/InboxPanel';
 import { useSites } from '@/hooks/useSites';
 import { useCan } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -55,6 +57,7 @@ const PURPOSE = {
   'advisor-alert': 'Advisor alert',
   'callback-reminder': 'Callback reminder',
   calling: 'AI calling',
+  reply: 'Inbox reply',
 };
 const FILTERS = ['all', 'sent', 'delivered', 'read', 'failed', 'unknown', 'blocked', 'received'];
 const PAGE_SIZE = 50;
@@ -107,7 +110,7 @@ function SiteMessaging({ siteId, sites }) {
       setStatus(next);
       setError(null);
       // Not set up yet: open on Settings, where the setup is
-      setTab((current) => current ?? (next.ready.whatsapp ? 'messages' : 'settings'));
+      setTab((current) => current ?? (next.ready.whatsapp ? 'inbox' : 'settings'));
     } catch (err) {
       setError(err.message);
     }
@@ -163,6 +166,7 @@ function SiteMessaging({ siteId, sites }) {
   }
 
   const tabs = [
+    ['inbox', 'Inbox'],
     ['messages', 'Messages'],
     ['send', 'Send a test'],
     ['opt-outs', 'Opted out'],
@@ -205,6 +209,7 @@ function SiteMessaging({ siteId, sites }) {
         ))}
       </div>
 
+      {tab === 'inbox' && <InboxPanel siteId={siteId} ready={status.ready.whatsapp} />}
       {tab === 'messages' && <MessagesTab siteId={siteId} />}
       {tab === 'send' && <SendTab siteId={siteId} status={status} onSent={() => setTab('messages')} />}
       {tab === 'opt-outs' && <OptOutsTab siteId={siteId} />}
@@ -292,7 +297,7 @@ function MessagesTab({ siteId }) {
                         <p className="[overflow-wrap:anywhere]">“{message.body || '(no text)'}”</p>
                       ) : (
                         <p className="[overflow-wrap:anywhere]">
-                          <span className="font-medium">{message.channel === 'sms' ? 'SMS' : 'WhatsApp'}</span> · {message.template}
+                          <span className="font-medium">{message.channel === 'sms' ? 'SMS' : 'WhatsApp'}</span> · {message.template ?? message.body}
                           {message.params?.length ? <span className="text-muted-foreground"> ({message.params.join(', ')})</span> : null}
                         </p>
                       )}
@@ -563,14 +568,20 @@ function OptOutsTab({ siteId }) {
   );
 }
 
+/** The settings form's values from what was saved. */
+const formFrom = (settings) => ({
+  authkey: '',
+  whatsappNumber: settings.whatsappNumber ?? '',
+  whatsappLanguage: settings.whatsappLanguage ?? 'en',
+  smsSender: settings.smsSender ?? '',
+  optOutWords: (settings.optOutWords ?? []).join(', '),
+  autoDraft: Boolean(settings.autoDraft),
+  callbacks: settings.callbacks ?? 'calling',
+  holdingReply: settings.holdingReply ?? '',
+});
+
 function SettingsTab({ siteId, status, onSaved }) {
-  const [form, setForm] = useState({
-    authkey: '',
-    whatsappNumber: status.settings.whatsappNumber ?? '',
-    whatsappLanguage: status.settings.whatsappLanguage ?? 'en',
-    smsSender: status.settings.smsSender ?? '',
-    optOutWords: (status.settings.optOutWords ?? []).join(', '),
-  });
+  const [form, setForm] = useState(() => formFrom(status.settings));
   const [saving, setSaving] = useState(false);
   const [webhook, setWebhook] = useState(null);
   const [loadingWebhook, setLoadingWebhook] = useState(false);
@@ -584,21 +595,26 @@ function SettingsTab({ siteId, status, onSaved }) {
     || form.whatsappNumber.trim() !== (saved.whatsappNumber ?? '')
     || form.whatsappLanguage.trim() !== (saved.whatsappLanguage ?? 'en')
     || form.smsSender.trim() !== (saved.smsSender ?? '')
-    || words(form.optOutWords) !== (saved.optOutWords ?? []).join(',');
+    || words(form.optOutWords) !== (saved.optOutWords ?? []).join(',')
+    || form.autoDraft !== Boolean(saved.autoDraft)
+    || form.callbacks !== (saved.callbacks ?? 'calling')
+    || form.holdingReply.trim() !== (saved.holdingReply ?? '');
 
   const save = async () => {
     setSaving(true);
     try {
-      const body = { whatsappNumber: form.whatsappNumber, whatsappLanguage: form.whatsappLanguage, smsSender: form.smsSender, optOutWords: form.optOutWords };
+      const body = {
+        whatsappNumber: form.whatsappNumber,
+        whatsappLanguage: form.whatsappLanguage,
+        smsSender: form.smsSender,
+        optOutWords: form.optOutWords,
+        autoDraft: form.autoDraft,
+        callbacks: form.callbacks,
+        holdingReply: form.holdingReply,
+      };
       if (form.authkey.trim()) body.authkey = form.authkey.trim();
       const next = await api.saveMessaging(siteId, body);
-      setForm({
-        authkey: '',
-        whatsappNumber: next.settings.whatsappNumber ?? '',
-        whatsappLanguage: next.settings.whatsappLanguage ?? 'en',
-        smsSender: next.settings.smsSender ?? '',
-        optOutWords: (next.settings.optOutWords ?? []).join(', '),
-      });
+      setForm(formFrom(next.settings));
       onSaved(next);
       toast.success('Messaging settings saved.');
     } catch (err) {
@@ -663,6 +679,34 @@ function SettingsTab({ siteId, status, onSaved }) {
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">Opt-out words (a reply that is exactly one of these stops all messages)</Label>
             <Input value={form.optOutWords} onChange={(event) => set({ optOutWords: event.target.value })} disabled={!canManage} />
+          </div>
+          <div className="space-y-3 border-t pt-4">
+            <p className="text-[13px] font-medium">Inbox</p>
+            <label className="flex items-start gap-2 text-[13px]">
+              <Switch checked={form.autoDraft} onCheckedChange={(autoDraft) => set({ autoDraft })} disabled={!canManage} className="mt-0.5" />
+              <span>
+                Draft a reply as each message arrives
+                <span className="block text-xs text-muted-foreground">One AI call per message, so it is off until you turn it on. A person still sends every reply; "Draft a reply" works either way.</span>
+              </span>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">When a customer asks to be called</Label>
+                <Select value={form.callbacks} onValueChange={(callbacks) => set({ callbacks })} disabled={!canManage}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="calling">Book a call with the AI calling agent</SelectItem>
+                    <SelectItem value="off">Leave it to a person</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">The call follows AI calling's own switch and calling hours.</p>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Holding reply (when the knowledge has no answer)</Label>
+                <Input value={form.holdingReply} onChange={(event) => set({ holdingReply: event.target.value })} placeholder="Thank you for your message. I want to give you the right answer, so one of our advisors will reply here shortly." maxLength={300} disabled={!canManage} />
+                <p className="text-xs text-muted-foreground">Empty: the built-in line. The agent never guesses an answer.</p>
+              </div>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Button needs="manage" onClick={save} disabled={saving || !dirty}>

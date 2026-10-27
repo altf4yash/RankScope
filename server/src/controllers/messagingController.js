@@ -1,11 +1,18 @@
 import {
+  discardReply,
+  draftReply,
+  getConversation,
   getMessaging,
+  listConversations,
   listMessages,
   listOptOuts,
   listTemplates,
+  requestCallback,
   saveMessaging,
+  sendReply,
   sendSms,
   sendWhatsapp,
+  setConversation,
   setOptOut,
   webhookAddress,
 } from '../services/messaging/index.js';
@@ -61,6 +68,44 @@ export const messagingController = {
   /** GET — numbers that opted out. */
   async optOuts(req, res) {
     res.json(await listOptOuts(await findSite(req.params.id)));
+  },
+
+  /** GET — the inbox: `?status=open|done|all&q=&page=`. */
+  async conversations(req, res) {
+    const { status, q, page } = req.query;
+    res.json(await listConversations(await findSite(req.params.id), { status, q, page }));
+  },
+
+  /** GET — one conversation with its messages, notes and waiting draft. */
+  async conversation(req, res) {
+    res.json(await getConversation(await findSite(req.params.id), req.params.number));
+  },
+
+  /** PUT — `{ read, conversation: 'open' | 'done' }`. */
+  async updateConversation(req, res) {
+    const body = req.body ?? {};
+    res.json({ contact: await setConversation(await findSite(req.params.id), req.params.number, { read: body.read === true, conversation: body.conversation ?? null }, req.actor) });
+  },
+
+  /** POST — drafts a reply (replacing a waiting draft). */
+  async draft(req, res) {
+    res.json({ reply: await draftReply(await findSite(req.params.id), req.params.number, { actor: req.actor }) });
+  },
+
+  /** POST — `{ text, replyId, acknowledge }`: sends a reply inside WhatsApp's 24-hour window. */
+  async reply(req, res) {
+    const body = req.body ?? {};
+    res.json(await sendReply(await findSite(req.params.id), req.params.number, { text: body.text, replyId: body.replyId ?? null, acknowledge: body.acknowledge === true }, req.actor));
+  },
+
+  /** POST — books a call with the AI calling agent for this number. */
+  async callback(req, res) {
+    res.json(await requestCallback(await findSite(req.params.id), req.params.number, { actor: req.actor }));
+  },
+
+  /** DELETE — throws a waiting draft away. */
+  async discard(req, res) {
+    res.json({ reply: await discardReply(await findSite(req.params.id), req.params.replyId, req.actor) });
   },
 
   /** POST — `{ number, optedOut }`: opts a number out, or back in, by hand. */

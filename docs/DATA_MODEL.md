@@ -754,6 +754,18 @@ A message (`messaging_messages`, `messagingStore.messages`):
   ref: 'calling_call:<id>', reports: [{ at, status, reason }], createdBy, createdAt, updatedAt }
 ```
 
-Settings (`messaging_settings`): `settings = { whatsappNumber, whatsappLanguage, smsSender, optOutWords }` and `secret`,
-the vault-sealed `{ authkey, webhookToken }`. Contacts (`messaging_contacts`): `{ number, optedOut, optedOutAt, optNote,
-lastInboundAt }`; an opted-out number is never sent to.
+Settings (`messaging_settings`): `settings = { whatsappNumber, whatsappLanguage, smsSender, optOutWords, autoDraft,
+callbacks: 'calling' | 'off', holdingReply }` and `secret`, the vault-sealed `{ authkey, webhookToken }`. Contacts
+(`messaging_contacts`): `{ number, name, conversation: 'open' | 'done', unread, optedOut, optedOutAt, optNote, lastInboundAt,
+lastMessageAt, lastPreview, lastDirection, lastIntent, handledBy, handledAt }`; an opted-out number is never sent to, and
+a number with `lastInboundAt` is a conversation in the inbox (migration 039). A message may also be `direction: 'note'`
+(`status: 'note'`, `purpose: 'callback'`, `params: [action, when]`): a line in the conversation, not a message.
+
+A reply (`messaging_replies`, migration 039):
+
+```js
+{ id, siteId, number, inboundId, intent: 'question' | 'callback' | 'human' | 'greeting' | 'media',
+  body, checks: [{ code, level: 'block' | 'warn', words }], sources: [{ id, title, url }],
+  status: 'draft' | 'replaced' | 'discarded' | 'sending' | 'sent' | 'failed' | 'unknown' | 'blocked',
+  messageId, error, draftedBy: 'agent' | '<username>', edited, costUsd, sentBy, createdAt, updatedAt }
+```

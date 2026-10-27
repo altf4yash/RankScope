@@ -58,6 +58,13 @@ export function createSiteRouter() {
   router.get('/:id/messaging/templates', messagingController.templates);
   router.post('/:id/messaging/test', messagingController.test);
   router.get('/:id/messaging/messages', messagingController.messages);
+  router.get('/:id/messaging/conversations', messagingController.conversations);
+  router.get('/:id/messaging/conversations/:number', messagingController.conversation);
+  router.put('/:id/messaging/conversations/:number', messagingController.updateConversation);
+  router.post('/:id/messaging/conversations/:number/draft', messagingController.draft);
+  router.post('/:id/messaging/conversations/:number/reply', messagingController.reply);
+  router.post('/:id/messaging/conversations/:number/callback', messagingController.callback);
+  router.delete('/:id/messaging/replies/:replyId', messagingController.discard);
   router.get('/:id/messaging/opt-outs', messagingController.optOuts);
   router.post('/:id/messaging/opt-outs', messagingController.setOptOut);
 

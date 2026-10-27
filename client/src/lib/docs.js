@@ -851,6 +851,14 @@ export const DOCS = [
         ],
       },
       {
+        title: 'The inbox',
+        text: [
+          'Everyone who writes to your WhatsApp number is a conversation under **Inbox**. Open one to read it; **Draft a reply** has the agent write an answer from the site\'s knowledge (the same checked passages the calling agent uses) and the brand profile. Read it, edit it if you like, and press **Send**.',
+          'Code checks every reply before it goes: a claim the brand never makes or a banned term stops it; a figure or a name that is not in the knowledge, or a link to another website, asks you to look before you send. A reply that states money or a percentage carries the brand\'s required disclaimers, added by code.',
+          'When the knowledge has no answer, the agent drafts the holding reply (an advisor will reply) instead of guessing. When someone writes "call me", the AI calling agent books a call under its own rules, and the conversation says what happened.',
+        ],
+      },
+      {
         title: 'Set it up once',
         steps: [
           'In MSG91, switch to the company this site sends from and create an AuthKey named “RankScope” (AuthKey, at the top of the dashboard).',
@@ -865,8 +873,10 @@ export const DOCS = [
           ['Templates', 'Every message the business starts is an approved WhatsApp template. Create and approve them in MSG91 → WhatsApp → Templates; the app reads the approved ones from there.'],
           ['Numbers', 'Type an Indian mobile with or without 91. A number without the country code would be read as another country, so the app adds 91 itself.'],
           ['Opted out', 'Someone who replies STOP gets nothing more, from any part of the app, until they reply START. You can also opt a number out by hand.'],
+          ['24 hours', 'A free reply can go only within 24 hours of the customer\'s last message (WhatsApp\'s rule). After that, only an approved template can go, until they write again.'],
+          ['Automatic drafts', 'Settings → Inbox → "Draft a reply as each message arrives" drafts one for every new message (one AI call each). It is off until you turn it on, and a person still sends every reply.'],
           ['Unknown', 'MSG91 did not answer in time, so the message may or may not have gone. It is never sent again automatically: check MSG91 → Logs first.'],
-          ['Cost', 'Each message costs what MSG91 charges, from the wallet of that MSG91 company. A test needs the Approver role; the settings need Manage.'],
+          ['Cost', 'Each message costs what MSG91 charges, from the wallet of that MSG91 company. Sending a test or a reply, and booking a call, need the Approve level; drafting needs Edit; the settings need Manage.'],
         ],
       },
     ],

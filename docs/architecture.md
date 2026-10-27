@@ -375,7 +375,7 @@ M2 added research and planning, split so that **the model decides what and code 
 - `aiClient.generateJson({ provider })` can now target one provider for one call (trend research → Perplexity).
 - `store/tableStore.js` declares a table once for both the memory and MySQL stores; the planning store uses it.
 
-## Messaging (MS1–MS2 implemented)
+## Messaging (MS1–MS3 implemented)
 
 WhatsApp templates and SMS through each site's own MSG91 company, called directly from the server (not n8n).
 
@@ -388,11 +388,26 @@ WhatsApp templates and SMS through each site's own MSG91 company, called directl
   webhook handling, message list, opt-outs. `store/messagingStore.js`, migration 038.
 - AI calling's `advisorAlerts.whatsappVia = 'msg91'` routes every WhatsApp the agent sends, and the missed-call SMS,
   through `viaMessaging` / `followupsViaMessaging`.
+- **The inbox (MS3).** A number that wrote to us is a conversation (`messaging_contacts` + migration 039). An incoming
+  message updates it (preview, unread, `lastIntent`, open again) and, after the webhook has answered (`later`), follows up:
+  "call me" goes to AI calling as an enquiry with `source: 'whatsapp'` under calling's own rules, unless it names a time of
+  its own (`mentionsTime`), which a person books; with `autoDraft` on, a draft is written. `services/messaging/inbox.js`
+  (pure): `readIntent`, `windowState` (24 hours), `checkReply` (block: banned claim or term, over 4,096 characters; warn:
+  a figure or name not in the knowledge, the conversation or the digest, an outside link, a money figure without the
+  disclaimer), `withDisclaimers`. `drafts.js`: `writeDraft` searches the calling knowledge (`searchPassages`); a question
+  with nothing found gets the holding reply without a model call; otherwise a non-searching model writes from the passages
+  and the brand digest and code strips footnotes and appends disclaimers. A person sends (`sendReply`: window open, checks
+  re-run on the text as sent, a warning needs `acknowledge`, the draft claimed with `updateIf`), as free text through
+  MSG91's session endpoint (`sendWhatsappText`). Notes (a call booked, a draft that failed) are `direction: 'note'` rows,
+  kept out of the Messages tab.
 
 API (`/api/sites/:id/messaging`): `GET /` status (never the key) · `PUT /settings` (manage) · `GET /webhook` (manage; the
 address carries the token) · `GET /templates?refresh=1` · `POST /test` (approve; `{ channel, to, template, params }` or
 `{ channel: 'sms', to, templateId, variables }`) · `GET /messages?channel=&direction=&status=&number=&limit=&offset=` ·
-`GET /opt-outs` · `POST /opt-outs` `{ number, optedOut }`. Hook: `POST /api/hooks/msg91/:siteId/:token` (MSG91's Webhook
+`GET /opt-outs` · `POST /opt-outs` `{ number, optedOut }` · inbox: `GET /conversations?status=open|done|all&q=&page=` ·
+`GET /conversations/:number` · `PUT /conversations/:number` `{ read, conversation }` · `POST /conversations/:number/draft` ·
+`POST /conversations/:number/reply` (approve; `{ text, replyId, acknowledge }`, answers `needs-ack` with the checks) ·
+`POST /conversations/:number/callback` (approve) · `DELETE /replies/:replyId`. Hook: `POST /api/hooks/msg91/:siteId/:token` (MSG91's Webhook
 (New); constant-time token check, the same 401 for every failure).
 
 ## Development Phases
