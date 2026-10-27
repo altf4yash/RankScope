@@ -769,3 +769,15 @@ A reply (`messaging_replies`, migration 039):
   status: 'draft' | 'replaced' | 'discarded' | 'sending' | 'sent' | 'failed' | 'unknown' | 'blocked',
   messageId, error, draftedBy: 'agent' | '<username>', edited, costUsd, sentBy, createdAt, updatedAt }
 ```
+
+A studio template (`messaging_templates`, migration 040; settings gain `ctaUrls`, `ctaNumbers`):
+
+```js
+{ id, siteId, channel: 'whatsapp' | 'sms', name, language, category: 'UTILITY' | 'MARKETING' | 'service-implicit',
+  purpose, body /* {{1}}… for WhatsApp, {#var#} for SMS */, header, footer,
+  buttons: [{ type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER', text, url, phone }], samples: ['Rahul'], meanings: ["customer's first name"],
+  checks: [{ code, level: 'block' | 'warn', words }],
+  status: 'draft' | 'submitting' | 'submitted' | 'registered' | 'approved' | 'rejected' | 'paused',
+  providerId /* MSG91's id */, dltTemplateId /* 19 digits */, msg91TemplateId, rejectedReason,
+  draftedBy, submittedBy, submittedAt, approvedAt, createdAt, updatedAt }
+```

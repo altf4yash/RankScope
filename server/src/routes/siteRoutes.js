@@ -65,6 +65,12 @@ export function createSiteRouter() {
   router.post('/:id/messaging/conversations/:number/reply', messagingController.reply);
   router.post('/:id/messaging/conversations/:number/callback', messagingController.callback);
   router.delete('/:id/messaging/replies/:replyId', messagingController.discard);
+  router.get('/:id/messaging/studio', messagingController.studio);
+  router.post('/:id/messaging/studio/draft', messagingController.draftTemplate);
+  router.post('/:id/messaging/studio', messagingController.addTemplate);
+  router.put('/:id/messaging/studio/:templateId', messagingController.updateTemplate);
+  router.post('/:id/messaging/studio/:templateId/submit', messagingController.submitTemplate);
+  router.delete('/:id/messaging/studio/:templateId', messagingController.removeTemplate);
   router.get('/:id/messaging/opt-outs', messagingController.optOuts);
   router.post('/:id/messaging/opt-outs', messagingController.setOptOut);
 

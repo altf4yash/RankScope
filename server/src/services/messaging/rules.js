@@ -11,9 +11,20 @@ export const DEFAULT_OPT_IN_WORDS = ['START', 'UNSTOP', 'SUBSCRIBE'];
  * `autoDraft`: draft a reply as each message arrives (an AI call each, so off until someone turns it on;
  * "Draft a reply" works either way). `callbacks`: 'calling' books a call with the AI calling agent when a
  * customer asks to be called, 'off' leaves it to a person. `holdingReply`: what is drafted when the
- * knowledge has no answer ('' = the built-in line).
+ * knowledge has no answer ('' = the built-in line). `ctaUrls` / `ctaNumbers`: the links and call-back numbers
+ * whitelisted on the DLT portal, exactly as written there; an SMS template may show only these.
  */
-export const DEFAULT_SETTINGS = { whatsappNumber: '', whatsappLanguage: 'en', smsSender: '', optOutWords: DEFAULT_OPT_OUT_WORDS, autoDraft: false, callbacks: 'calling', holdingReply: '' };
+export const DEFAULT_SETTINGS = {
+  whatsappNumber: '',
+  whatsappLanguage: 'en',
+  smsSender: '',
+  optOutWords: DEFAULT_OPT_OUT_WORDS,
+  autoDraft: false,
+  callbacks: 'calling',
+  holdingReply: '',
+  ctaUrls: [],
+  ctaNumbers: [],
+};
 export const CHANNELS = ['whatsapp', 'sms'];
 
 /** Delivery progress; a report never moves a message backwards (a late "sent" after "read"). */
@@ -77,6 +88,19 @@ export function cleanSettings(input = {}, current = DEFAULT_SETTINGS) {
     const line = String(input.holdingReply ?? '').replace(/\s+/g, ' ').trim();
     if (line && (line.length < 20 || line.length > 300)) return { error: 'The holding reply is a full sentence of 20 to 300 characters (or empty for the built-in one).' };
     next.holdingReply = line;
+  }
+  const list = (value) => (Array.isArray(value) ? value : String(value ?? '').split(/[,\n]/)).map((item) => String(item).trim()).filter(Boolean);
+  if ('ctaUrls' in input) {
+    const urls = list(input.ctaUrls).map((url) => url.replace(/\/+$/, ''));
+    const bad = urls.find((url) => !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(url));
+    if (bad) return { error: `"${bad}" is not a full link: write it as whitelisted on DLT, e.g. https://tommyandfurry.com.` };
+    next.ctaUrls = [...new Set(urls)].slice(0, 20);
+  }
+  if ('ctaNumbers' in input) {
+    const numbers = list(input.ctaNumbers).map((number) => number.replace(/[\s-]/g, ''));
+    const bad = numbers.find((number) => !/^\+?\d{8,15}$/.test(number));
+    if (bad) return { error: `"${bad}" is not a phone number: write it as whitelisted on DLT, e.g. 8470067555.` };
+    next.ctaNumbers = [...new Set(numbers)].slice(0, 20);
   }
   return { settings: next };
 }

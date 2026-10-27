@@ -859,6 +859,14 @@ export const DOCS = [
         ],
       },
       {
+        title: 'Templates',
+        text: [
+          'Every message the business starts needs an approved template. Under **Templates**, **Draft with the agent**: say what it is for, choose WhatsApp or SMS, and the agent writes it from the brand profile. Code checks it against the rules before anything is submitted: WhatsApp\'s (variables, samples, length, buttons, promotional words in a Utility template) and DLT\'s (the brand\'s name, {#var#} placeholders, links and numbers only from the whitelist).',
+          'A WhatsApp template goes to Meta through MSG91 with **Submit to Meta**, and its approval appears here when Meta decides. An SMS template has no API: **Copy text**, paste it on your DLT portal exactly as it is, press **I\'ve submitted it on DLT**, and paste the DLT template ID once it is approved (and MSG91\'s template ID once it is added there).',
+          'Templates you already have can be added with **Add by hand**. Put the links and numbers whitelisted on DLT in Settings → SMS: DLT whitelist, so code can check every SMS template against them.',
+        ],
+      },
+      {
         title: 'Set it up once',
         steps: [
           'In MSG91, switch to the company this site sends from and create an AuthKey named “RankScope” (AuthKey, at the top of the dashboard).',
@@ -876,7 +884,7 @@ export const DOCS = [
           ['24 hours', 'A free reply can go only within 24 hours of the customer\'s last message (WhatsApp\'s rule). After that, only an approved template can go, until they write again.'],
           ['Automatic drafts', 'Settings → Inbox → "Draft a reply as each message arrives" drafts one for every new message (one AI call each). It is off until you turn it on, and a person still sends every reply.'],
           ['Unknown', 'MSG91 did not answer in time, so the message may or may not have gone. It is never sent again automatically: check MSG91 → Logs first.'],
-          ['Cost', 'Each message costs what MSG91 charges, from the wallet of that MSG91 company. Sending a test or a reply, and booking a call, need the Approve level; drafting needs Edit; the settings need Manage.'],
+          ['Cost', 'Each message costs what MSG91 charges, from the wallet of that MSG91 company. Sending a test or a reply, and booking a call, need the Approve level; drafting needs Edit; the settings and submitting a template need Manage.'],
         ],
       },
     ],

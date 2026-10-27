@@ -101,7 +101,7 @@ describe('MSG91 request shapes', () => {
     const templates = readTemplates({
       data: [{ name: 'call_details', namespace: 'ns-1', languages: [{ language: 'en', status: 'APPROVED', code: [{ type: 'BODY', text: 'Hi {{1}}, details about {{2}}.' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Visit website', url: 'https://tommyandfurry.com' }] }] }] }],
     });
-    assert.deepEqual(templates, [{ name: 'call_details', language: 'en', status: 'APPROVED', category: null, body: 'Hi {{1}}, details about {{2}}.', variables: 2, namespace: 'ns-1', buttons: [{ type: 'URL', text: 'Visit website', url: 'https://tommyandfurry.com', phone: null }] }]);
+    assert.deepEqual(templates, [{ name: 'call_details', language: 'en', status: 'APPROVED', category: null, body: 'Hi {{1}}, details about {{2}}.', variables: 2, namespace: 'ns-1', reason: null, buttons: [{ type: 'URL', text: 'Visit website', url: 'https://tommyandfurry.com', phone: null }] }]);
   });
 });
 

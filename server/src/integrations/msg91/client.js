@@ -14,6 +14,8 @@ export const WHATSAPP_TEMPLATES_URL = 'https://control.msg91.com/api/v5/whatsapp
 // A free-text reply inside WhatsApp's 24-hour window (the customer wrote first); no template needed
 export const WHATSAPP_SESSION_URL = 'https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/';
 export const SMS_FLOW_URL = 'https://control.msg91.com/api/v5/flow/';
+// Submits a WhatsApp template for Meta's review (the body is built by services/messaging/templates.js)
+export const WHATSAPP_CREATE_TEMPLATE_URL = 'https://control.msg91.com/api/v5/whatsapp/client-panel-template/';
 const TIMEOUT_MS = 20_000;
 
 /**
@@ -124,6 +126,17 @@ export async function sendSms({ authkey, fetchImpl, ...message }) {
   return { requestId: requestIdOf(answer), answer };
 }
 
+/**
+ * Submits a WhatsApp template; Meta reviews it (minutes to a day) and its status is read back from the template
+ * list. A repeat with the same name is refused by Meta, so a timeout here is safe to check, not to fear.
+ * Returns `{ providerId, answer }`.
+ */
+export async function createWhatsappTemplate({ authkey, fetchImpl, body }) {
+  const answer = await call(WHATSAPP_CREATE_TEMPLATE_URL, { method: 'POST', authkey, body, fetchImpl });
+  const providerId = answer?.data?.template_id ?? answer?.data?.id ?? answer?.template_id ?? answer?.id ?? null;
+  return { providerId: providerId == null ? null : String(providerId), answer };
+}
+
 /** The WhatsApp templates on an integrated number, as MSG91 returns them (read with `readTemplates`). */
 export async function fetchWhatsappTemplates({ authkey, integratedNumber, fetchImpl }) {
   return call(`${WHATSAPP_TEMPLATES_URL}${encodeURIComponent(String(integratedNumber))}`, { authkey, fetchImpl });
@@ -155,6 +168,7 @@ export function readTemplates(answer) {
         body,
         variables: numbers.length ? Math.max(...numbers) : 0,
         namespace: item.namespace ?? lang.namespace ?? null,
+        reason: lang.rejected_reason ?? lang.rejection_reason ?? item.rejected_reason ?? item.reason ?? null,
         buttons: (buttonsPart?.buttons ?? []).map((button) => ({ type: String(button.type ?? '').toUpperCase(), text: button.text ?? '', url: button.url ?? null, phone: button.phone_number ?? null })),
       });
     }

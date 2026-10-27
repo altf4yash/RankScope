@@ -163,6 +163,12 @@ export const api = {
   sendMessagingReply: (id, number, body) => request(`/sites/${id}/messaging/conversations/${encodeURIComponent(number)}/reply`, { method: 'POST', body: JSON.stringify(body) }),
   messagingCallback: (id, number) => request(`/sites/${id}/messaging/conversations/${encodeURIComponent(number)}/callback`, { method: 'POST' }),
   discardMessagingReply: (id, replyId) => request(`/sites/${id}/messaging/replies/${encodeURIComponent(replyId)}`, { method: 'DELETE' }),
+  messagingStudio: (id) => request(`/sites/${id}/messaging/studio`),
+  draftMessagingTemplate: (id, body) => request(`/sites/${id}/messaging/studio/draft`, { method: 'POST', body: JSON.stringify(body) }),
+  addMessagingTemplate: (id, body) => request(`/sites/${id}/messaging/studio`, { method: 'POST', body: JSON.stringify(body) }),
+  updateMessagingTemplate: (id, templateId, body) => request(`/sites/${id}/messaging/studio/${encodeURIComponent(templateId)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  submitMessagingTemplate: (id, templateId) => request(`/sites/${id}/messaging/studio/${encodeURIComponent(templateId)}/submit`, { method: 'POST' }),
+  removeMessagingTemplate: (id, templateId) => request(`/sites/${id}/messaging/studio/${encodeURIComponent(templateId)}`, { method: 'DELETE' }),
   messagingOptOuts: (id) => request(`/sites/${id}/messaging/opt-outs`),
   setMessagingOptOut: (id, body) => request(`/sites/${id}/messaging/opt-outs`, { method: 'POST', body: JSON.stringify(body) }),
 

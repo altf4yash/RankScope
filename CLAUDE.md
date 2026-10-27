@@ -174,7 +174,8 @@ client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/Au
                            controllers/messagingController.js (/api/sites/:id/messaging*); hook /api/hooks/msg91/:siteId/:token;
                            client pages/MessagingPage.jsx (/messaging/:siteId). MS3 inbox: inbox.js (pure: intent, 24h window,
                            checkReply, disclaimers), drafts.js (knowledge search, then the model), migration 039,
-                           client components/messaging/InboxPanel.jsx
+                           client components/messaging/InboxPanel.jsx. MS4 studio: templates.js (pure: Meta's and DLT's
+                           rules, MSG91 submit body), studio.js, migration 040, client components/messaging/TemplatesPanel.jsx
   services/calling/        AI calling agent: rules.js (pure: hours, retries, duplicates, Smartflo webhook, follow-ups),
                            knowledge.js (pure: crawl → passages, BM25 search), checks.js (pure: transcript vs knowledge),
                            prompt.js, smartflo.js (Click-to-Call Support), index.js; store/callingStore.js (024);
@@ -871,6 +872,11 @@ client/src/
   and only a person sends, inside WhatsApp's 24-hour window. "Call me" goes to AI calling (`source: 'whatsapp'`) under its
   own rules, except a "call me" naming its own time (`mentionsTime`: "after 5" would have been called at once), which a
   person books. Automatic drafts (`autoDraft`) are off by default: an AI call per message.
+  **Templates (MS4): the model drafts, `templates.js` decides whether it can be submitted** (Meta's variable and button
+  rules; DLT's brand name, `{#var#}` and the CTA whitelist in `settings.ctaUrls/ctaNumbers`). A submitted WhatsApp template
+  is locked; a rejected one edited becomes a new draft under a new name (Meta keeps the old). DLT has no API: SMS templates
+  are copied to the portal by hand and their 19-digit IDs pasted back. TommyAndFurry's CTA whitelist on SmartPing:
+  `https://tommyandfurry.com` and `8470067555`.
 - **AI calling: the model talks, code decides** (`services/calling`). Who is called, when (calling hours, never outside
   09:00–21:00), how often, and what follows a miss are `rules.js`; the agent answers only from `calling_knowledge` and the
   transcript is checked by code (`checks.js`). The Automation task `calling` is the master switch for new enquiries too.

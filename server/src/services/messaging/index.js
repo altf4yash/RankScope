@@ -133,6 +133,12 @@ async function connection(site) {
   return { settings, secret, ready: readiness(settings, secret) };
 }
 
+/** The site's settings and opened secret, for the template studio only (it submits templates with the key). */
+export const messagingConnection = (site) => connection(site);
+
+/** Forgets the cached template list, after a template was submitted. */
+export const forgetTemplates = (site) => templateCache.delete(site.id);
+
 /** The approved and pending WhatsApp templates on the site's number, from MSG91 (cached 10 minutes). */
 export async function listTemplates(site, { refresh = false } = {}) {
   const { settings, secret, ready } = await connection(site);

@@ -43,6 +43,8 @@ const RULES = [
   // The site's MSG91 AuthKey and numbers, and the webhook address (it carries the site's token)
   ['manage', new RegExp(`^PUT ${S}/messaging/settings$`)],
   ['manage', new RegExp(`^GET ${S}/messaging/webhook$`)],
+  // A template submitted to Meta (it is reviewed against the brand's WhatsApp account), or recorded as registered on DLT
+  ['manage', new RegExp(`^POST ${S}/messaging/studio/[^/]+/submit$`)],
   // Approve and publish
   ['approve', new RegExp(`^POST ${S}/marketing/content/[^/]+/(approve|reject|withdraw|schedule|publish|unschedule|retry|posted|removed|restore|republish)$`)],
   ['approve', new RegExp(`^POST ${S}/pipeline/drafts/[^/]+/publish$`)],

@@ -375,7 +375,7 @@ M2 added research and planning, split so that **the model decides what and code 
 - `aiClient.generateJson({ provider })` can now target one provider for one call (trend research → Perplexity).
 - `store/tableStore.js` declares a table once for both the memory and MySQL stores; the planning store uses it.
 
-## Messaging (MS1–MS3 implemented)
+## Messaging (MS1–MS4 implemented)
 
 WhatsApp templates and SMS through each site's own MSG91 company, called directly from the server (not n8n).
 
@@ -400,6 +400,17 @@ WhatsApp templates and SMS through each site's own MSG91 company, called directl
   re-run on the text as sent, a warning needs `acknowledge`, the draft claimed with `updateIf`), as free text through
   MSG91's session endpoint (`sendWhatsappText`). Notes (a call booked, a draft that failed) are `direction: 'note'` rows,
   kept out of the Messages tab.
+- **The template studio (MS4).** `services/messaging/templates.js` (pure): `checkWhatsappTemplate` (name, category,
+  1,024 characters, `{{n}}` numbered with none skipped, never first/last or side by side, enough words around them, a
+  sample per variable, header/footer 60, buttons: 25-character text, https links on the brand's site, call numbers with
+  a country code; promotional words in a Utility template warn), `checkSmsTemplate` (`{#var#}` only, the brand's name, every
+  link and number on the CTA whitelist in settings, length in SMS parts, Unicode), `whatsappTemplateRequest` (MSG91's
+  `client-panel-template` body: HEADER/BODY with `example.body_text`/FOOTER/BUTTONS). `studio.js`: `draftTemplate`
+  (non-searching model from the purpose and the brand digest; code converts placeholders, names it uniquely against the
+  studio and MSG91), `addTemplate`, `updateTemplate` (a WhatsApp template with Meta is locked; a rejected one edited becomes
+  a new draft under a new name; an SMS one takes its DLT and MSG91 IDs), `submitTemplate` (WhatsApp: refused while a check
+  blocks, claimed with `updateIf`, then `createWhatsappTemplate`; SMS: recorded as registered on DLT), `listStudio` (statuses
+  read back from MSG91's template list, plus MSG91's own templates the studio does not track). Migration 040.
 
 API (`/api/sites/:id/messaging`): `GET /` status (never the key) · `PUT /settings` (manage) · `GET /webhook` (manage; the
 address carries the token) · `GET /templates?refresh=1` · `POST /test` (approve; `{ channel, to, template, params }` or
@@ -407,7 +418,9 @@ address carries the token) · `GET /templates?refresh=1` · `POST /test` (approv
 `GET /opt-outs` · `POST /opt-outs` `{ number, optedOut }` · inbox: `GET /conversations?status=open|done|all&q=&page=` ·
 `GET /conversations/:number` · `PUT /conversations/:number` `{ read, conversation }` · `POST /conversations/:number/draft` ·
 `POST /conversations/:number/reply` (approve; `{ text, replyId, acknowledge }`, answers `needs-ack` with the checks) ·
-`POST /conversations/:number/callback` (approve) · `DELETE /replies/:replyId`. Hook: `POST /api/hooks/msg91/:siteId/:token` (MSG91's Webhook
+`POST /conversations/:number/callback` (approve) · `DELETE /replies/:replyId` · studio: `GET /studio` · `POST /studio/draft`
+`{ channel, purpose, category, language }` · `POST /studio` (by hand) · `PUT /studio/:templateId` · `POST /studio/:templateId/submit`
+(manage) · `DELETE /studio/:templateId`. Hook: `POST /api/hooks/msg91/:siteId/:token` (MSG91's Webhook
 (New); constant-time token check, the same 401 for every failure).
 
 ## Development Phases

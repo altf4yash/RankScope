@@ -12,6 +12,7 @@ import { DataTable, Loading, Metric, MetricRow, PageTitle, Panel, PanelHeader, S
 import { EmptyState } from '@/components/shared';
 import { Pager, rangeLabel } from '@/components/marketing/TrackerKit';
 import { InboxPanel } from '@/components/messaging/InboxPanel';
+import { TemplatesPanel } from '@/components/messaging/TemplatesPanel';
 import { useSites } from '@/hooks/useSites';
 import { useCan } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -168,6 +169,7 @@ function SiteMessaging({ siteId, sites }) {
   const tabs = [
     ['inbox', 'Inbox'],
     ['messages', 'Messages'],
+    ['templates', 'Templates'],
     ['send', 'Send a test'],
     ['opt-outs', 'Opted out'],
     ['settings', 'Settings'],
@@ -211,6 +213,7 @@ function SiteMessaging({ siteId, sites }) {
 
       {tab === 'inbox' && <InboxPanel siteId={siteId} ready={status.ready.whatsapp} />}
       {tab === 'messages' && <MessagesTab siteId={siteId} />}
+      {tab === 'templates' && <TemplatesPanel siteId={siteId} ready={status.ready.whatsapp} />}
       {tab === 'send' && <SendTab siteId={siteId} status={status} onSent={() => setTab('messages')} />}
       {tab === 'opt-outs' && <OptOutsTab siteId={siteId} />}
       {tab === 'settings' && <SettingsTab siteId={siteId} status={status} onSaved={(next) => setStatus(next)} />}
@@ -578,6 +581,8 @@ const formFrom = (settings) => ({
   autoDraft: Boolean(settings.autoDraft),
   callbacks: settings.callbacks ?? 'calling',
   holdingReply: settings.holdingReply ?? '',
+  ctaUrls: (settings.ctaUrls ?? []).join(', '),
+  ctaNumbers: (settings.ctaNumbers ?? []).join(', '),
 });
 
 function SettingsTab({ siteId, status, onSaved }) {
@@ -598,7 +603,9 @@ function SettingsTab({ siteId, status, onSaved }) {
     || words(form.optOutWords) !== (saved.optOutWords ?? []).join(',')
     || form.autoDraft !== Boolean(saved.autoDraft)
     || form.callbacks !== (saved.callbacks ?? 'calling')
-    || form.holdingReply.trim() !== (saved.holdingReply ?? '');
+    || form.holdingReply.trim() !== (saved.holdingReply ?? '')
+    || words(form.ctaUrls) !== (saved.ctaUrls ?? []).join(',')
+    || words(form.ctaNumbers) !== (saved.ctaNumbers ?? []).join(',');
 
   const save = async () => {
     setSaving(true);
@@ -611,6 +618,8 @@ function SettingsTab({ siteId, status, onSaved }) {
         autoDraft: form.autoDraft,
         callbacks: form.callbacks,
         holdingReply: form.holdingReply,
+        ctaUrls: form.ctaUrls,
+        ctaNumbers: form.ctaNumbers,
       };
       if (form.authkey.trim()) body.authkey = form.authkey.trim();
       const next = await api.saveMessaging(siteId, body);
@@ -679,6 +688,20 @@ function SettingsTab({ siteId, status, onSaved }) {
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">Opt-out words (a reply that is exactly one of these stops all messages)</Label>
             <Input value={form.optOutWords} onChange={(event) => set({ optOutWords: event.target.value })} disabled={!canManage} />
+          </div>
+          <div className="space-y-3 border-t pt-4">
+            <p className="text-[13px] font-medium">SMS: DLT whitelist (CTA)</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Whitelisted links</Label>
+                <Input value={form.ctaUrls} onChange={(event) => set({ ctaUrls: event.target.value })} placeholder="https://tommyandfurry.com" disabled={!canManage} />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="text-xs">Whitelisted call-back numbers</Label>
+                <Input value={form.ctaNumbers} onChange={(event) => set({ ctaNumbers: event.target.value })} placeholder="8470067555" inputMode="tel" disabled={!canManage} />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">Exactly as whitelisted on the DLT portal (CTA), separated by commas. An SMS template may show only these; DLT blocks any other link or number.</p>
           </div>
           <div className="space-y-3 border-t pt-4">
             <p className="text-[13px] font-medium">Inbox</p>

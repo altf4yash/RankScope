@@ -87,7 +87,38 @@ const replies = defineTable({
   },
 });
 
-const TABLES = { settings, messages, contacts, replies };
+const templates = defineTable({
+  table: 'messaging_templates',
+  fields: {
+    id: { column: 'id' },
+    siteId: { column: 'site_id' },
+    channel: { column: 'channel' },
+    name: { column: 'name' },
+    language: { column: 'language' },
+    category: { column: 'category' },
+    purpose: { column: 'purpose' },
+    body: { column: 'body' },
+    header: { column: 'header_text' },
+    footer: { column: 'footer_text' },
+    buttons: { column: 'buttons', type: 'json', fallback: [] },
+    samples: { column: 'samples', type: 'json', fallback: [] },
+    meanings: { column: 'meanings', type: 'json', fallback: [] },
+    checks: { column: 'checks', type: 'json', fallback: [] },
+    status: { column: 'status' },
+    providerId: { column: 'provider_id' },
+    dltTemplateId: { column: 'dlt_template_id' },
+    msg91TemplateId: { column: 'msg91_template_id' },
+    rejectedReason: { column: 'rejected_reason' },
+    draftedBy: { column: 'drafted_by' },
+    submittedBy: { column: 'submitted_by' },
+    submittedAt: { column: 'submitted_at', type: 'datetime' },
+    approvedAt: { column: 'approved_at', type: 'datetime' },
+    createdAt: { column: 'created_at', type: 'datetime' },
+    updatedAt: { column: 'updated_at', type: 'datetime' },
+  },
+});
+
+const TABLES = { settings, messages, contacts, replies, templates };
 const fresh = () => Object.fromEntries(Object.entries(TABLES).map(([name, table]) => [name, table.memory()]));
 let active = fresh();
 
@@ -107,4 +138,5 @@ export const messagingStore = {
   messages: proxy('messages'),
   contacts: proxy('contacts'),
   replies: proxy('replies'),
+  templates: proxy('templates'),
 };

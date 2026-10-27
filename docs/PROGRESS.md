@@ -30,6 +30,7 @@
 | M4 — Marketing: approval & social publishing | — | Hash-bound approvals, vault, Zoho Social connector, scheduling, post by hand | ✅ **Done** (Zoho Social removed 2026-10-06) |
 | MS1 — Messaging: MSG91 connection | — | Per-site AuthKey (sealed), WhatsApp templates + SMS, test send, delivery reports and replies, opt-outs, Messaging screen | ✅ **Built** 2026-10-27 (live run needs the AuthKey and the webhook on the deployed server) |
 | MS2 — Messaging: the calling agent sends through it | — | Missed-call WhatsApp + SMS, details after a call, advisor alerts, callback reminders through MSG91 | ✅ **Built** 2026-10-27 (switch AI calling → WhatsApp route to MSG91) |
+| MS4 — Messaging: template studio | — | The agent drafts WhatsApp and SMS templates; code checks Meta's and DLT's rules; WhatsApp submitted through MSG91 with approval read back; SMS pasted on DLT, IDs pasted back | ✅ **Built** 2026-10-27 (submitting not yet run against live MSG91) |
 | MS3 — Messaging: inbox with AI replies | — | Conversations, drafts from the calling knowledge + brand digest, code checks, a person sends inside the 24-hour window, "call me" → AI calling | ✅ **Built** 2026-10-27 (free-text send not yet run against live MSG91) |
 | M5 — Marketing: live publishing via Zapier | — | Server-side Zapier connector (FB, IG, YouTube), final check | ✅ **Done** (Zapier removed 2026-10-06; the final check stays) |
 | M6 — Marketing: n8n hub, dashboard & growth | — | n8n connector + inbound webhooks, workflow templates, dashboard & targets, Growth Planner | ✅ **Done** (n8n not yet run against a real instance) |
@@ -431,6 +432,13 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 
 ---
 ## Next task
+
+**Messaging MS4 (the template studio) built (2026-10-27) on `feature/msg91`.** Messaging → Templates: "Draft with the
+agent" (WhatsApp or SMS), code's checks under each template, Submit to Meta (through MSG91's `client-panel-template`, not
+yet run live), SMS copy → DLT portal → IDs pasted back; Settings → SMS: DLT whitelist. TommyAndFurry's DLT side, done the
+same day on SmartPing: CTA whitelisted (`https://tommyandfurry.com`, `8470067555`, both Active) and 4 Service Implicit
+templates on NOVATF submitted (missed_call_followup, call_details, enquiry_received, callback_reminder; Work In Progress).
+Add them in the studio with **Add by hand** once their DLT IDs come. **Next phase:** MS5, bulk campaigns.
 
 **Messaging MS3 (the inbox) built (2026-10-27) on `feature/msg91`, on top of MS1 + MS2.** Messaging → Inbox: conversations,
 "Draft a reply" from the calling knowledge, code checks, a person sends inside the 24-hour window; "call me" books an AI
@@ -1608,3 +1616,8 @@ proposed and not built.
   in `index.js`, free-text send `sendWhatsappText`, AI calling enquiry source `whatsapp`, the Inbox tab
   (`components/messaging/InboxPanel.jsx`) and Settings → Inbox. Found while checking the screen: "call me after 5" would
   have been called at once, so a "call me" naming its own time is left to a person.
+- **2026-10-27 (Messaging MS4, the template studio):** migration 040 (`messaging_templates`), `services/messaging/templates.js`
+  (pure: Meta's and DLT's rules, the MSG91 submit body, statuses), `studio.js` (draft, add, edit, submit, list with statuses
+  read back from MSG91), `createWhatsappTemplate` in the MSG91 client, settings `ctaUrls`/`ctaNumbers`, the Templates tab
+  (`components/messaging/TemplatesPanel.jsx`). Found by the screenshots: three header buttons squeezed the panel's title to
+  nothing on a phone, so the actions sit in their own row.

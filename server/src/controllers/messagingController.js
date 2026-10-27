@@ -16,6 +16,7 @@ import {
   setOptOut,
   webhookAddress,
 } from '../services/messaging/index.js';
+import { addTemplate, draftTemplate, listStudio, removeTemplate, submitTemplate, updateTemplate } from '../services/messaging/studio.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -106,6 +107,36 @@ export const messagingController = {
   /** DELETE — throws a waiting draft away. */
   async discard(req, res) {
     res.json({ reply: await discardReply(await findSite(req.params.id), req.params.replyId, req.actor) });
+  },
+
+  /** GET — the template studio: its templates (WhatsApp statuses read back from MSG91) and MSG91's own. */
+  async studio(req, res) {
+    res.json(await listStudio(await findSite(req.params.id)));
+  },
+
+  /** POST — `{ channel, purpose, category, language }`: the agent drafts a template. */
+  async draftTemplate(req, res) {
+    res.json({ template: await draftTemplate(await findSite(req.params.id), req.body ?? {}, req.actor) });
+  },
+
+  /** POST — adds a template by hand (e.g. one already approved on DLT, with its IDs). */
+  async addTemplate(req, res) {
+    res.json({ template: await addTemplate(await findSite(req.params.id), req.body ?? {}, req.actor) });
+  },
+
+  /** PUT — edits a template; an SMS template takes `dltTemplateId`, `msg91TemplateId` or `rejected`. */
+  async updateTemplate(req, res) {
+    res.json({ template: await updateTemplate(await findSite(req.params.id), req.params.templateId, req.body ?? {}, req.actor) });
+  },
+
+  /** POST — WhatsApp: submits to Meta through MSG91. SMS: records it was registered on the DLT portal. */
+  async submitTemplate(req, res) {
+    res.json({ template: await submitTemplate(await findSite(req.params.id), req.params.templateId, req.actor) });
+  },
+
+  /** DELETE — removes a template from the studio (a WhatsApp one stays in MSG91). */
+  async removeTemplate(req, res) {
+    res.json(await removeTemplate(await findSite(req.params.id), req.params.templateId, req.actor));
   },
 
   /** POST — `{ number, optedOut }`: opts a number out, or back in, by hand. */
