@@ -19,7 +19,7 @@ import { useAuth, useBlockedReason } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { suggestTemplates, templateProblem } from '@/lib/templateSlots';
+import { CALLING_TEMPLATE_SLOTS, suggestTemplates, templateProblem } from '@/lib/templateSlots';
 
 /**
  * AI calling: the voice agent that calls each new enquiry through Tata Smartflo, answers only from the
@@ -1742,6 +1742,38 @@ function useMsg91Templates(siteId, form, setForm) {
   return { on, ...state, reload };
 }
 
+const NO_TEMPLATE = '__none__';
+
+/**
+ * A template field: with MSG91's list read, a choice of the approved templates (those with the variables this
+ * message sends first; the rest shown but not choosable, with why), else the typed name as before.
+ */
+function TemplateField({ msg91, slot, value, onChange, placeholder }) {
+  if (!msg91?.on || !msg91.templates) {
+    return <Input value={value ?? ''} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />;
+  }
+  const wanted = CALLING_TEMPLATE_SLOTS.find((item) => item.key === slot)?.variables;
+  const approved = msg91.templates.filter((template) => template.status === 'APPROVED');
+  const names = [...new Set(approved.map((template) => template.name))];
+  const fits = names.filter((name) => approved.some((template) => template.name === name && template.variables === wanted));
+  const others = names.filter((name) => !fits.includes(name));
+  const current = String(value ?? '').trim();
+  return (
+    <Select value={current || NO_TEMPLATE} onValueChange={(next) => onChange(next === NO_TEMPLATE ? '' : next)}>
+      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NO_TEMPLATE}>Don't send this message</SelectItem>
+        {current && !names.includes(current) && <SelectItem value={current}>{current} (not approved in MSG91)</SelectItem>}
+        {fits.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+        {others.map((name) => {
+          const count = approved.find((template) => template.name === name)?.variables ?? 0;
+          return <SelectItem key={name} value={name} disabled={name !== current}>{name} ({count} variable{count === 1 ? '' : 's'}, needs {wanted})</SelectItem>;
+        })}
+      </SelectContent>
+    </Select>
+  );
+}
+
 /** An amber line under a template field when MSG91 would refuse what is typed there. */
 function TemplateProblem({ msg91, slot, name }) {
   if (!msg91?.on) return null;
@@ -1814,12 +1846,12 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
         <div className="grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">WhatsApp template: alert after a call</Label>
-            <Input value={alerts.whatsappTemplate} onChange={(event) => onAlerts({ whatsappTemplate: event.target.value })} placeholder="e.g. advisor_call_alert" />
+            <TemplateField msg91={msg91} slot="alert" value={alerts.whatsappTemplate} onChange={(whatsappTemplate) => onAlerts({ whatsappTemplate })} placeholder="e.g. advisor_call_alert" />
             <TemplateProblem msg91={msg91} slot="alert" name={alerts.whatsappTemplate} />
           </div>
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">WhatsApp template: callback reminder</Label>
-            <Input value={alerts.reminderTemplate} onChange={(event) => onAlerts({ reminderTemplate: event.target.value })} placeholder="e.g. advisor_callback_reminder" />
+            <TemplateField msg91={msg91} slot="reminder" value={alerts.reminderTemplate} onChange={(reminderTemplate) => onAlerts({ reminderTemplate })} placeholder="e.g. advisor_callback_reminder" />
             <TemplateProblem msg91={msg91} slot="reminder" name={alerts.reminderTemplate} />
           </div>
           <div className="min-w-0 space-y-1">
@@ -1833,7 +1865,7 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr]">
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">WhatsApp template: details for a customer who agreed on the call</Label>
-            <Input value={followups.detailsTemplate ?? ''} onChange={(event) => onFollowups({ detailsTemplate: event.target.value })} placeholder="e.g. call_details (sent only after a clear yes)" />
+            <TemplateField msg91={msg91} slot="details" value={followups.detailsTemplate} onChange={(detailsTemplate) => onFollowups({ detailsTemplate })} placeholder="e.g. call_details (sent only after a clear yes)" />
             <TemplateProblem msg91={msg91} slot="details" name={followups.detailsTemplate} />
           </div>
           <div className="min-w-0 space-y-1">
@@ -2291,7 +2323,7 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
             <label className="flex items-center gap-2 text-[13px]">
               <Switch checked={form.followups.whatsapp} onCheckedChange={(value) => setFollowups({ whatsapp: value })} /> WhatsApp
             </label>
-            <Input value={form.followups.whatsappTemplate} onChange={(event) => setFollowups({ whatsappTemplate: event.target.value })} placeholder="Approved template name, e.g. missed_call_followup" />
+            <TemplateField msg91={msg91} slot="missed" value={form.followups.whatsappTemplate} onChange={(whatsappTemplate) => setFollowups({ whatsappTemplate })} placeholder="Approved template name, e.g. missed_call_followup" />
             <TemplateProblem msg91={msg91} slot="missed" name={form.followups.whatsappTemplate} />
             <Input value={form.followups.whatsappLanguage} onChange={(event) => setFollowups({ whatsappLanguage: event.target.value })} placeholder="Template language, e.g. en" />
             <p className="text-xs text-muted-foreground">Its variables are filled with: name, brand, category.</p>
