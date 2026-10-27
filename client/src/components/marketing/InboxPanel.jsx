@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Check, Inbox, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, ExternalLink, Inbox, Loader2, Send, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { InfoTip } from '@/components/InfoTip';
@@ -26,6 +26,40 @@ const FILTERS = [
   ['all', 'All'],
 ];
 const PLATFORM = { facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', linkedin: 'LinkedIn', x: 'X', google_business: 'Google Business' };
+
+const POST_WORD = { youtube: 'video', facebook: 'post', instagram: 'post', linkedin: 'post', x: 'post', google_business: 'post' };
+
+/**
+ * Which post a comment is on (the server's `post`): our piece's title, or a YouTube video's title and thumbnail, with
+ * a link to open it there, and our piece in the app when it is one we published.
+ */
+function PostLine({ post, platform, siteId }) {
+  const label = post.title || `the ${PLATFORM[platform] ?? platform} ${POST_WORD[platform] ?? 'post'}`;
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      {post.thumbnail && <img src={post.thumbnail} alt="" loading="lazy" className="h-9 w-16 shrink-0 rounded object-cover" />}
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        On{' '}
+        {post.url ? (
+          <a href={post.url} target="_blank" rel="noreferrer" className="font-medium text-foreground hover:underline">
+            {label}
+            <ExternalLink className="ml-1 inline size-3 align-[-1px]" />
+          </a>
+        ) : (
+          <span className="font-medium text-foreground">{label}</span>
+        )}
+        {post.contentId && (
+          <>
+            {' · '}
+            <Link to={`/marketing/${siteId}/content?status=all&open=${post.contentId}`} className="text-primary hover:underline">
+              Open our piece
+            </Link>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
 
 function InboxItem({ item, siteId, canSend, onChanged }) {
   const [reply, setReply] = useState(item.reply ?? '');
@@ -60,6 +94,7 @@ function InboxItem({ item, siteId, canSend, onChanged }) {
         ))}
         {!open && <span className="ml-auto text-xs text-muted-foreground">{item.status === 'sent' ? `Replied ${timeAgo(item.sentAt)}` : item.status === 'replied' ? 'Replied by hand' : 'Dismissed'}</span>}
       </div>
+      {item.post && <PostLine post={item.post} platform={item.platform} siteId={siteId} />}
       <p className="w-0 min-w-full whitespace-pre-wrap rounded-md bg-muted/40 px-3 py-2 [overflow-wrap:anywhere]">{item.message}</p>
       {item.escalation && (
         <p className="flex items-start gap-1.5 text-xs text-red-700 dark:text-red-300">
