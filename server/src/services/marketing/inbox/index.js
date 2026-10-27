@@ -1,4 +1,5 @@
 import { requestReply } from '../../../integrations/n8n/index.js';
+import { contentStore } from '../../../store/contentStore.js';
 import { inboxStore } from '../../../store/inboxStore.js';
 import { metricsStore } from '../../../store/metricsStore.js';
 import { publishingStore } from '../../../store/publishingStore.js';
@@ -11,7 +12,7 @@ import { brandDigest, buildBrandContext } from '../brand/context.js';
 import { planFollowups, updateLead } from '../leads/index.js';
 import { connectionContext } from '../publishing/connections.js';
 import { HUMAN_STYLE } from '../tools/style.js';
-import { commentFromPayload, readComment, tidyReply } from './rules.js';
+import { commentFromPayload, postLink, readComment, tidyReply } from './rules.js';
 
 /**
  * The Inbox (M10): what people say to the brand, answered by the agent and approved by a person.
@@ -93,13 +94,61 @@ export async function ingestHookComment(site, payload = {}) {
 // ---------------------------------------------------------------------------------------------------
 // The list
 
-/** The Inbox, newest first, and whether replies can be posted from here. */
+const HOUR = 3_600_000;
+const youtubeCache = new Map(); // video id -> { at, title, thumbnail }
+
+/**
+ * A YouTube video's title and thumbnail from YouTube's public oEmbed (free, no key; a video posted outside the app is
+ * not one of our pieces, so its title is nowhere else). Cached a day, a miss an hour; never throws.
+ */
+async function youtubeDetails(id) {
+  const hit = youtubeCache.get(id);
+  if (hit && Date.now() - hit.at < (hit.title ? 24 * HOUR : HOUR)) return hit;
+  let found = { at: Date.now(), title: null, thumbnail: null };
+  try {
+    const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`, { signal: AbortSignal.timeout(5000) });
+    if (res.ok) {
+      const data = await res.json();
+      const thumbnail = String(data.thumbnail_url ?? '');
+      found = { at: Date.now(), title: String(data.title ?? '').trim().slice(0, 200) || null, thumbnail: thumbnail.startsWith('https://i.ytimg.com/') ? thumbnail : null };
+    }
+  } catch (err) {
+    logger.warn(`Inbox: no title for YouTube video ${id} (${err.message})`);
+  }
+  youtubeCache.set(id, found);
+  return found;
+}
+
+/**
+ * Which post each comment is on (the user, 2026-10-27: a YouTube comment did not say which video): our piece when the
+ * comment is on one we published (its title, link and id to open), else the platform's own link (`postLink`), with a
+ * YouTube video's title and thumbnail. At most 20 videos looked up per list.
+ */
+async function postsOf(site, rows) {
+  const pieces = await contentStore.items.find({ siteId: site.id, status: ['published', 'partially_published'] }, { fields: ['id', 'title', 'platform', 'externalId', 'publishedUrl'] });
+  const byId = new Map(pieces.map((piece) => [piece.id, piece]));
+  const byExternal = new Map(pieces.filter((piece) => piece.externalId).map((piece) => [`${piece.platform}:${piece.externalId}`, piece]));
+  const ours = (row) => (row.contentId && byId.get(row.contentId)) || (row.postId && byExternal.get(`${row.platform}:${row.postId}`)) || null;
+  const videos = [...new Set(rows.filter((row) => row.platform === 'youtube' && !ours(row) && postLink('youtube', row.postId)).map((row) => row.postId))].slice(0, 20);
+  const details = new Map(await Promise.all(videos.map(async (id) => [id, await youtubeDetails(id)])));
+  return (row) => {
+    const piece = ours(row);
+    if (piece) return { contentId: piece.id, title: piece.title, url: piece.publishedUrl || postLink(row.platform, row.postId), thumbnail: null };
+    const url = postLink(row.platform, row.postId);
+    if (!url && !row.postId) return null;
+    const video = row.platform === 'youtube' ? details.get(row.postId) : null;
+    return { contentId: null, title: video?.title ?? null, url, thumbnail: video?.thumbnail ?? null };
+  };
+}
+
+/** The Inbox, newest first, each with the post it is on, and whether replies can be posted from here. */
 export async function listInbox(site, { status = null } = {}) {
   const [rows, connection] = await Promise.all([inboxStore.find({ siteId: site.id, ...(status ? { status } : {}) }), n8nConnection(site)]);
   const all = await inboxStore.find({ siteId: site.id });
   const counts = Object.fromEntries(['new', 'drafted', 'sent', 'replied', 'dismissed', 'failed'].map((key) => [key, all.filter((row) => row.status === key).length]));
+  const postOf = await postsOf(site, rows);
   return {
-    items: rows.sort((a, b) => String(b.receivedAt ?? b.createdAt).localeCompare(String(a.receivedAt ?? a.createdAt))),
+    items: rows.sort((a, b) => String(b.receivedAt ?? b.createdAt).localeCompare(String(a.receivedAt ?? a.createdAt))).map((row) => ({ ...row, post: postOf(row) })),
     counts,
     sendBlocker: sendBlocker(connection),
   };

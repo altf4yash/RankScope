@@ -741,3 +741,74 @@ Server → client (every payload includes `jobId`):
 | `crawl:failed` | `{ error }` |
 
 The client (`useCrawlJob`) patches state from these events and refetches the full job on complete/failed.
+
+## Messaging (migration 038)
+
+A message (`messaging_messages`, `messagingStore.messages`):
+
+```js
+{ id, siteId, channel: 'whatsapp' | 'sms', direction: 'outbound' | 'inbound', number: '91XXXXXXXXXX',
+  template, params: ['Rahul', 'pet insurance'], body /* an incoming message's text */,
+  status: 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'unknown' | 'blocked' | 'received',
+  requestId /* MSG91's reference */, error, purpose: 'test' | 'missed-call' | 'details' | 'advisor-alert' | 'callback-reminder',
+  ref: 'calling_call:<id>', reports: [{ at, status, reason }], createdBy, createdAt, updatedAt }
+```
+
+Settings (`messaging_settings`): `settings = { whatsappNumber, whatsappLanguage, smsSender, optOutWords, autoDraft,
+callbacks: 'calling' | 'off', holdingReply }` and `secret`, the vault-sealed `{ authkey, webhookToken }`. Contacts
+(`messaging_contacts`): `{ number, name, conversation: 'open' | 'done', unread, optedOut, optedOutAt, optNote, lastInboundAt,
+lastMessageAt, lastPreview, lastDirection, lastIntent, handledBy, handledAt }`; an opted-out number is never sent to, and
+a number with `lastInboundAt` is a conversation in the inbox (migration 039). A message may also be `direction: 'note'`
+(`status: 'note'`, `purpose: 'callback'`, `params: [action, when]`): a line in the conversation, not a message.
+
+A reply (`messaging_replies`, migration 039):
+
+```js
+{ id, siteId, number, inboundId, intent: 'question' | 'callback' | 'human' | 'greeting' | 'media',
+  body, checks: [{ code, level: 'block' | 'warn', words }], sources: [{ id, title, url }],
+  status: 'draft' | 'replaced' | 'discarded' | 'sending' | 'sent' | 'failed' | 'unknown' | 'blocked',
+  messageId, error, draftedBy: 'agent' | '<username>', edited, costUsd, sentBy, createdAt, updatedAt }
+```
+
+A studio template (`messaging_templates`, migration 040; settings gain `ctaUrls`, `ctaNumbers`):
+
+```js
+{ id, siteId, channel: 'whatsapp' | 'sms', name, language, category: 'UTILITY' | 'MARKETING' | 'service-implicit',
+  purpose, body /* {{1}}… for WhatsApp, {#var#} for SMS */, header, footer,
+  buttons: [{ type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER', text, url, phone }], samples: ['Rahul'], meanings: ["customer's first name"],
+  checks: [{ code, level: 'block' | 'warn', words }],
+  status: 'draft' | 'submitting' | 'submitted' | 'registered' | 'approved' | 'rejected' | 'paused',
+  providerId /* MSG91's id */, dltTemplateId /* 19 digits */, msg91TemplateId, rejectedReason,
+  draftedBy, submittedBy, submittedAt, approvedAt, createdAt, updatedAt }
+```
+
+Campaigns (migration 041; settings gain `dailyLimit`, `prices { whatsappUtility, whatsappMarketing, sms }` in ₹,
+`sendingHours { from, to }`):
+
+```js
+// messaging_campaigns
+{ id, siteId, name, channel, templateName, templateRef /* MSG91 SMS template ID */, language, category, variableCount,
+  variableMap: [{ source: 'name' | 'category' | 'column' | 'text', value }],
+  audience: { source: 'enquiries' | 'conversations' | 'list', filters: { sinceDays, categories, outcomes }, list },
+  estimate: { recipients, excluded: { invalid, duplicate, optedOut, missingValue }, perMessage, costInr, days, at },
+  status: 'draft' | 'approving' | 'sending' | 'paused' | 'done' | 'cancelled', approvalHash, consentNote,
+  approvedBy, approvedAt, startedAt, finishedAt, pausedReason, createdBy, createdAt, updatedAt }
+// messaging_campaign_recipients (unique per campaign + number)
+{ id, siteId, campaignId, number, name, fields, params, status: 'pending' | 'sending' | 'sent' | 'failed' | 'unknown' | 'blocked' | 'skipped',
+  messageId, error, sentAt }
+```
+
+Journeys and learning (migration 042):
+
+```js
+// messaging_journeys
+{ id, siteId, name, trigger: { type: 'enquiry' | 'missed' | 'outcome', categories, sources, outcomes },
+  steps: [{ delayHours, channel, templateName, templateRef, language, category, variableCount, variableMap }],
+  consentNote, status: 'draft' | 'active' | 'paused' | 'removed', approvalHash, approvedBy, approvedAt, activatedAt, pausedReason }
+// messaging_enrolments (unique per journey + number)
+{ id, siteId, journeyId, number, name, fields: { category, source }, stepIndex, nextAt,
+  status: 'active' | 'sending' | 'done' | 'stopped', stopReason, history: [{ step, at, status, messageId, error }], lastSentAt }
+// messaging_findings
+{ id, siteId, kind: 'template' | 'hours' | 'channel' | 'journey', subject, words, evidence,
+  proposal: { action: 'set-hours' | 'draft-template', value } | null, status: 'open' | 'accepted' | 'dismissed' | 'outdated', decidedBy, decidedAt }
+```

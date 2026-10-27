@@ -168,6 +168,16 @@ client/src/lib/auth.jsx    AuthProvider/useAuth (can(level)); components/auth/Au
                            index.js (sync, import, crawler check + lost-link alerts, scores, AI-cited sources, news mentions,
                            weekly `backlinks`/`mentions` tasks); store/offpageStore.js (021); controllers/offpageController.js
                            (/api/sites/:id/offpage*); client pages/OffPagePage.jsx (/offpage/:siteId), components/sites/OffPageCard.jsx
+  services/messaging/      Messaging (MSG91): rules.js (pure: toMsisdn, settings, opt-out words, report status, webhook
+                           reading), index.js (sealed AuthKey + webhook token, record-first sends, reports, opt-outs);
+                           integrations/msg91/client.js (request shapes); store/messagingStore.js (038);
+                           controllers/messagingController.js (/api/sites/:id/messaging*); hook /api/hooks/msg91/:siteId/:token;
+                           client pages/MessagingPage.jsx (/messaging/:siteId). MS3 inbox: inbox.js (pure: intent, 24h window,
+                           checkReply, disclaimers), drafts.js (knowledge search, then the model), migration 039,
+                           client components/messaging/InboxPanel.jsx. MS4 studio: templates.js (pure: Meta's and DLT's
+                           rules, MSG91 submit body), studio.js, migration 040, client components/messaging/TemplatesPanel.jsx.
+                           MS5–MS7: campaignRules.js (pure), campaigns.js (041), journeys.js, learning.js (042); client
+                           CampaignsPanel.jsx, JourneysPanel.jsx, LearningPanel.jsx, sendKit.jsx (shared choosers)
   services/calling/        AI calling agent: rules.js (pure: hours, retries, duplicates, Smartflo webhook, follow-ups),
                            knowledge.js (pure: crawl → passages, BM25 search), checks.js (pure: transcript vs knowledge),
                            prompt.js, smartflo.js (Click-to-Call Support), index.js; store/callingStore.js (024);
@@ -432,6 +442,11 @@ client/src/
   "natural" scores, contrast, NAP and JSON-LD are code's (`tools/style.js`, `sections.js`, each spec's `finish`). A
   rewrite is always run through `rewriteGuards` (added/dropped figures, names, links). A new tool that writes copy
   answers in the sections shape unless it needs its own.
+- **An Inbox comment says which post it is on** (2026-10-27: two YouTube comments were on two different videos and
+  nothing said which): `listInbox` adds `post` to each row: our piece (by `contentId` or a published piece's
+  `externalId`), else the platform's own link from the post id (`postLink` in `inbox/rules.js`: YouTube watch, Facebook
+  page_post, LinkedIn URN; none for an Instagram media id), and a YouTube video's title and thumbnail from YouTube's free
+  oEmbed (cached a day in memory, 20 videos a list at most; a test stubs fetch).
 - **Leads: the model suggests, `leads/rules.js` decides when.** Follow-ups go 10:00–21:00 brand time, one a day, four in
   30 days; STOP skips everything and opts out. Nothing in the app sends a message. A field with no column (like
   `replanNeeded`) is silently dropped by MySQL: keep such flags inside a JSON column (`plan`).
@@ -843,6 +858,32 @@ client/src/
   (`PORT=5055 GSC_SYNC=off IDENTITY_DEV_USER=<name> node src/index.js`) rather than killing theirs. It serves `client/dist`.
 - **A task can only use the frequencies it declares** (`frequencies` in `automation/schedule.js`); `continuous` (every
   tick) exists for publishing and AI calling only (a missed call's retry is due within minutes, not a day).
+- **Messaging goes straight to MSG91, one MSG91 company per site** (2026-10-23/26, `services/messaging`, ROADMAP MS1–MS7):
+  not through n8n. TommyAndFurry sends from MSG91 company **novacred3** (WhatsApp 917758832655); the docboyz company is
+  Zapfin's (its invoices) and still carries the live login OTPs on header NOVATF: never change NOVATF, its templates or
+  docboyz's AuthKeys. A send is recorded before it goes and a timeout is `unknown`, never retried; a report only moves a
+  message forward; STOP blocks every later send (`blocked`, MSG91 is not called). Numbers go through `toMsisdn`: a number
+  without 91 was read by MSG91 as Saudi Arabia (966) and refused. The AuthKey and webhook token are sealed per site and
+  never listed; the webhook address is a manager's (`GET …/messaging/webhook`). AI calling's `whatsappVia: 'msg91'` routes
+  every WhatsApp the agent sends and the missed-call SMS (MSG91 template variables `var1` name, `var2` enquiry). The
+  request shapes follow MSG91's docs but were first run only against a stand-in: if a live send is refused, compare with
+  the template's "Code (JSON)" in MSG91 → Manage Templates and fix `client.js` only.
+  **The inbox (MS3): the model writes a draft, code decides everything else.** A question the calling knowledge cannot
+  answer gets the holding reply with no model call; a reply is checked on the text as sent (`checkReply`: a banned claim or
+  term blocks, a new figure/name/outside link needs `acknowledge`), disclaimers are appended by code when it states money,
+  and only a person sends, inside WhatsApp's 24-hour window. "Call me" goes to AI calling (`source: 'whatsapp'`) under its
+  own rules, except a "call me" naming its own time (`mentionsTime`: "after 5" would have been called at once), which a
+  person books. Automatic drafts (`autoDraft`) are off by default: an AI call per message.
+  **Templates (MS4): the model drafts, `templates.js` decides whether it can be submitted** (Meta's variable and button
+  rules; DLT's brand name, `{#var#}` and the CTA whitelist in `settings.ctaUrls/ctaNumbers`). A submitted WhatsApp template
+  is locked; a rejected one edited becomes a new draft under a new name (Meta keeps the old). DLT has no API: SMS templates
+  are copied to the portal by hand and their 19-digit IDs pasted back. TommyAndFurry's CTA whitelist on SmartPing:
+  `https://tommyandfurry.com` and `8470067555`.
+  **Campaigns and journeys (MS5/MS6): a person approves, code sends.** Approval needs the consent statement and is bound to
+  a hash (`campaignHash`, `journeyHash`); a campaign's audience is frozen into one recipient row per number at approval; each
+  recipient or journey step is claimed with `updateIf` before it is sent; the scheduler task `campaigns` (off by default,
+  like AI calling) sends 60 a run, within `settings.sendingHours` (inside 10–21) and `dailyLimit`, shared by both. A journey
+  takes only events after `activatedAt`. The learning loop (MS7, `messaginglearn`, daily, free) proposes; a person accepts.
 - **AI calling: the model talks, code decides** (`services/calling`). Who is called, when (calling hours, never outside
   09:00–21:00), how often, and what follows a miss are `rules.js`; the agent answers only from `calling_knowledge` and the
   transcript is checked by code (`checks.js`). The Automation task `calling` is the master switch for new enquiries too.
@@ -881,7 +922,7 @@ client/src/
   that choice only: never stored, shown, logged or said**; only `agentName`/`agentId` go on the call. A name with an agent ID
   is dialled through that agent (Muktam cannot switch a voice per call, so a voice is a workflow copy; the name is
   `{{agent_name}}`). **Language from the PIN code** (`calling/locale.js`) when `localLanguage` is on: India Post prefixes →
-  region → language, only the ticked ones, metros (first three PIN digits) in English; sent as Muktam's `language` and
+  region → language, automatic (every region; a site may only leave some out, `exclude`), metros (first three PIN digits) in English; sent as Muktam's `language` and
   `{{call_language}}`. The backend sends `pincode` with each enquiry.
   The panel's backend sends `source` with each enquiry: its website-leads work (`services/websiteLeads.js`) adds sales
   support tickets and website journeys left 30 minutes unfinished (`/api/applications`, built there) to `quotes`.

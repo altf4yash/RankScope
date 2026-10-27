@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger.js';
 import { generateJson, isAiConfigured, nonSearchingProvider } from '../ai/aiClient.js';
 import { agentActor, recordEvent } from '../audit/index.js';
 import { isValidDate, isValidTime, utcToZoned, zonedToUtc } from '../marketing/publishing/time.js';
+import { sendWhatsapp as sendMessagingWhatsapp } from '../messaging/index.js';
 import { getProfile, toN8n } from './index.js';
 import { categoryLabel, nextOpening, resolveProfile, withinHours } from './rules.js';
 
@@ -182,8 +183,9 @@ const callLink = (site) => (config.publicBaseUrl ? `${config.publicBaseUrl}/call
  * Sends one WhatsApp template, by the route the profile chose: n8n's Meta step (`followup`), or the panel
  * backend's provider (MSG91 for TommyAndFurry) through the workflow's panel step. `{ status, error }`.
  */
-async function sendWhatsapp(site, profile, { phone, name, template, language, params, call = { id: null } }) {
+async function sendWhatsapp(site, profile, { phone, name, template, language, params, call = { id: null }, purpose = 'calling' }) {
   const via = resolveProfile(profile).advisorAlerts.whatsappVia;
+  if (via === 'msg91') return viaMessaging(site, { phone, template, language, params, call, purpose });
   if (via === 'panel') {
     const sent = await toN8n(site, { type: 'panel', action: 'whatsapp', to: phone, name: name ?? null, template, language: language || 'en', params, call });
     return { status: sent.ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: sent.ok ? null : sent.error ?? null };
@@ -193,13 +195,29 @@ async function sendWhatsapp(site, profile, { phone, name, template, language, pa
   return { status: ok ? 'sent' : sent.skipped ? 'skipped' : 'failed', error: ok ? null : (sent.answer?.errors ?? [])[0] ?? sent.error ?? null };
 }
 
+/**
+ * One WhatsApp template through the Messaging module (the site's MSG91 company): `{ status, error }` as the
+ * follow-up entries keep it. 'unknown' means MSG91 may have sent it (a timeout); it is never retried.
+ */
+export async function viaMessaging(site, { phone, template, language, params, call = { id: null }, purpose = 'calling' }) {
+  try {
+    const result = await sendMessagingWhatsapp(site, { to: phone, template, language, params, purpose, ref: call?.id ? `calling_call:${call.id}` : null, actor: ACTOR });
+    if (result.status === 'sent') return { status: 'sent', error: null, messageId: result.message?.id ?? null };
+    if (result.status === 'blocked') return { status: 'skipped', error: result.message?.error ?? 'This number opted out of messages.' };
+    return { status: result.status === 'unknown' ? 'unknown' : 'failed', error: result.message?.error ?? null, messageId: result.message?.id ?? null };
+  } catch (err) {
+    // Messaging not set up, or a number that is not an Indian mobile: nothing was sent
+    return { status: err.status === 409 ? 'skipped' : 'failed', error: err.message };
+  }
+}
+
 /** Sends the advisor a WhatsApp template and an email; returns the follow-up entries to keep on the call. */
-async function tellAdvisor(site, profile, advisor, message, template) {
+async function tellAdvisor(site, profile, advisor, message, template, purpose = 'advisor-alert') {
   const alerts = resolveProfile(profile).advisorAlerts;
   const at = new Date().toISOString();
   const entries = [];
   if (template) {
-    const sent = await sendWhatsapp(site, profile, { phone: advisor.phone, name: advisor.name, template, language: alerts.language, params: message.whatsappParams });
+    const sent = await sendWhatsapp(site, profile, { phone: advisor.phone, name: advisor.name, template, language: alerts.language, params: message.whatsappParams, purpose });
     entries.push({ channel: 'advisor-whatsapp', at, ...sent, to: advisor.name });
   } else {
     entries.push({ channel: 'advisor-whatsapp', at, status: 'skipped', error: 'No WhatsApp template for advisor alerts (Calling → Settings → Advisors).', to: advisor.name });
@@ -248,6 +266,7 @@ export async function afterCall(site, call, { callbackTime = null } = {}) {
         name: call.name,
         template,
         language: profile.followups.whatsappLanguage,
+        purpose: 'details',
         params: [oneLine(call.name, 80) || 'there', oneLine(topic, 80)],
         call: { id: call.id, enquiryRef: call.enquiryRef, category: call.category },
       });
@@ -336,7 +355,7 @@ async function remind(site, id) {
   if (!row) return;
   const profile = await getProfile(site);
   const message = callbackReminder({ callback: row, timeZone: profile.timezone });
-  const entries = await tellAdvisor(site, profile, row.advisor, message, profile.advisorAlerts.reminderTemplate);
+  const entries = await tellAdvisor(site, profile, row.advisor, message, profile.advisorAlerts.reminderTemplate, 'callback-reminder');
   const call = await callingStore.calls.get(site.id, row.callId);
   if (call) await addFollowups(site, call, entries.map((entry) => ({ ...entry, channel: `reminder-${entry.channel.replace('advisor-', '')}` })));
 }

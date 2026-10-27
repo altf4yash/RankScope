@@ -230,6 +230,27 @@ export const TASKS = [
     requires: 'calling',
   },
   {
+    id: 'campaigns',
+    label: 'Send messaging campaigns',
+    description: 'Send the next batch of every approved WhatsApp or SMS campaign (Messaging → Campaigns), and the due steps of active journeys, within sending hours and the daily limit.',
+    // Nothing goes out that a person did not approve; this switch decides whether approved ones are sent at all
+    recommended: 'off',
+    advised: 'continuous',
+    frequencies: ['off', 'continuous'],
+    why: 'Off by default: every message costs what MSG91 charges (about ₹0.12 a WhatsApp utility message, ₹0.88 marketing) and reaches a real person. On, it sends at most 60 a check (every 15 minutes), only 10:00–21:00 and only campaigns and journeys a person approved.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
+    id: 'messaginglearn',
+    label: 'Learn from messaging results',
+    description: 'Compare how templates, hours and channels do (delivered, read, replied) and suggest changes on Messaging → Learning for a person to accept.',
+    recommended: 'daily',
+    why: 'Free: code reads the messages already sent; nothing changes until a person accepts a suggestion.',
+    costPerRun: 0,
+    requires: null,
+  },
+  {
     id: 'callingreview',
     label: 'Review AI calls',
     description: "Read the day's answered calls, find where the agent went wrong, and suggest fixes (a better brief to accept, a rule for Muktam's prompt) on AI calling → Suggestions.",

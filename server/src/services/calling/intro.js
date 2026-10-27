@@ -62,5 +62,7 @@ export function introLine({ source, category, siteCategories = [], reference = n
     return product ? `I saw you started a ${product} quote on our website.` : 'I saw you started a quote on our website.';
   }
   if (source === 'website-request') return `You recently asked us to call you${about}.`;
+  // Messaging's inbox: they wrote "call me" on WhatsApp
+  if (source === 'whatsapp') return `You asked us on WhatsApp to give you a call${about}.`;
   return `You recently sent us an enquiry${about}.`;
 }

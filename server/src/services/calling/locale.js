@@ -5,8 +5,8 @@
  * A PIN code's first digits name its postal circle, which follows the state closely enough to choose a
  * language: 400–445 is Maharashtra, 600–643 Tamil Nadu, and so on (the longest prefix wins, so 403 is Goa
  * inside Maharashtra's range). A metro or Tier 1 city (Mumbai 400, Delhi 110…) is answered in English, as the
- * business asked: city people mostly expect it. Only the languages a site switches on are used; everywhere
- * else gets the starting language.
+ * business asked: city people mostly expect it. Automatic once switched on: every region we can speak gets its
+ * language, except any the site leaves out (`exclude`); everywhere else gets the starting language.
  */
 
 /** The languages a call can open in, by Muktam's code (Settings → AI calling → Muktam starting language). */
@@ -71,7 +71,7 @@ export function regionFor(pin) {
 }
 
 /**
- * The language a call opens in. `settings`: the profile's `localLanguage` ({ enabled, languages, metroPrefixes });
+ * The language a call opens in. `settings`: the profile's `localLanguage` ({ enabled, exclude, metroPrefixes });
  * `fallback`: the starting language (Settings → AI calling). Returns { code, label, why, region }. Pure.
  */
 export function callLanguage({ pincode, settings = {}, fallback = 'en' }) {
@@ -88,8 +88,8 @@ export function callLanguage({ pincode, settings = {}, fallback = 'en' }) {
     return { code: 'en', label: 'English', why: `PIN ${pin} is ${city} (metro), so English`, region };
   }
   const wanted = REGION_LANGUAGE[region];
-  if (wanted && (settings.languages ?? []).includes(wanted)) {
+  if (wanted && !(settings.exclude ?? []).includes(wanted)) {
     return { code: wanted, label: CALL_LANGUAGES[wanted], why: `PIN ${pin} is in ${region}, so ${CALL_LANGUAGES[wanted]}`, region };
   }
-  return plain(region ? `PIN ${pin} is in ${region}; ${wanted ? `${CALL_LANGUAGES[wanted]} is not switched on` : 'no regional language for it'}, so the starting language` : `PIN ${pin} is not one we know, so the starting language`, region);
+  return plain(region ? `PIN ${pin} is in ${region}; ${wanted ? `${CALL_LANGUAGES[wanted]} is left out` : 'no regional language for it'}, so the starting language` : `PIN ${pin} is not one we know, so the starting language`, region);
 }

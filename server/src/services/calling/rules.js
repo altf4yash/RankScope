@@ -40,7 +40,8 @@ export const DEFAULT_PROFILE = Object.freeze({
   // and is connected to the customer at the callback time they agreed. [{ id, name, phone, email }]
   advisors: [],
   // Meta-approved WhatsApp templates for the advisor: the alert after a call and the reminder before a callback
-  // whatsappVia: 'n8n' (Meta's WhatsApp Cloud API step in the workflow) | 'panel' (the panel backend's provider, e.g. MSG91)
+  // whatsappVia: 'n8n' (Meta's WhatsApp Cloud API step in the workflow) | 'panel' (the panel backend's provider) |
+  // 'msg91' (the Messaging module, the site's own MSG91 company): the route for every WhatsApp and SMS the agent sends
   advisorAlerts: { whatsappTemplate: '', reminderTemplate: '', language: 'en', email: true, whatsappVia: 'n8n' },
   excludedUrls: [],
   // Call purposes (2026-10-19): what an uploaded list is called about when it is not an enquiry, e.g. a vet
@@ -51,7 +52,8 @@ export const DEFAULT_PROFILE = Object.freeze({
   agentPersonas: [],
   // The groups agent and customer names are read against (empty: persona.js DEFAULT_GROUPS)
   agentGroups: [],
-  localLanguage: { enabled: false, languages: [], metroPrefixes: [] },
+  // Automatic when on: every regional language is used except those in `exclude` (locale.js)
+  localLanguage: { enabled: false, exclude: [], metroPrefixes: [] },
 });
 
 /** At most this many saved purposes per site, each with these limits. */
@@ -130,13 +132,13 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
   if (has('agentGroups')) next.agentGroups = parseGroupList(body.agentGroups);
   if (has('localLanguage')) {
     const given = body.localLanguage ?? {};
-    const languages = [...new Set((Array.isArray(given.languages) ? given.languages : []).filter((code) => REGIONAL_LANGUAGES.includes(code)))];
+    const exclude = [...new Set((Array.isArray(given.exclude) ? given.exclude : []).filter((code) => REGIONAL_LANGUAGES.includes(code)))];
     const prefixes = (Array.isArray(given.metroPrefixes) ? given.metroPrefixes : String(given.metroPrefixes ?? '').split(/[\s,]+/))
       .map((value) => String(value).trim())
       .filter(Boolean);
     const bad = prefixes.find((prefix) => !/^[1-9]\d{2}$/.test(prefix));
     if (bad) return { error: `"${bad}" is not a PIN prefix: metro cities are the first three digits of their PIN code, e.g. 400 for Mumbai.` };
-    next.localLanguage = { enabled: Boolean(given.enabled), languages, metroPrefixes: [...new Set(prefixes)].slice(0, 40) };
+    next.localLanguage = { enabled: Boolean(given.enabled), exclude, metroPrefixes: [...new Set(prefixes)].slice(0, 40) };
   }
 
   if (has('categories')) next.categories = [...new Set((Array.isArray(body.categories) ? body.categories : []).map((value) => clip(value, 80).toLowerCase()).filter(Boolean))].slice(0, 30);
@@ -168,7 +170,8 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
     if ('smsText' in given) followups.smsText = clip(given.smsText, 480);
     if ('smsTemplateId' in given) {
       const id = clip(given.smsTemplateId, 30);
-      if (id && !/^\d{6,30}$/.test(id)) return { error: 'A DLT template ID is digits only.' };
+      // A DLT template ID (digits) through n8n, or the MSG91 template ID (letters and numbers) through Messaging
+      if (id && !/^[A-Za-z0-9]{6,30}$/.test(id)) return { error: 'The SMS template ID is letters and numbers: the DLT template ID, or the MSG91 template ID when SMS goes through Messaging.' };
       followups.smsTemplateId = id;
     }
     next.followups = followups;
@@ -200,7 +203,7 @@ export function parseProfile(body = {}, current = DEFAULT_PROFILE) {
     }
     if ('email' in given) alerts.email = Boolean(given.email);
     if ('whatsappVia' in given) {
-      if (!['n8n', 'panel'].includes(given.whatsappVia)) return { error: 'WhatsApp goes through n8n or through your panel.' };
+      if (!['n8n', 'panel', 'msg91'].includes(given.whatsappVia)) return { error: 'WhatsApp goes through n8n, your panel or MSG91 (Messaging).' };
       alerts.whatsappVia = given.whatsappVia;
     }
     next.advisorAlerts = alerts;
@@ -462,11 +465,14 @@ const fill = (text, values) => String(text ?? '').replace(/\{(\w+)\}/g, (match, 
 export function followupMessages({ call, profile, brandName, categoryLabel }) {
   const { followups } = resolveProfile(profile);
   const values = { name: call.name || 'there', brand: brandName || '', category: categoryLabel || call.category || '' };
+  // A template's variables are positional: an empty value keeps its place ("your recent enquiry"), or the
+  // values after it would shift and a 3-variable template would get 2
+  const params = [values.name, values.brand || 'us', values.category || 'recent'];
   const whatsapp = !followups.whatsapp
     ? { skip: 'WhatsApp follow-ups are off.' }
     : !followups.whatsappTemplate
       ? { skip: 'No WhatsApp template is set (Calling → Settings).' }
-      : { template: followups.whatsappTemplate, language: followups.whatsappLanguage || 'en', params: [values.name, values.brand, values.category].filter(Boolean) };
+      : { template: followups.whatsappTemplate, language: followups.whatsappLanguage || 'en', params };
   const sms = !followups.sms
     ? { skip: 'SMS follow-ups are off.' }
     : !followups.smsText || !followups.smsTemplateId
@@ -529,7 +535,7 @@ export function parseEnquiry(body = {}) {
 }
 
 /** Where an enquiry can come from (calling/intro.js says what each one hears first). */
-export const ENQUIRY_SOURCES = ['form', 'website-request', 'website-journey', 'upload', 'agent'];
+export const ENQUIRY_SOURCES = ['form', 'website-request', 'website-journey', 'upload', 'agent', 'whatsapp'];
 
 /** Minutes the zone is ahead of UTC right now, for the screen's "calls go out in IST". Pure. */
 export const zoneOffsetMinutes = (timezone, now = new Date()) => offsetMinutes(new Date(now).getTime(), timezone);

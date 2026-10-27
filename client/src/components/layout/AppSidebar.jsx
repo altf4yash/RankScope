@@ -17,6 +17,7 @@ import {
   ClipboardList,
   Network,
   PhoneCall,
+  MessageSquareText,
   Settings2,
   Swords,
   Wand2,
@@ -84,6 +85,11 @@ const NAV = [
     label: 'AI calling',
     module: 'calling',
     items: [{ to: '/calling', label: 'Calls & agent', icon: PhoneCall, feature: 'calling' }],
+  },
+  {
+    label: 'Messaging',
+    module: 'messaging',
+    items: [{ to: '/messaging', label: 'WhatsApp & SMS', icon: MessageSquareText }],
   },
 ];
 

@@ -23,8 +23,8 @@ export const MODULES = [
   { id: 'seo', label: 'SEO, AEO & GEO' },
   { id: 'marketing', label: 'Digital marketing' },
   { id: 'calling', label: 'AI calling' },
-  // Coming: SMS, RCS and WhatsApp. Access can be given now and works once the module lands
-  { id: 'messaging', label: 'Messaging', soon: true },
+  // WhatsApp and SMS through MSG91 (RCS next)
+  { id: 'messaging', label: 'Messaging' },
 ];
 export const MODULE_IDS = MODULES.map((module) => module.id);
 export const MODULE_LEVELS = ['read', 'write', 'approve', 'manage'];

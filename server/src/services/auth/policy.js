@@ -40,6 +40,13 @@ const RULES = [
   // How a site receives what it publishes: where articles go, and the secret that sends them
   ['manage', new RegExp(`^(PUT|POST) ${S}/publishing(/test)?$`)],
   ['manage', new RegExp(`^(POST|PUT|PATCH|DELETE) ${S}/marketing/(connections|channels)(/|$)`)],
+  // The site's MSG91 AuthKey and numbers, and the webhook address (it carries the site's token)
+  ['manage', new RegExp(`^PUT ${S}/messaging/settings$`)],
+  ['manage', new RegExp(`^GET ${S}/messaging/webhook$`)],
+  // A template submitted to Meta (it is reviewed against the brand's WhatsApp account), or recorded as registered on DLT
+  ['manage', new RegExp(`^POST ${S}/messaging/studio/[^/]+/submit$`)],
+  // A learning finding accepted can change the sending hours (a setting)
+  ['manage', new RegExp(`^POST ${S}/messaging/learning/[^/]+/accept$`)],
   // Approve and publish
   ['approve', new RegExp(`^POST ${S}/marketing/content/[^/]+/(approve|reject|withdraw|schedule|publish|unschedule|retry|posted|removed|restore|republish)$`)],
   ['approve', new RegExp(`^POST ${S}/pipeline/drafts/[^/]+/publish$`)],
@@ -50,6 +57,12 @@ const RULES = [
   ['approve', new RegExp(`^POST ${S}/(visibility/sweep|automation/run)$`)],
   // A real phone call from the AI agent, which costs money and rings a person
   ['approve', new RegExp(`^POST ${S}/calling/(test|calls/[^/]+/call-now)$`)],
+  // A real WhatsApp or SMS to a person, which costs money
+  ['approve', new RegExp(`^POST ${S}/messaging/test$`)],
+  // A reply sent to a customer on WhatsApp, and a call booked for them with the AI calling agent
+  ['approve', new RegExp(`^POST ${S}/messaging/conversations/[^/]+/(reply|callback)$`)],
+  // A campaign or journey approved (or started again) sends to many people, each message paid for
+  ['approve', new RegExp(`^POST ${S}/messaging/(campaigns|journeys)/[^/]+/(approve|resume)$`)],
   // Connecting an advisor to a customer now is a real call, like "Call now"
   ['approve', new RegExp(`^POST ${S}/calling/callbacks/[^/]+/now$`)],
 ];

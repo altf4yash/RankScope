@@ -53,3 +53,22 @@ export function commentFromPayload(payload = {}) {
     receivedAt: pick('at', 'timestamp', 'created_time', 'createdAt') ?? null,
   };
 }
+
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const FACEBOOK_ID = /^\d+(_\d+)?$/;
+const LINKEDIN_URN = /^urn:li:(share|ugcPost|activity):\d+$/;
+
+/**
+ * Where a comment's post can be opened, from the platform's own post id (the Inbox, 2026-10-27: a YouTube comment
+ * did not say which video it was on). YouTube's watch link opens videos and Shorts alike; Facebook's post id
+ * (page_post) and LinkedIn's share/post URN have public links too. Instagram's media id has none: only a piece we
+ * published (its publishedUrl) gives one. Null when there is no safe link. Pure.
+ */
+export function postLink(platform, postId) {
+  const id = String(postId ?? '').trim();
+  if (!id) return null;
+  if (platform === 'youtube' && YOUTUBE_ID.test(id)) return `https://www.youtube.com/watch?v=${id}`;
+  if (platform === 'facebook' && FACEBOOK_ID.test(id)) return `https://www.facebook.com/${id}`;
+  if (platform === 'linkedin' && LINKEDIN_URN.test(id)) return `https://www.linkedin.com/feed/update/${id}/`;
+  return null;
+}

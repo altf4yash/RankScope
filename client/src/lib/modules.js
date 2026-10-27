@@ -7,7 +7,7 @@ export const MODULES = [
   { id: 'seo', label: 'SEO, AEO & GEO', home: '/' },
   { id: 'marketing', label: 'Digital marketing', home: '/marketing/brand' },
   { id: 'calling', label: 'AI calling', home: '/calling' },
-  { id: 'messaging', label: 'Messaging', home: null, soon: true },
+  { id: 'messaging', label: 'Messaging', home: '/messaging' },
 ];
 
 export const LEVELS = ['read', 'write', 'approve', 'manage'];

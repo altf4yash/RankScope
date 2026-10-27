@@ -19,6 +19,7 @@ import { useAuth, useBlockedReason } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { CALLING_TEMPLATE_SLOTS, suggestTemplates, templateProblem } from '@/lib/templateSlots';
 
 /**
  * AI calling: the voice agent that calls each new enquiry through Tata Smartflo, answers only from the
@@ -121,7 +122,7 @@ const remarkPending = (call) =>
   Boolean(call.enquiryRef) &&
   !['sent', 'gone'].includes([...(call.followups ?? [])].reverse().find((entry) => entry.channel === 'remark')?.status);
 /** A follow-up's status in words, where the stored word would read oddly. */
-const FOLLOWUP_STATUS = { gone: 'not in the panel any more' };
+const FOLLOWUP_STATUS = { gone: 'not in the panel any more', unknown: 'may have been sent (MSG91 did not answer in time; not retried)' };
 /** Follow-ups with the same channel, status and error in a row (one per Sync), as one line and a count. */
 const sameInARow = (followups = []) =>
   followups.reduce((rows, entry) => {
@@ -1680,7 +1681,126 @@ const editableAdvisor = (advisor = {}) => ({ key: `a${(advisorKeys += 1)}`, id: 
  * worth acting on and connected to the customer at the callback time they agreed. Kept here, not in code, so
  * a number can change any time.
  */
-function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFollowups }) {
+/**
+ * With MSG91 as the route, the site's approved WhatsApp templates are read from Messaging and each empty
+ * template field is filled once with the one that fits (by name and number of variables): the person sees
+ * them as unsaved changes and saves. A field typed by hand is never replaced, only checked.
+ */
+function useMsg91Templates(siteId, form, setForm) {
+  const on = form.advisorAlerts?.whatsappVia === 'msg91';
+  const [state, setState] = useState({ templates: null, error: null, loading: false, filled: [] });
+  const filledFor = useRef(null);
+
+  const load = useCallback(async ({ refresh = false } = {}) => {
+    setState((current) => ({ ...current, loading: true, error: null }));
+    try {
+      const { templates } = await api.messagingTemplates(siteId, { refresh });
+      setState((current) => ({ ...current, templates, loading: false }));
+    } catch (err) {
+      setState((current) => ({ ...current, templates: null, error: err.message, loading: false }));
+    }
+  }, [siteId]);
+
+  useEffect(() => {
+    if (on) load();
+  }, [on, load]);
+
+  // Fill once per site and list: clearing a field afterwards must not bring the template back
+  useEffect(() => {
+    if (!on || !state.templates || filledFor.current === siteId) return;
+    filledFor.current = siteId;
+    const current = {
+      missed: form.followups.whatsappTemplate,
+      details: form.followups.detailsTemplate,
+      alert: form.advisorAlerts.whatsappTemplate,
+      reminder: form.advisorAlerts.reminderTemplate,
+    };
+    const picks = suggestTemplates(state.templates, current);
+    const keys = Object.keys(picks);
+    if (!keys.length) return;
+    setForm((prev) => ({
+      ...prev,
+      followups: {
+        ...prev.followups,
+        ...(picks.missed ? { whatsappTemplate: picks.missed.name, whatsappLanguage: prev.followups.whatsappLanguage || picks.missed.language } : {}),
+        ...(picks.details ? { detailsTemplate: picks.details.name } : {}),
+      },
+      advisorAlerts: {
+        ...prev.advisorAlerts,
+        ...(picks.alert ? { whatsappTemplate: picks.alert.name } : {}),
+        ...(picks.reminder ? { reminderTemplate: picks.reminder.name } : {}),
+        language: prev.advisorAlerts.language || (picks.alert ?? picks.reminder)?.language || 'en',
+      },
+    }));
+    setState((prev) => ({ ...prev, filled: keys }));
+  }, [on, state.templates, siteId, form, setForm]);
+
+  const reload = () => {
+    filledFor.current = null;
+    load({ refresh: true });
+  };
+  return { on, ...state, reload };
+}
+
+const NO_TEMPLATE = '__none__';
+
+/**
+ * A template field: with MSG91's list read, a choice of the approved templates (those with the variables this
+ * message sends first; the rest shown but not choosable, with why), else the typed name as before.
+ */
+function TemplateField({ msg91, slot, value, onChange, placeholder }) {
+  if (!msg91?.on || !msg91.templates) {
+    return <Input value={value ?? ''} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />;
+  }
+  const wanted = CALLING_TEMPLATE_SLOTS.find((item) => item.key === slot)?.variables;
+  const approved = msg91.templates.filter((template) => template.status === 'APPROVED');
+  const names = [...new Set(approved.map((template) => template.name))];
+  const fits = names.filter((name) => approved.some((template) => template.name === name && template.variables === wanted));
+  const others = names.filter((name) => !fits.includes(name));
+  const current = String(value ?? '').trim();
+  return (
+    <Select value={current || NO_TEMPLATE} onValueChange={(next) => onChange(next === NO_TEMPLATE ? '' : next)}>
+      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NO_TEMPLATE}>Don't send this message</SelectItem>
+        {current && !names.includes(current) && <SelectItem value={current}>{current} (not approved in MSG91)</SelectItem>}
+        {fits.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+        {others.map((name) => {
+          const count = approved.find((template) => template.name === name)?.variables ?? 0;
+          return <SelectItem key={name} value={name} disabled={name !== current}>{name} ({count} variable{count === 1 ? '' : 's'}, needs {wanted})</SelectItem>;
+        })}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** An amber line under a template field when MSG91 would refuse what is typed there. */
+function TemplateProblem({ msg91, slot, name }) {
+  if (!msg91?.on) return null;
+  const problem = templateProblem(msg91.templates, slot, name);
+  if (!problem) return null;
+  return <p className="flex items-start gap-1 text-xs text-amber-600 dark:text-amber-400"><AlertTriangle className="mt-0.5 size-3 shrink-0" /> {problem}</p>;
+}
+
+/** Where the template fields came from, under the route choice. */
+function Msg91TemplateNote({ msg91 }) {
+  if (!msg91?.on) return null;
+  if (msg91.loading) return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" /> Reading the approved templates from MSG91…</p>;
+  if (msg91.error) return <p className="text-xs text-amber-600 dark:text-amber-400">Could not read the templates from MSG91: {msg91.error}</p>;
+  if (!msg91.templates) return null;
+  const count = msg91.templates.filter((template) => template.status === 'APPROVED').length;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+      <span>
+        {count} approved template{count === 1 ? '' : 's'} in MSG91.
+        {msg91.filled.length > 0 && ` Filled ${msg91.filled.length} empty field${msg91.filled.length === 1 ? '' : 's'} from them: check and save.`}
+      </span>
+      <button type="button" className="text-primary hover:underline" onClick={msg91.reload}>Read again</button>
+    </p>
+  );
+}
+
+function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFollowups, msg91 }) {
   const update = (key, patch) => onChange(advisors.map((advisor) => (advisor.key === key ? { ...advisor, ...patch } : advisor)));
   const remove = async (advisor) => {
     const ok = await confirmAction({
@@ -1726,11 +1846,13 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
         <div className="grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">WhatsApp template: alert after a call</Label>
-            <Input value={alerts.whatsappTemplate} onChange={(event) => onAlerts({ whatsappTemplate: event.target.value })} placeholder="e.g. advisor_call_alert" />
+            <TemplateField msg91={msg91} slot="alert" value={alerts.whatsappTemplate} onChange={(whatsappTemplate) => onAlerts({ whatsappTemplate })} placeholder="e.g. advisor_call_alert" />
+            <TemplateProblem msg91={msg91} slot="alert" name={alerts.whatsappTemplate} />
           </div>
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">WhatsApp template: callback reminder</Label>
-            <Input value={alerts.reminderTemplate} onChange={(event) => onAlerts({ reminderTemplate: event.target.value })} placeholder="e.g. advisor_callback_reminder" />
+            <TemplateField msg91={msg91} slot="reminder" value={alerts.reminderTemplate} onChange={(reminderTemplate) => onAlerts({ reminderTemplate })} placeholder="e.g. advisor_callback_reminder" />
+            <TemplateProblem msg91={msg91} slot="reminder" name={alerts.reminderTemplate} />
           </div>
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">Template language</Label>
@@ -1743,17 +1865,20 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr]">
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">WhatsApp template: details for a customer who agreed on the call</Label>
-            <Input value={followups.detailsTemplate ?? ''} onChange={(event) => onFollowups({ detailsTemplate: event.target.value })} placeholder="e.g. enquiry_details (sent only after a clear yes)" />
+            <TemplateField msg91={msg91} slot="details" value={followups.detailsTemplate} onChange={(detailsTemplate) => onFollowups({ detailsTemplate })} placeholder="e.g. call_details (sent only after a clear yes)" />
+            <TemplateProblem msg91={msg91} slot="details" name={followups.detailsTemplate} />
           </div>
           <div className="min-w-0 space-y-1">
             <Label className="text-xs">Send these WhatsApp messages through</Label>
             <Select value={alerts.whatsappVia ?? 'n8n'} onValueChange={(value) => onAlerts({ whatsappVia: value })}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
+                <SelectItem value="msg91">MSG91 (Messaging): also the missed-call WhatsApp and SMS</SelectItem>
                 <SelectItem value="panel">Your panel's provider (MSG91)</SelectItem>
                 <SelectItem value="n8n">n8n (Meta's WhatsApp Cloud API)</SelectItem>
               </SelectContent>
             </Select>
+            <Msg91TemplateNote msg91={msg91} />
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
@@ -1769,6 +1894,9 @@ function AdvisorsPanel({ advisors, onChange, alerts, onAlerts, followups, onFoll
 const CALL_LANGUAGE_LABELS = { en: 'English', hi: 'Hindi', mr: 'Marathi', gu: 'Gujarati', ta: 'Tamil', te: 'Telugu', kn: 'Kannada', bn: 'Bengali' };
 const REGIONAL = Object.keys(CALL_LANGUAGE_LABELS).filter((code) => code !== 'en');
 const METROS_BUILT_IN = '110 Delhi, 400 Mumbai, 560 Bengaluru, 600 Chennai, 700 Kolkata, 500 Hyderabad, 411 Pune, 380 Ahmedabad';
+const METRO_NAMES = 'Delhi, Mumbai, Bengaluru, Chennai, Kolkata, Hyderabad, Pune, Ahmedabad';
+/** Which region speaks which language (server: locale.js REGION_LANGUAGE), as shown on screen. */
+const REGION_EXAMPLES = 'Maharashtra → Marathi, Gujarat → Gujarati, Tamil Nadu → Tamil, Telangana and Andhra → Telugu, Karnataka → Kannada, West Bengal → Bengali, the Hindi belt → Hindi';
 /** The groups names are read against when a site sets none (server: persona.js DEFAULT_GROUPS). */
 const GROUPS_BUILT_IN = 'Hindu, Muslim, Sikh, Christian';
 
@@ -1796,7 +1924,9 @@ const editablePersona = (persona = {}) => ({
 function PersonaPanel({ siteId, personas, onPersonas, groupsText, onGroups, local, onLocal, maleVoiceSet }) {
   const [reading, setReading] = useState({});
   const toggleLanguage = (code) =>
-    onLocal({ ...local, languages: local.languages.includes(code) ? local.languages.filter((item) => item !== code) : [...local.languages, code] });
+    onLocal({ ...local, exclude: local.exclude.includes(code) ? local.exclude.filter((item) => item !== code) : [...local.exclude, code] });
+  const [tuning, setTuning] = useState(false);
+  const tuned = local.exclude.length > 0 || Boolean(local.metroText.trim());
   // `onPersonas` takes an updater: a suggestion arrives after the person may have typed elsewhere
   const update = (key, patch) => onPersonas((current) => current.map((persona) => (persona.key === key ? { ...persona, ...patch } : persona)));
   const remove = async (persona) => {
@@ -1933,32 +2063,42 @@ function PersonaPanel({ siteId, personas, onPersonas, groupsText, onGroups, loca
           </label>
           {local.enabled && (
             <div className="space-y-3 pl-1">
-              <div className="space-y-1">
-                <Label className="text-xs">Regional languages to use</Label>
-                <div className="flex flex-wrap gap-1">
-                  {REGIONAL.map((code) => {
-                    const on = local.languages.includes(code);
-                    return (
-                      <button
-                        key={code}
-                        type="button"
-                        onClick={() => toggleLanguage(code)}
-                        className={cn('rounded-md border px-2.5 py-1 text-xs', on ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground')}
-                      >
-                        {CALL_LANGUAGE_LABELS[code]}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  A lead whose PIN code is where a ticked language is spoken (e.g. Satara 415 → Marathi) hears it; everyone else, and leads with no PIN code, get the starting language
-                  (Settings → AI calling). The greeting stays as written in Muktam; the agent speaks the language from its next line.
-                </p>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Metro and Tier 1 cities (always English): first three digits of their PIN codes</Label>
-                <Input value={local.metroText} onChange={(event) => onLocal({ ...local, metroText: event.target.value })} placeholder={`Empty: the built-in list (${METROS_BUILT_IN})`} />
-              </div>
+              <p className="text-xs text-muted-foreground">
+                Automatic: each lead hears the language of the place in their PIN code ({REGION_EXAMPLES}). Metro and Tier 1 cities ({METRO_NAMES}) get English; other regions, and
+                leads with no PIN code, get the starting language (Settings → AI calling). The greeting stays as written in Muktam; the agent speaks the language from its next line.
+              </p>
+              {!tuning && !tuned ? (
+                <button type="button" className="text-xs text-primary hover:underline" onClick={() => setTuning(true)}>
+                  Leave a language out or change the metro list (optional)
+                </button>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Languages used (tap one to leave it out)</Label>
+                    <div className="flex flex-wrap gap-1">
+                      {REGIONAL.map((code) => {
+                        const on = !local.exclude.includes(code);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => toggleLanguage(code)}
+                            className={cn('rounded-md border px-2.5 py-1 text-xs', on ? 'border-primary bg-primary/10 font-medium' : 'text-muted-foreground line-through')}
+                          >
+                            {CALL_LANGUAGE_LABELS[code]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-xs text-muted-foreground">A language left out is replaced by the starting language for that region, e.g. if the Muktam agent does not speak it well.</p>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Metro and Tier 1 cities (always English): first three digits of their PIN codes</Label>
+                    <Input value={local.metroText} onChange={(event) => onLocal({ ...local, metroText: event.target.value })} placeholder={`Empty: the built-in list (${METROS_BUILT_IN})`} />
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -1977,7 +2117,7 @@ const formOf = (profile) => ({
   agentGroupsText: (profile.agentGroups ?? []).join(', '),
   localLanguage: {
     enabled: Boolean(profile.localLanguage?.enabled),
-    languages: profile.localLanguage?.languages ?? [],
+    exclude: profile.localLanguage?.exclude ?? [],
     metroText: (profile.localLanguage?.metroPrefixes ?? []).join(', '),
   },
 });
@@ -1997,7 +2137,7 @@ function payloadOf(form) {
     agentGroups: String(agentGroupsText ?? '').split(',').map((group) => group.trim()).filter(Boolean),
     localLanguage: {
       enabled: Boolean(localLanguage?.enabled),
-      languages: localLanguage?.languages ?? [],
+      exclude: localLanguage?.exclude ?? [],
       metroPrefixes: String(localLanguage?.metroText ?? '').split(/[\s,]+/).map((value) => value.trim()).filter(Boolean),
     },
     categories: categoriesText.split(',').map((value) => value.trim()).filter(Boolean),
@@ -2022,6 +2162,7 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
   const setFollowups = (patch) => setForm((current) => ({ ...current, followups: { ...current.followups, ...patch } }));
   const unsaved = changedCount(payloadOf(form), saved);
+  const msg91 = useMsg91Templates(siteId, form, setForm);
 
   const save = async (event) => {
     event?.preventDefault();
@@ -2169,16 +2310,21 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
         onAlerts={(patch) => setForm((current) => ({ ...current, advisorAlerts: { ...current.advisorAlerts, ...patch } }))}
         followups={form.followups}
         onFollowups={setFollowups}
+        msg91={msg91}
       />
 
       <Panel>
-        <PanelHeader title="After a missed call" description="One WhatsApp and one SMS after the first missed attempt, sent by n8n." />
+        <PanelHeader
+          title="After a missed call"
+          description={`One WhatsApp and one SMS after the first missed attempt, sent by ${form.advisorAlerts.whatsappVia === 'msg91' ? 'MSG91 (Messaging)' : 'n8n'}.`}
+        />
         <div className="grid gap-4 px-4 pt-4 pb-4 sm:grid-cols-2">
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-[13px]">
               <Switch checked={form.followups.whatsapp} onCheckedChange={(value) => setFollowups({ whatsapp: value })} /> WhatsApp
             </label>
-            <Input value={form.followups.whatsappTemplate} onChange={(event) => setFollowups({ whatsappTemplate: event.target.value })} placeholder="Approved template name, e.g. missed_call_followup" />
+            <TemplateField msg91={msg91} slot="missed" value={form.followups.whatsappTemplate} onChange={(whatsappTemplate) => setFollowups({ whatsappTemplate })} placeholder="Approved template name, e.g. missed_call_followup" />
+            <TemplateProblem msg91={msg91} slot="missed" name={form.followups.whatsappTemplate} />
             <Input value={form.followups.whatsappLanguage} onChange={(event) => setFollowups({ whatsappLanguage: event.target.value })} placeholder="Template language, e.g. en" />
             <p className="text-xs text-muted-foreground">Its variables are filled with: name, brand, category.</p>
           </div>
@@ -2187,7 +2333,7 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
               <Switch checked={form.followups.sms} onCheckedChange={(value) => setFollowups({ sms: value })} /> SMS
             </label>
             <Textarea value={form.followups.smsText} onChange={(event) => setFollowups({ smsText: event.target.value })} rows={2} placeholder="The DLT-registered text, e.g. Hi {name}, {brand} tried to call you about your {category} enquiry." />
-            <Input value={form.followups.smsTemplateId} onChange={(event) => setFollowups({ smsTemplateId: event.target.value })} placeholder="DLT template ID (digits)" />
+            <Input value={form.followups.smsTemplateId} onChange={(event) => setFollowups({ smsTemplateId: event.target.value })} placeholder="DLT template ID (n8n), or the MSG91 template ID (MSG91: variables ##var1## name, ##var2## enquiry)" />
           </div>
         </div>
       </Panel>

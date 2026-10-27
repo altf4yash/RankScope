@@ -13,6 +13,7 @@ import {
   Link2,
   Megaphone,
   MessageCircleQuestion,
+  MessageSquareText,
   Network,
   Radar,
   Rocket,
@@ -42,7 +43,7 @@ const media = (name) => `/guide/${name}`;
 const shot = (name, caption) => ({ type: 'image', src: media(`${name}.webp`), caption });
 const video = (name, caption) => ({ type: 'video', src: media(`${name}.mp4`), poster: media(`${name}-poster.webp`), caption });
 
-export const DOC_GROUPS = ['Getting started', 'Workspace', 'Analysis', 'Create', 'Marketing', 'Admin', 'Reference'];
+export const DOC_GROUPS = ['Getting started', 'Workspace', 'Analysis', 'Create', 'Marketing', 'Messaging', 'Admin', 'Reference'];
 
 export const DOCS = [
   // ------------------------------------------------------------------------------------------------
@@ -830,6 +831,82 @@ export const DOCS = [
       {
         title: 'A post failed. Should I press retry?',
         text: ['First check the platform: if the error was a timeout, the post may already be there. If it is not, retry. Clear failures are retried automatically.'],
+      },
+    ],
+  },
+  {
+    slug: 'messaging',
+    group: 'Messaging',
+    icon: MessageSquareText,
+    title: 'WhatsApp & SMS',
+    summary: 'Send WhatsApp templates and SMS through your MSG91 account, and see what happened to each message.',
+    open: '/messaging',
+    paths: [/^\/messaging(\/|$)/],
+    sections: [
+      {
+        title: 'What it does',
+        text: [
+          'Every WhatsApp and SMS the app sends goes through your own MSG91 account, and is listed under **Messages** with the status MSG91 reports: Sent, Delivered, Read or Failed. Replies people send come in too.',
+          'The AI calling agent uses it when its WhatsApp route is MSG91 (AI calling → Settings): the missed-call WhatsApp and SMS, the details sent after a call, and the advisor alerts and callback reminders.',
+        ],
+      },
+      {
+        title: 'The inbox',
+        text: [
+          'Everyone who writes to your WhatsApp number is a conversation under **Inbox**. Open one to read it; **Draft a reply** has the agent write an answer from the site\'s knowledge (the same checked passages the calling agent uses) and the brand profile. Read it, edit it if you like, and press **Send**.',
+          'Code checks every reply before it goes: a claim the brand never makes or a banned term stops it; a figure or a name that is not in the knowledge, or a link to another website, asks you to look before you send. A reply that states money or a percentage carries the brand\'s required disclaimers, added by code.',
+          'When the knowledge has no answer, the agent drafts the holding reply (an advisor will reply) instead of guessing. When someone writes "call me", the AI calling agent books a call under its own rules, and the conversation says what happened.',
+        ],
+      },
+      {
+        title: 'Templates',
+        text: [
+          'Every message the business starts needs an approved template. Under **Templates**, **Draft with the agent**: say what it is for, choose WhatsApp or SMS, and the agent writes it from the brand profile. Code checks it against the rules before anything is submitted: WhatsApp\'s (variables, samples, length, buttons, promotional words in a Utility template) and DLT\'s (the brand\'s name, {#var#} placeholders, links and numbers only from the whitelist).',
+          'A WhatsApp template goes to Meta through MSG91 with **Submit to Meta**, and its approval appears here when Meta decides. An SMS template has no API: **Copy text**, paste it on your DLT portal exactly as it is, press **I\'ve submitted it on DLT**, and paste the DLT template ID once it is approved (and MSG91\'s template ID once it is added there).',
+          'Templates you already have can be added with **Add by hand**. Put the links and numbers whitelisted on DLT in Settings → SMS: DLT whitelist, so code can check every SMS template against them.',
+        ],
+      },
+      {
+        title: 'Campaigns',
+        text: [
+          'A campaign sends one approved template to many people: AI calling\'s enquiries (filtered by date, category and call outcome), the people who wrote on WhatsApp, or a list you paste or upload (a CSV with a "phone" column, and any others you want to use in the message). Say what fills each variable: the first name, the enquiry\'s category, a column of the list, or fixed text.',
+          '**Preview** shows how many people get it, who was left out and why (opted out, repeated, not a mobile, a missing value), a few people\'s filled-in values, and the cost. **Approve and send** needs the Approve level and the consent statement; it freezes the audience. The scheduler then sends a batch every 15 minutes, only within the sending hours and the daily limit (Settings), and never to the same number twice. Pause, resume or cancel it any time; the report shows delivered, read, replies within 3 days, calls asked for and the cost per reply.',
+        ],
+      },
+      {
+        title: 'Journeys',
+        text: [
+          'A journey sends a few messages over time to each person an event brings in: a new enquiry (by where it came from), a missed call, or a call\'s outcome (e.g. "wants a callback"). Each step waits a number of hours after the one before it (at least 12) and uses an approved template.',
+          'Each person stops by themselves when they reply, speak with us on a call, say no, or opt out. Only events after the journey is approved bring people in, so switching one on never messages everyone from before. A change needs approving again.',
+        ],
+      },
+      {
+        title: 'Learning',
+        text: [
+          '**Learning** shows, from the messages already sent, how many were delivered, read and answered within 48 hours, by template and by hour. Once a template or an hour has at least 30 messages, code compares them and suggests a change on a clear gap: send at better hours (one click changes the sending hours), or draft a clearer version of a template that few people answer. Nothing changes until you accept it.',
+        ],
+      },
+      {
+        title: 'Set it up once',
+        steps: [
+          'In MSG91, switch to the company this site sends from and create an AuthKey named “RankScope” (AuthKey, at the top of the dashboard).',
+          'In Messaging → Settings, paste the AuthKey, the WhatsApp number as MSG91 shows it (91 and 10 digits) and, for SMS, the 6-letter DLT sender ID. Save.',
+          'Click “Show the webhook address” and paste it into MSG91 → WhatsApp → Webhook (New), with the events Outbound Report and Inbound Request. Delivery reports and replies then reach the app.',
+          'Send yourself a test from “Send a test”. Its status should move from Sent to Delivered and Read.',
+        ],
+      },
+      {
+        title: 'Good to know',
+        items: [
+          ['Templates', 'Every message the business starts is an approved WhatsApp template. Create and approve them in MSG91 → WhatsApp → Templates; the app reads the approved ones from there.'],
+          ['Numbers', 'Type an Indian mobile with or without 91. A number without the country code would be read as another country, so the app adds 91 itself.'],
+          ['Opted out', 'Someone who replies STOP gets nothing more, from any part of the app, until they reply START. You can also opt a number out by hand.'],
+          ['24 hours', 'A free reply can go only within 24 hours of the customer\'s last message (WhatsApp\'s rule). After that, only an approved template can go, until they write again.'],
+          ['Automatic drafts', 'Settings → Inbox → "Draft a reply as each message arrives" drafts one for every new message (one AI call each). It is off until you turn it on, and a person still sends every reply.'],
+          ['Unknown', 'MSG91 did not answer in time, so the message may or may not have gone. It is never sent again automatically: check MSG91 → Logs first.'],
+          ['Sending switch', 'Approved campaigns and journeys are sent only while Settings → Automation → "Send messaging campaigns" is on. It starts off, like AI calling, because every message costs money and reaches a person.'],
+          ['Cost', 'Each message costs what MSG91 charges, from the wallet of that MSG91 company. Sending a test or a reply, booking a call, and approving a campaign or journey need the Approve level; drafting needs Edit; the settings, submitting a template and accepting a learning suggestion need Manage.'],
+        ],
       },
     ],
   },

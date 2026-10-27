@@ -78,7 +78,7 @@ describe('calling: numbers and hours', () => {
     assert.match(parseProfile({ days: [] }).error, /at least one/);
     assert.match(parseProfile({ maxAttempts: 9 }).error, /1 to 5/);
     assert.match(parseProfile({ fallbackLine: 'no' }).error, /full sentence/);
-    assert.match(parseProfile({ followups: { smsTemplateId: 'abc' } }).error, /digits/);
+    assert.match(parseProfile({ followups: { smsTemplateId: 'ab-12' } }).error, /letters and numbers/);
     const { profile } = parseProfile({ maxAttempts: 2, categories: ['Health', 'motor'] });
     assert.equal(profile.maxAttempts, 2);
     assert.deepEqual(profile.categories, ['health', 'motor']);
@@ -193,6 +193,9 @@ describe('calling: after Smartflo reports', () => {
     });
     assert.deepEqual(set.whatsapp, { template: 'missed_call', language: 'en', params: ['Asha', 'Acme', 'Health insurance'] });
     assert.equal(set.sms.text, 'Hi Asha, Acme tried to call you about Health insurance.');
+    // Variables are positional: an enquiry with no category still sends three values
+    const bare = followupMessages({ call: { phone: '9876543210' }, profile: { ...DEFAULT_PROFILE, followups: { ...on, whatsappTemplate: 'missed_call' } }, brandName: 'Acme', categoryLabel: '' });
+    assert.deepEqual(bare.whatsapp.params, ['there', 'Acme', 'recent']);
   });
 });
 

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { SECRET_HEADER } from '../integrations/n8n/shape.js';
 import { authenticateAgent, callFromPanel, purposesForPanel, queueForPanel, receiveEnquiry, receiveMuktam, receiveResult, receiveSmartflo, sessionLookup, startSession } from '../services/calling/index.js';
 import { authenticate, receive } from '../services/marketing/inbound/index.js';
+import { receiveWebhook } from '../services/messaging/index.js';
 import { siteStore } from '../store/siteStore.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -17,6 +18,7 @@ export const AGENT_TOKEN_HEADER = 'X-RankScope-Agent-Token';
  *   GET  /api/hooks/calling/:siteId/queue?refs=  enquiries with a call waiting or ringing (the panel's Latest call)
  *   POST /api/hooks/calling/:siteId/call-now  "Call with the AI agent" on one panel enquiry
  *   POST /api/hooks/voice/:siteId/:kind     kind = session | lookup | result (the voice agent)
+ *   POST /api/hooks/msg91/:siteId/:token    MSG91's delivery reports and incoming messages (token in the path)
  *
  * n8n, Smartflo and Muktam send the site's n8n secret in `X-RankScope-Secret` (both webhooks take custom
  * headers); the voice agent sends its own token. Never the proxy's login: from outside the server the
@@ -59,6 +61,13 @@ export function createHookRouter() {
     if (req.params.kind === 'smartflo') return res.json(await receiveSmartflo(site, req.body ?? {}));
     if (req.params.kind === 'muktam') return res.json(await receiveMuktam(site, req.body ?? {}));
     throw new HttpError(404, 'Unknown calling hook. Use enquiry, smartflo or muktam.');
+  });
+
+  // MSG91's Webhook (New): delivery reports and incoming WhatsApp messages. The token in the path is the
+  // site's own (Messaging → Settings shows the address to managers); a wrong one answers 401
+  router.post('/msg91/:siteId/:token', async (req, res) => {
+    const site = await siteFor(req.params.siteId);
+    res.json(await receiveWebhook(site, req.params.token, req.body ?? {}));
   });
 
   router.post('/voice/:siteId/:kind', async (req, res) => {

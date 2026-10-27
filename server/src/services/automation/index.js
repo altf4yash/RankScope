@@ -34,6 +34,9 @@ import { collectBlocker, collectResults } from '../marketing/dashboard/collect.j
 import { publishingStore } from '../../store/publishingStore.js';
 import { canDial, runCalling } from '../calling/index.js';
 import { runReview } from '../calling/review.js';
+import { runCampaigns } from '../messaging/campaigns.js';
+import { runJourneys } from '../messaging/journeys.js';
+import { runMessagingLearning } from '../messaging/learning.js';
 import { estimateMonthly, monthStart, planFor, taskById } from './schedule.js';
 
 /**
@@ -242,6 +245,15 @@ const RUNNERS = {
   },
   // Retries that are due, and calls Smartflo never reported on. New enquiries are called as they arrive
   calling: (site) => runCalling(site),
+  // Approved campaigns first, then journeys' due steps; both share the day's limit and the sending hours
+  campaigns: async (site) => {
+    const sent = [await runCampaigns(site), await runJourneys(site)].filter((result) => typeof result === 'string');
+    return sent.length ? sent.join('; ') : skip('no approved campaign or journey has anything due');
+  },
+  messaginglearn: async (site) => {
+    const result = await runMessagingLearning(site);
+    return result.skip ? skip(result.skip) : result.text;
+  },
   callingreview: async (site) => {
     if (!isAiConfigured()) return skip('no AI provider is set up (Settings → AI)');
     const result = await runReview(site, { actor: agentActor('call-review-agent') });
