@@ -436,6 +436,12 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**SMS works (2026-10-28).** The 4 Service Implicit templates are approved on SmartPing (variables tagged `{#alp#}`) and
+Verified by DLT in MSG91 novacred3 (NOVATF shows "Duplicate" there but sends); a test SMS from MSG91 arrived. The local
+RankScope holds them with their DLT and MSG91 IDs and the missed-call SMS text; repeat on production after deploy (the
+list is in the messaging memory and the session log). Fixed the same day: tagged DLT variables, and the brand check
+(the site is "TommyAndFurry Insurance", the texts say "TommyAndFurry": the domain's name counts too).
+
 **Messaging MS5–MS7 built (2026-10-27) on `feature/msg91`: the whole messaging roadmap.** Campaigns (approve level; the
 scheduler task "Send messaging campaigns" starts off), journeys and the learning loop (daily, free). All of it is tested
 against a stand-in MSG91 only. **Next:** deploy and the live checks (template send, webhook, inbox reply, template

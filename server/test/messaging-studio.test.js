@@ -9,6 +9,7 @@ import {
   checkSmsTemplate,
   checkWhatsappTemplate,
   isDltTemplateId,
+  namesBrand,
   readTemplateStatus,
   smsVariableCount,
   toTemplateName,
@@ -65,6 +66,11 @@ describe('template rules', () => {
     assert.deepEqual(checkSmsTemplate(tagged, cta).filter((check) => check.level === 'block'), []);
     assert.equal(smsVariableCount(tagged.body), 2);
     assert.equal(smsVariableCount('Your code {#num#} for {#alp#} - Acme'), 2);
+    // The site is "TommyAndFurry Insurance" on tommyandfurry.com: the brand as written in the text counts
+    const named = { ...cta, brandName: ['TommyAndFurry Insurance', 'tommyandfurry'] };
+    assert.equal(checkSmsTemplate(tagged, named).some((check) => check.code === 'brand'), false);
+    assert.equal(namesBrand('Hi there - Tommy And Furry', ['TommyAndFurry Insurance', 'tommyandfurry']), true);
+    assert.equal(namesBrand('Hi there - Acme', ['TommyAndFurry Insurance', 'tommyandfurry']), false);
   });
 
   test('the MSG91 request carries the body with its sample values and the buttons', () => {

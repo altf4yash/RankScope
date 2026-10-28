@@ -50,6 +50,22 @@ const hostOf = (link) => {
 
 const issue = (code, level, words) => ({ code, level, words });
 
+const compact = (text) => String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/**
+ * Does the text name the brand? `brandName` may be one name or several (the site's name and its domain's
+ * label): "TommyAndFurry" counts for a site named "TommyAndFurry Insurance" on tommyandfurry.com. Spaces and
+ * case are ignored. Pure.
+ */
+export function namesBrand(text, brandName) {
+  const names = (Array.isArray(brandName) ? brandName : [brandName]).map(compact).filter((name) => name.length >= 3);
+  if (!names.length) return true;
+  const body = compact(text);
+  return names.some((name) => body.includes(name));
+}
+
+const brandLabel = (brandName) => (Array.isArray(brandName) ? brandName.filter(Boolean)[0] : brandName);
+
 /**
  * What code finds in a WhatsApp template before it is submitted: `[{ code, level, words }]`, `level` 'block'
  * (Meta would refuse it, or it breaks the app) or 'warn'. `siteDomain` is where URL buttons may point. Pure.
@@ -101,8 +117,8 @@ export function checkWhatsappTemplate(template, { siteDomain = '', brandName = '
   if (category === 'UTILITY' && PROMOTIONAL.test(`${body} ${template.footer ?? ''}`)) {
     out.push(issue('promotional', 'warn', 'Promotional words in a Utility template: Meta will likely change it to Marketing, which costs more per message.'));
   }
-  if (brandName && !`${body} ${template.footer ?? ''} ${template.header ?? ''}`.toLowerCase().includes(String(brandName).toLowerCase())) {
-    out.push(issue('brand', 'warn', `The brand's name (${brandName}) is not in the template: people trust a message that says who it is from.`));
+  if (!namesBrand(`${body} ${template.footer ?? ''} ${template.header ?? ''}`, brandName)) {
+    out.push(issue('brand', 'warn', `The brand's name (${brandLabel(brandName)}) is not in the template: people trust a message that says who it is from.`));
   }
   return out;
 }
@@ -123,7 +139,7 @@ export function checkSmsTemplate(template, { brandName = '', ctaUrls = [], ctaNu
   if (fixed + count * LIMITS.smsVariable > LIMITS.smsLength) out.push(issue('length', 'warn', `Up to ${fixed + count * LIMITS.smsVariable} characters once filled: over 3 SMS parts.`));
   else if (fixed + count * 15 > 160) out.push(issue('parts', 'warn', 'Likely over 160 characters once filled, so charged as 2 SMS.'));
   if (/\{#[a-z]{2,20}#\}\s*\{#[a-z]{2,20}#\}/i.test(text)) out.push(issue('variable-adjacent', 'block', 'Two variables side by side are refused: put words between them.'));
-  if (brandName && !text.toLowerCase().includes(String(brandName).toLowerCase())) out.push(issue('brand', 'block', `DLT requires the brand's name in the text (${brandName}).`));
+  if (!namesBrand(text, brandName)) out.push(issue('brand', 'block', `DLT requires the brand's name in the text (${brandLabel(brandName)}).`));
   if (/[^\x20-\x7E\n₹]/.test(text)) out.push(issue('unicode', 'warn', 'Characters outside plain English (Hindi, emoji, curly quotes) make it a Unicode SMS: 70 characters a part instead of 160.'));
 
   const allowedHosts = ctaUrls.map((url) => String(url).trim().toLowerCase().replace(/\/+$/, ''));

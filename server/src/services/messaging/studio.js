@@ -5,6 +5,7 @@ import { HttpError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
 import { generateJson, isAiConfigured, nonSearchingProvider } from '../ai/aiClient.js';
 import { recordEvent } from '../audit/index.js';
+import { registrableLabel } from '../gsc/metrics.js';
 import { brandDigest, buildBrandContext } from '../marketing/brand/context.js';
 import { forgetTemplates, listTemplates, messagingConnection } from './index.js';
 import {
@@ -94,12 +95,15 @@ const cleanButtons = (buttons = []) =>
       ...(button.type === 'PHONE_NUMBER' ? { phone: String(button.phone ?? '').replace(/[\s-]/g, '') } : {}),
     }));
 
+/** The names a template may call the brand by: the site's name, or its domain's (TommyAndFurry for tommyandfurry.com). */
+const brandNames = (site) => [site.name, registrableLabel(site.domain)].filter(Boolean);
+
 /** The checks for a template as it stands, with what code needs to know about the site. */
 async function checksOf(site, template) {
   const { settings } = await messagingConnection(site);
   return template.channel === 'sms'
-    ? checkSmsTemplate(template, { brandName: site.name, ctaUrls: settings.ctaUrls ?? [], ctaNumbers: settings.ctaNumbers ?? [] })
-    : checkWhatsappTemplate(template, { siteDomain: site.domain, brandName: site.name });
+    ? checkSmsTemplate(template, { brandName: brandNames(site), ctaUrls: settings.ctaUrls ?? [], ctaNumbers: settings.ctaNumbers ?? [] })
+    : checkWhatsappTemplate(template, { siteDomain: site.domain, brandName: brandNames(site) });
 }
 
 /** A name not used by another template of the channel (here, or in MSG91 for WhatsApp). */
