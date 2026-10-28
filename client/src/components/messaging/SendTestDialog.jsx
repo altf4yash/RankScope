@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Send, Wand2 } from 'lucide-react';
+import { Loader2, Send, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loading } from '@/components/shell';
 import { api } from '@/lib/api';
 import { fillMessage, sampleValues, variableLabels } from '@/lib/messageSamples';
+import { knownKinds } from '@/lib/templateSlots';
 import { cn } from '@/lib/utils';
 
 /**
@@ -34,18 +35,17 @@ const remember = (number) => {
   }
 };
 
-export function SendTestDialog({ open, onOpenChange, siteId, status, topic, onSent }) {
+export function SendTestDialog({ open, onOpenChange, siteId, status, topic, brand, onSent }) {
   const [channel, setChannel] = useState(status.ready.whatsapp ? 'whatsapp' : 'sms');
   const [lists, setLists] = useState(null);
-  const [loading, setLoading] = useState(false);
   const [name, setName] = useState('');
   const [to, setTo] = useState(remembered);
   const [values, setValues] = useState([]);
   const [sending, setSending] = useState(false);
 
-  const load = async (refresh = false) => {
-    setLoading(true);
-    const [wa, studio] = await Promise.allSettled([status.ready.whatsapp ? api.messagingTemplates(siteId, { refresh }) : Promise.resolve({ templates: [] }), api.messagingStudio(siteId)]);
+  // Read fresh from MSG91 every time the dialog opens, so a template Meta or MSG91 just approved is there
+  const load = async () => {
+    const [wa, studio] = await Promise.allSettled([status.ready.whatsapp ? api.messagingTemplates(siteId, { refresh: true }) : Promise.resolve({ templates: [] }), api.messagingStudio(siteId)]);
     const studioRows = studio.status === 'fulfilled' ? studio.value.templates : [];
     const saved = Object.fromEntries(studioRows.filter((row) => row.channel === 'whatsapp').map((row) => [row.name, row]));
     setLists({
@@ -57,23 +57,24 @@ export function SendTestDialog({ open, onOpenChange, siteId, status, topic, onSe
         .map((row) => ({ name: row.name, body: row.body, count: row.variableCount, samples: row.samples ?? [], meanings: row.meanings ?? [], msg91TemplateId: row.msg91TemplateId })),
       error: wa.status === 'rejected' ? wa.reason?.message : null,
     });
-    setLoading(false);
   };
 
   useEffect(() => {
-    if (open && !lists) load();
-    // Loading once per opening is enough: Refresh reads MSG91 again
+    if (open) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const list = lists?.[channel] ?? [];
   const chosen = list.find((template) => template.name === name) ?? null;
 
-  // A template picked (or the channel switched) starts with its sample values filled in
+  // What each variable holds: known for the calling agent's own templates, otherwise read from the text
+  const kinds = chosen ? knownKinds(chosen.name, chosen.count) : null;
+  const samples = useMemo(() => (chosen ? sampleValues({ body: chosen.body, count: chosen.count, samples: chosen.samples, kinds, topic, brand }) : []), [chosen, kinds, topic, brand]);
+
+  // A template picked (or the channel switched) starts empty; "Fill sample" puts the samples in
   useEffect(() => {
-    if (!chosen) return setValues([]);
-    setValues(sampleValues({ body: chosen.body, count: chosen.count, samples: chosen.samples, topic }));
-  }, [chosen, topic]);
+    setValues(Array.from({ length: samples.length }, () => ''));
+  }, [samples]);
 
   useEffect(() => {
     if (lists && !list.some((template) => template.name === name)) setName(list.find((template) => channel === 'whatsapp' || template.msg91TemplateId)?.name ?? '');
@@ -81,7 +82,7 @@ export function SendTestDialog({ open, onOpenChange, siteId, status, topic, onSe
   }, [lists, channel]);
 
   const preview = useMemo(() => (chosen ? fillMessage(chosen.body, values) : ''), [chosen, values]);
-  const labels = useMemo(() => (chosen ? variableLabels({ body: chosen.body, count: chosen.count, meanings: chosen.meanings }) : []), [chosen]);
+  const labels = useMemo(() => (chosen ? variableLabels({ body: chosen.body, count: chosen.count, meanings: chosen.meanings, kinds }) : []), [chosen, kinds]);
   const notInMsg91 = channel === 'sms' && chosen && !chosen.msg91TemplateId;
   const ready = channel === 'whatsapp' ? status.ready.whatsapp : status.ready.sms;
 
@@ -131,9 +132,6 @@ export function SendTestDialog({ open, onOpenChange, siteId, status, topic, onSe
                 {label}
               </button>
             ))}
-            <button type="button" onClick={() => load(true)} disabled={loading} className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" aria-label="Read the templates again">
-              {loading ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />} Refresh
-            </button>
           </div>
 
           {!ready && <p className="text-xs text-amber-700 dark:text-amber-400">{channel === 'sms' ? 'SMS needs the DLT sender ID in Settings.' : 'WhatsApp needs the AuthKey and number in Settings.'}</p>}
@@ -169,9 +167,9 @@ export function SendTestDialog({ open, onOpenChange, siteId, status, topic, onSe
 
               {chosen && chosen.count > 0 && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-h-7 items-center justify-between gap-2">
                     <Label className="text-xs">Values</Label>
-                    <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setValues(sampleValues({ body: chosen.body, count: chosen.count, samples: [], topic }))}>
+                    <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setValues(samples)}>
                       <Wand2 className="size-3.5" /> Fill sample
                     </Button>
                   </div>
@@ -180,7 +178,7 @@ export function SendTestDialog({ open, onOpenChange, siteId, status, topic, onSe
                       <Label className="truncate text-xs text-muted-foreground" title={labels[index]}>
                         {labels[index]}
                       </Label>
-                      <Input value={value} onChange={(event) => setValues((current) => current.map((item, at) => (at === index ? event.target.value : item)))} aria-label={`Value ${index + 1}`} />
+                      <Input value={value} onChange={(event) => setValues((current) => current.map((item, at) => (at === index ? event.target.value : item)))} placeholder={samples[index] ? `e.g. ${samples[index]}` : ''} aria-label={labels[index]} />
                     </div>
                   ))}
                 </div>

@@ -252,6 +252,7 @@ function SiteMessaging({ siteId, sites }) {
         siteId={siteId}
         status={status}
         topic={String(site?.categories?.[0] ?? '').toLowerCase() || 'your enquiry'}
+        brand={site?.name ?? 'our team'}
         onSent={() => setTab('messages')}
       />
     </div>
