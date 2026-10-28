@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CALLING_TEMPLATE_SLOTS, suggestTemplates, templateProblem } from '../../client/src/lib/templateSlots.js';
+import { CALLING_TEMPLATE_SLOTS, knownKinds, suggestTemplates, templateProblem } from '../../client/src/lib/templateSlots.js';
+import { fillMessage, sampleValues, variableLabels } from '../../client/src/lib/messageSamples.js';
 import { advisorAlert, callbackReminder } from '../src/services/calling/advisor.js';
 import { DEFAULT_PROFILE, followupMessages } from '../src/services/calling/rules.js';
 
@@ -46,6 +47,22 @@ describe('calling: WhatsApp templates read from MSG91', () => {
     assert.match(templateProblem(approved, 'alert', 'call_details'), /has 2 variables; this message sends 6/);
     assert.equal(templateProblem(null, 'alert', 'anything'), null, 'nothing is said before the list is read');
     assert.equal(templateProblem(approved, 'alert', ''), null);
+  });
+
+  test('a test send labels and fills each variable with what it truly holds', () => {
+    // advisor_callback_reminder as approved: {{2}} after "call Rahul on" is the customer's mobile, not a date
+    const reminder = 'Reminder from the AI calling agent: please call {{1}} on {{2}} at {{3}} about their {{4}} enquiry. The full call is in the dashboard. Thank you.';
+    const kinds = knownKinds('advisor_callback_reminder', 4);
+    assert.deepEqual(variableLabels({ body: reminder, count: 4, kinds }), ['Name', 'Mobile number', 'Date and time', "What it's about"]);
+    const values = sampleValues({ body: reminder, count: 4, kinds, topic: 'motor' });
+    assert.equal(values[1], '98123 45678');
+    assert.equal(values[3], 'motor');
+    assert.equal(knownKinds('advisor_callback_reminder', 3), null, 'a template with another count is not trusted');
+    // Any other template is read from its words: "on {{2}} at {{3}}" is a date, then a time
+    const other = 'Hi {{1}}, your visit is on {{2}} at {{3}}. See you - Acme';
+    assert.deepEqual(variableLabels({ body: other, count: 3 }), ['Name', 'Date', 'Time']);
+    assert.equal(sampleValues({ body: other, count: 3 })[2], '4:30 PM');
+    assert.equal(fillMessage('Hi {#alp#}, about your {#alp#} enquiry', ['Rahul', 'pet insurance']), 'Hi Rahul, about your pet insurance enquiry');
   });
 
   test('the slots expect as many values as the calling agent sends', () => {

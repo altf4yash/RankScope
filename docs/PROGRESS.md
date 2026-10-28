@@ -436,6 +436,12 @@ FAQPage JSON-LD built from the homepage's own 7 question headings.
 ---
 ## Next task
 
+**SMS works (2026-10-28).** The 4 Service Implicit templates are approved on SmartPing (variables tagged `{#alp#}`) and
+Verified by DLT in MSG91 novacred3 (NOVATF shows "Duplicate" there but sends); a test SMS from MSG91 arrived. The local
+RankScope holds them with their DLT and MSG91 IDs and the missed-call SMS text; repeat on production after deploy (the
+list is in the messaging memory and the session log). Fixed the same day: tagged DLT variables, and the brand check
+(the site is "TommyAndFurry Insurance", the texts say "TommyAndFurry": the domain's name counts too).
+
 **Messaging MS5–MS7 built (2026-10-27) on `feature/msg91`: the whole messaging roadmap.** Campaigns (approve level; the
 scheduler task "Send messaging campaigns" starts off), journeys and the learning loop (daily, free). All of it is tested
 against a stand-in MSG91 only. **Next:** deploy and the live checks (template send, webhook, inbox reply, template
@@ -1635,3 +1641,8 @@ proposed and not built.
   (daily, free), settings `dailyLimit`/`prices`/`sendingHours`, the Campaigns, Journeys and Learning tabs. Migration 041 had
   run on the dev DB before a column rename (`fields` → `row_fields`, the table store does not quote names): its two empty
   tables and `schema_migrations` row were dropped and it ran again.
+- **2026-10-28 (Messaging: less to type):** Send a test is a dialog from the page's header (templates picked from the
+  app's lists, sample values filled from the words around each variable, the message shown as it reads, the last number
+  remembered); an approved SMS template is added to MSG91 by the app (`createSmsTemplate`, `linkSmsToMsg91`, automatic when
+  its DLT ID is saved, or **Add to MSG91**); AI calling's missed-call SMS is a choice of those templates and fills itself.
+  The user's direction: the dashboard is meant to run this, not to mirror MSG91's panel.

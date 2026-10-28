@@ -205,7 +205,8 @@ function AddForm({ siteId, onDone }) {
     setBusy(true);
     try {
       const { template } = await api.addMessagingTemplate(siteId, form);
-      toast.success(`Added "${template.name}".`);
+      toast.success(`Added "${template.name}".${template.msg91Linked ? ' It was added to MSG91 too.' : ''}`);
+      if (template.msg91Note) toast.warning(`Not in MSG91 yet: ${template.msg91Note}`);
       onDone(template);
     } catch (err) {
       toast.error(err.message);
@@ -243,8 +244,8 @@ function AddForm({ siteId, onDone }) {
             <Input value={form.dltTemplateId} onChange={(event) => set({ dltTemplateId: event.target.value.replace(/\D/g, '') })} placeholder="19 digits" inputMode="numeric" />
           </div>
           <div className="min-w-0 space-y-1">
-            <Label className="text-xs">MSG91 SMS template ID (optional)</Label>
-            <Input value={form.msg91TemplateId} onChange={(event) => set({ msg91TemplateId: event.target.value.trim() })} placeholder="From MSG91 → SMS → Templates" />
+            <Label className="text-xs">MSG91 SMS template ID (empty: the app adds it to MSG91)</Label>
+            <Input value={form.msg91TemplateId} onChange={(event) => set({ msg91TemplateId: event.target.value.trim() })} placeholder="Only if it is already in MSG91" />
           </div>
         </div>
       )}
@@ -308,8 +309,16 @@ function TemplateRow({ siteId, template, onChanged }) {
 
   const saveIds = () =>
     run('ids', async () => {
-      await api.updateMessagingTemplate(siteId, template.id, ids);
-      toast.success('Saved.');
+      const { template: saved } = await api.updateMessagingTemplate(siteId, template.id, ids);
+      toast.success(saved.msg91Linked ? 'Saved, and added to MSG91.' : 'Saved.');
+      if (saved.msg91Note) toast.warning(`Not in MSG91 yet: ${saved.msg91Note}`);
+      onChanged();
+    });
+
+  const linkMsg91 = () =>
+    run('msg91', async () => {
+      await api.linkMessagingTemplate(siteId, template.id);
+      toast.success('Added to MSG91. It is ready to send.');
       onChanged();
     });
 
@@ -334,6 +343,11 @@ function TemplateRow({ siteId, template, onChanged }) {
           <StateDot tone={status.tone}>{status.label}</StateDot>
         </div>
         <div className="flex flex-wrap gap-1.5">
+          {isSms && template.status === 'approved' && template.dltTemplateId && !template.msg91TemplateId && (
+            <Button size="sm" needs="write" onClick={linkMsg91} disabled={busy != null}>
+              {busy === 'msg91' ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Add to MSG91
+            </Button>
+          )}
           {isSms && (
             <Button size="sm" variant="outline" onClick={copy}>
               <ClipboardCopy className="size-3.5" /> Copy text

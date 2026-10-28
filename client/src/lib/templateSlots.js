@@ -4,12 +4,19 @@
  * whatsappParams, calling/rules.js followupMessages): a template with another count is refused or reads
  * wrong, so it is never picked. Pure, so the server's tests cover it.
  */
+// `kinds`: what the server puts in each variable, in order, so a test send can label and fill them truly
 export const CALLING_TEMPLATE_SLOTS = [
-  { key: 'missed', label: 'Missed-call WhatsApp', variables: 3, names: ['missed_call_followup'], hint: /miss/i },
-  { key: 'details', label: 'Details for a customer', variables: 2, names: ['call_details', 'enquiry_details'], hint: /detail/i },
-  { key: 'alert', label: 'Advisor alert', variables: 6, names: ['advisor_call_alert'], hint: /alert/i },
-  { key: 'reminder', label: 'Callback reminder', variables: 4, names: ['advisor_callback_reminder'], hint: /remind/i },
+  { key: 'missed', label: 'Missed-call WhatsApp', variables: 3, names: ['missed_call_followup'], hint: /miss/i, kinds: ['name', 'brand', 'topic'] },
+  { key: 'details', label: 'Details for a customer', variables: 2, names: ['call_details', 'enquiry_details'], hint: /detail/i, kinds: ['name', 'topic'] },
+  { key: 'alert', label: 'Advisor alert', variables: 6, names: ['advisor_call_alert'], hint: /alert/i, kinds: ['name', 'phone', 'topic', 'outcome', 'summary', 'time'] },
+  { key: 'reminder', label: 'Callback reminder', variables: 4, names: ['advisor_callback_reminder'], hint: /remind/i, kinds: ['name', 'phone', 'time', 'topic'] },
 ];
+
+/** What each variable of a known calling template holds (`kinds`), or null for any other template. Pure. */
+export function knownKinds(name, count) {
+  const slot = CALLING_TEMPLATE_SLOTS.find((item) => item.names.includes(name));
+  return slot && slot.variables === count ? slot.kinds : null;
+}
 
 const approved = (templates) => (templates ?? []).filter((template) => template.status === 'APPROVED');
 

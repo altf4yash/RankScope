@@ -16,6 +16,7 @@ import { TemplatesPanel } from '@/components/messaging/TemplatesPanel';
 import { CampaignsPanel } from '@/components/messaging/CampaignsPanel';
 import { JourneysPanel } from '@/components/messaging/JourneysPanel';
 import { LearningPanel } from '@/components/messaging/LearningPanel';
+import { SendTestDialog } from '@/components/messaging/SendTestDialog';
 import { useSites } from '@/hooks/useSites';
 import { useCan } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -108,6 +109,7 @@ function SiteMessaging({ siteId, sites }) {
   const [error, setError] = useState(null);
   const [tab, setTab] = useState(null);
   const [templateSeed, setTemplateSeed] = useState(null);
+  const [testOpen, setTestOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -131,20 +133,27 @@ function SiteMessaging({ siteId, sites }) {
       title="Messaging"
       description={site ? `${site.name} · WhatsApp and SMS through your MSG91 account, with what MSG91 reports back` : null}
       actions={
-        sites.length > 1 && (
-          <Select value={siteId} onValueChange={(id) => navigate(`/messaging/${id}`)}>
-            <SelectTrigger size="sm" className="h-8 w-40 text-[13px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {sites.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )
+        <>
+          {sites.length > 1 && (
+            <Select value={siteId} onValueChange={(id) => navigate(`/messaging/${id}`)}>
+              <SelectTrigger size="sm" className="h-8 w-40 text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sites.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {status && (
+            <Button size="sm" needs="approve" onClick={() => setTestOpen(true)} disabled={!status.ready.whatsapp && !status.ready.sms}>
+              <Send className="size-3.5" /> Send a test
+            </Button>
+          )}
+        </>
       }
     />
   );
@@ -177,7 +186,6 @@ function SiteMessaging({ siteId, sites }) {
     ['journeys', 'Journeys'],
     ['templates', 'Templates'],
     ['learning', 'Learning'],
-    ['send', 'Send a test'],
     ['opt-outs', 'Opted out'],
     ['settings', 'Settings'],
   ];
@@ -235,9 +243,18 @@ function SiteMessaging({ siteId, sites }) {
           }}
         />
       )}
-      {tab === 'send' && <SendTab siteId={siteId} status={status} onSent={() => setTab('messages')} />}
       {tab === 'opt-outs' && <OptOutsTab siteId={siteId} />}
       {tab === 'settings' && <SettingsTab siteId={siteId} status={status} onSaved={(next) => setStatus(next)} />}
+
+      <SendTestDialog
+        open={testOpen}
+        onOpenChange={setTestOpen}
+        siteId={siteId}
+        status={status}
+        topic={String(site?.categories?.[0] ?? '').toLowerCase() || 'your enquiry'}
+        brand={site?.name ?? 'our team'}
+        onSent={() => setTab('messages')}
+      />
     </div>
   );
 }
@@ -339,177 +356,6 @@ function MessagesTab({ siteId }) {
           <Pager page={page} pages={pages} onPage={setPage} />
         </>
       )}
-    </Panel>
-  );
-}
-
-function SendTab({ siteId, status, onSent }) {
-  const [channel, setChannel] = useState('whatsapp');
-  const [templates, setTemplates] = useState(null);
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
-  const [templateError, setTemplateError] = useState(null);
-  const [template, setTemplate] = useState('');
-  const [manualTemplate, setManualTemplate] = useState('');
-  const [values, setValues] = useState([]);
-  const [to, setTo] = useState('');
-  const [smsTemplateId, setSmsTemplateId] = useState('');
-  const [smsVars, setSmsVars] = useState({ var1: '', var2: '' });
-  const [sending, setSending] = useState(false);
-
-  const loadTemplates = useCallback(
-    async (refresh = false) => {
-      if (!status.ready.whatsapp) return;
-      setLoadingTemplates(true);
-      try {
-        const result = await api.messagingTemplates(siteId, { refresh });
-        setTemplates(result.templates);
-        setTemplateError(null);
-      } catch (err) {
-        setTemplateError(err.message);
-        setTemplates([]);
-      } finally {
-        setLoadingTemplates(false);
-      }
-    },
-    [siteId, status.ready.whatsapp],
-  );
-
-  useEffect(() => {
-    loadTemplates();
-  }, [loadTemplates]);
-
-  const approved = (templates ?? []).filter((item) => item.status === 'APPROVED');
-  const chosen = approved.find((item) => item.name === template) ?? null;
-  // MSG91's list could not be read: the template name can still be typed
-  const typed = !approved.length;
-  const variableCount = chosen ? chosen.variables : values.length;
-
-  useEffect(() => {
-    if (chosen) setValues((current) => Array.from({ length: chosen.variables }, (_, index) => current[index] ?? ''));
-  }, [chosen]);
-
-  const send = async () => {
-    setSending(true);
-    try {
-      const body =
-        channel === 'sms'
-          ? { channel: 'sms', to, templateId: smsTemplateId.trim(), variables: Object.fromEntries(Object.entries(smsVars).filter(([, value]) => value.trim())) }
-          : { channel: 'whatsapp', to, template: typed ? manualTemplate.trim() : template, params: values };
-      const result = await api.sendTestMessage(siteId, body);
-      if (result.status === 'sent') {
-        toast.success('Sent to MSG91. Its delivery report will update the status under Messages.');
-        onSent();
-      } else if (result.status === 'blocked') toast.error(result.message?.error ?? 'This number opted out.');
-      else if (result.status === 'unknown') toast.warning(`${result.message?.error ?? 'MSG91 did not answer in time.'} Check MSG91 → Logs before sending again.`);
-      else toast.error(result.message?.error ?? 'MSG91 refused it.');
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const canSend = to.trim() && (channel === 'sms' ? smsTemplateId.trim() : typed ? manualTemplate.trim() : template);
-
-  return (
-    <Panel>
-      <PanelHeader title="Send a test" info="Sends one real message through MSG91 to the number you type. It costs what MSG91 charges for one message (a WhatsApp Utility template is well under ₹1)." />
-      <div className="space-y-4 p-4">
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            ['whatsapp', 'WhatsApp'],
-            ['sms', 'SMS'],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setChannel(id)}
-              className={cn('rounded-full border px-3 py-1 text-xs', channel === id ? 'border-primary bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted')}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="min-w-0 space-y-1">
-            <Label className="text-xs">To (Indian mobile)</Label>
-            <Input value={to} onChange={(event) => setTo(event.target.value)} placeholder="e.g. 9876543210" inputMode="tel" />
-          </div>
-
-          {channel === 'whatsapp' ? (
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <Label className="text-xs">Approved template</Label>
-                <button type="button" onClick={() => loadTemplates(true)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" disabled={loadingTemplates}>
-                  {loadingTemplates ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />} Refresh
-                </button>
-              </div>
-              {typed ? (
-                <Input value={manualTemplate} onChange={(event) => setManualTemplate(event.target.value)} placeholder="Template name, e.g. call_details" />
-              ) : (
-                <Select value={template} onValueChange={setTemplate}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Choose a template" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {approved.map((item) => (
-                      <SelectItem key={`${item.name}-${item.language}`} value={item.name}>
-                        {item.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-          ) : (
-            <div className="min-w-0 space-y-1">
-              <Label className="text-xs">MSG91 SMS template ID</Label>
-              <Input value={smsTemplateId} onChange={(event) => setSmsTemplateId(event.target.value)} placeholder="From MSG91 → SMS → Templates" />
-            </div>
-          )}
-        </div>
-
-        {channel === 'whatsapp' && templateError && <p className="text-xs text-amber-700 dark:text-amber-400">MSG91's template list could not be read ({templateError}). Type the template name and its values instead.</p>}
-
-        {channel === 'whatsapp' && chosen?.body && (
-          <div className="rounded-md border bg-muted/30 p-3 text-[13px] leading-relaxed">
-            <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Template</p>
-            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{chosen.body}</p>
-          </div>
-        )}
-
-        {channel === 'whatsapp' && (
-          <div className="space-y-2">
-            {Array.from({ length: variableCount }, (_, index) => (
-              <div key={index} className="grid items-center gap-2 sm:grid-cols-[4rem_1fr]">
-                <Label className="text-xs">{`{{${index + 1}}}`}</Label>
-                <Input value={values[index] ?? ''} onChange={(event) => setValues((current) => current.map((value, at) => (at === index ? event.target.value : value)))} />
-              </div>
-            ))}
-            {typed && (
-              <Button type="button" size="sm" variant="outline" onClick={() => setValues((current) => [...current, ''])}>
-                Add a value ({`{{${values.length + 1}}}`})
-              </Button>
-            )}
-          </div>
-        )}
-
-        {channel === 'sms' && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {['var1', 'var2'].map((key) => (
-              <div key={key} className="min-w-0 space-y-1">
-                <Label className="text-xs">{`##${key}##`}</Label>
-                <Input value={smsVars[key]} onChange={(event) => setSmsVars((current) => ({ ...current, [key]: event.target.value }))} />
-              </div>
-            ))}
-          </div>
-        )}
-
-        <Button needs="approve" onClick={send} disabled={!canSend || sending}>
-          {sending ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Send
-        </Button>
-      </div>
     </Panel>
   );
 }

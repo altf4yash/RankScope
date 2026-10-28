@@ -16,7 +16,7 @@ import {
   setOptOut,
   webhookAddress,
 } from '../services/messaging/index.js';
-import { addTemplate, draftTemplate, listStudio, removeTemplate, submitTemplate, updateTemplate } from '../services/messaging/studio.js';
+import { addTemplate, draftTemplate, linkSmsToMsg91, listStudio, removeTemplate, submitTemplate, updateTemplate } from '../services/messaging/studio.js';
 import * as campaigns from '../services/messaging/campaigns.js';
 import * as journeys from '../services/messaging/journeys.js';
 import { decideFinding, getLearning } from '../services/messaging/learning.js';
@@ -135,6 +135,11 @@ export const messagingController = {
   /** POST — WhatsApp: submits to Meta through MSG91. SMS: records it was registered on the DLT portal. */
   async submitTemplate(req, res) {
     res.json({ template: await submitTemplate(await findSite(req.params.id), req.params.templateId, req.actor) });
+  },
+
+  /** POST — adds an approved SMS template to MSG91 and keeps its MSG91 template ID. */
+  async linkTemplate(req, res) {
+    res.json({ template: await linkSmsToMsg91(await findSite(req.params.id), req.params.templateId, req.actor) });
   },
 
   /** DELETE — removes a template from the studio (a WhatsApp one stays in MSG91). */

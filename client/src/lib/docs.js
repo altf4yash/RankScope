@@ -862,7 +862,7 @@ export const DOCS = [
         title: 'Templates',
         text: [
           'Every message the business starts needs an approved template. Under **Templates**, **Draft with the agent**: say what it is for, choose WhatsApp or SMS, and the agent writes it from the brand profile. Code checks it against the rules before anything is submitted: WhatsApp\'s (variables, samples, length, buttons, promotional words in a Utility template) and DLT\'s (the brand\'s name, {#var#} placeholders, links and numbers only from the whitelist).',
-          'A WhatsApp template goes to Meta through MSG91 with **Submit to Meta**, and its approval appears here when Meta decides. An SMS template has no API: **Copy text**, paste it on your DLT portal exactly as it is, press **I\'ve submitted it on DLT**, and paste the DLT template ID once it is approved (and MSG91\'s template ID once it is added there).',
+          'A WhatsApp template goes to Meta through MSG91 with **Submit to Meta**, and its approval appears here when Meta decides. An SMS template has no API: **Copy text**, paste it on your DLT portal exactly as it is, press **I\'ve submitted it on DLT**, and paste the DLT template ID once it is approved: the app then adds the template to MSG91 by itself (sender, ##var1##…, the DLT ID) and keeps MSG91\'s template ID, with nothing to do in MSG91\'s panel. One that is already approved gets an **Add to MSG91** button.',
           'Templates you already have can be added with **Add by hand**. Put the links and numbers whitelisted on DLT in Settings → SMS: DLT whitelist, so code can check every SMS template against them.',
         ],
       },
@@ -892,7 +892,7 @@ export const DOCS = [
           'In MSG91, switch to the company this site sends from and create an AuthKey named “RankScope” (AuthKey, at the top of the dashboard).',
           'In Messaging → Settings, paste the AuthKey, the WhatsApp number as MSG91 shows it (91 and 10 digits) and, for SMS, the 6-letter DLT sender ID. Save.',
           'Click “Show the webhook address” and paste it into MSG91 → WhatsApp → Webhook (New), with the events Outbound Report and Inbound Request. Delivery reports and replies then reach the app.',
-          'Send yourself a test from “Send a test”. Its status should move from Sent to Delivered and Read.',
+          'Press **Send a test** (top right), pick a template, and press Send: the values fill themselves with samples (**Fill sample** again for fresh ones) and the message shows as it will read. Its status should move from Sent to Delivered and Read.',
         ],
       },
       {

@@ -1694,8 +1694,12 @@ function useMsg91Templates(siteId, form, setForm) {
   const load = useCallback(async ({ refresh = false } = {}) => {
     setState((current) => ({ ...current, loading: true, error: null }));
     try {
-      const { templates } = await api.messagingTemplates(siteId, { refresh });
-      setState((current) => ({ ...current, templates, loading: false }));
+      const [{ templates }, studio] = await Promise.all([api.messagingTemplates(siteId, { refresh }), api.messagingStudio(siteId).catch(() => ({ templates: [] }))]);
+      // SMS templates approved on DLT and added to MSG91 (Messaging → Templates), for the missed-call SMS
+      const sms = studio.templates
+        .filter((row) => row.channel === 'sms' && row.status === 'approved' && row.msg91TemplateId)
+        .map(({ name, body, msg91TemplateId, variableCount }) => ({ name, body, msg91TemplateId, variableCount }));
+      setState((current) => ({ ...current, templates, sms, loading: false }));
     } catch (err) {
       setState((current) => ({ ...current, templates: null, error: err.message, loading: false }));
     }
@@ -1716,6 +1720,12 @@ function useMsg91Templates(siteId, form, setForm) {
       reminder: form.advisorAlerts.reminderTemplate,
     };
     const picks = suggestTemplates(state.templates, current);
+    // The missed-call SMS sends the name and the enquiry: a two-variable template, by name first
+    if (!form.followups.smsTemplateId) {
+      const fits = (state.sms ?? []).filter((row) => row.variableCount === 2);
+      const sms = fits.find((row) => row.name === 'missed_call_followup') ?? fits.find((row) => /miss/.test(row.name));
+      if (sms) picks.sms = sms;
+    }
     const keys = Object.keys(picks);
     if (!keys.length) return;
     setForm((prev) => ({
@@ -1724,6 +1734,7 @@ function useMsg91Templates(siteId, form, setForm) {
         ...prev.followups,
         ...(picks.missed ? { whatsappTemplate: picks.missed.name, whatsappLanguage: prev.followups.whatsappLanguage || picks.missed.language } : {}),
         ...(picks.details ? { detailsTemplate: picks.details.name } : {}),
+        ...(picks.sms ? { smsTemplateId: picks.sms.msg91TemplateId, smsText: smsTextFor(picks.sms.body) } : {}),
       },
       advisorAlerts: {
         ...prev.advisorAlerts,
@@ -1741,6 +1752,13 @@ function useMsg91Templates(siteId, form, setForm) {
   };
   return { on, ...state, reload };
 }
+
+/** A DLT text as the missed-call SMS writes it: its first variable is the name, the second the enquiry. */
+const smsTextFor = (body) => {
+  const names = ['{name}', '{category}'];
+  let n = 0;
+  return String(body ?? '').replace(/\{#[a-z]{2,20}#\}/gi, () => names[n++] ?? '{…}');
+};
 
 const NO_TEMPLATE = '__none__';
 
@@ -2333,7 +2351,30 @@ function SettingsTab({ siteId, profile, maleVoiceSet, onSaved }) {
               <Switch checked={form.followups.sms} onCheckedChange={(value) => setFollowups({ sms: value })} /> SMS
             </label>
             <Textarea value={form.followups.smsText} onChange={(event) => setFollowups({ smsText: event.target.value })} rows={2} placeholder="The DLT-registered text, e.g. Hi {name}, {brand} tried to call you about your {category} enquiry." />
-            <Input value={form.followups.smsTemplateId} onChange={(event) => setFollowups({ smsTemplateId: event.target.value })} placeholder="DLT template ID (n8n), or the MSG91 template ID (MSG91: variables ##var1## name, ##var2## enquiry)" />
+            {msg91.on && msg91.sms?.length ? (
+              <Select
+                value={form.followups.smsTemplateId || NO_TEMPLATE}
+                onValueChange={(id) => {
+                  const row = msg91.sms.find((item) => item.msg91TemplateId === id);
+                  setFollowups(row ? { smsTemplateId: row.msg91TemplateId, smsText: smsTextFor(row.body) } : { smsTemplateId: '' });
+                }}
+              >
+                <SelectTrigger className="w-full" aria-label="SMS template">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_TEMPLATE}>Choose an SMS template</SelectItem>
+                  {msg91.sms.map((row) => (
+                    <SelectItem key={row.msg91TemplateId} value={row.msg91TemplateId} disabled={row.variableCount !== 2}>
+                      {row.name}
+                      {row.variableCount !== 2 ? ` (${row.variableCount} variables, needs 2)` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input value={form.followups.smsTemplateId} onChange={(event) => setFollowups({ smsTemplateId: event.target.value })} placeholder="DLT template ID (n8n), or the MSG91 template ID (MSG91: variables ##var1## name, ##var2## enquiry)" />
+            )}
           </div>
         </div>
       </Panel>

@@ -70,6 +70,7 @@ export function createSiteRouter() {
   router.post('/:id/messaging/studio', messagingController.addTemplate);
   router.put('/:id/messaging/studio/:templateId', messagingController.updateTemplate);
   router.post('/:id/messaging/studio/:templateId/submit', messagingController.submitTemplate);
+  router.post('/:id/messaging/studio/:templateId/msg91', messagingController.linkTemplate);
   router.delete('/:id/messaging/studio/:templateId', messagingController.removeTemplate);
   router.get('/:id/messaging/campaigns', messagingController.campaigns);
   router.post('/:id/messaging/campaigns', messagingController.createCampaign);

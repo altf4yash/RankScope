@@ -168,6 +168,7 @@ export const api = {
   addMessagingTemplate: (id, body) => request(`/sites/${id}/messaging/studio`, { method: 'POST', body: JSON.stringify(body) }),
   updateMessagingTemplate: (id, templateId, body) => request(`/sites/${id}/messaging/studio/${encodeURIComponent(templateId)}`, { method: 'PUT', body: JSON.stringify(body) }),
   submitMessagingTemplate: (id, templateId) => request(`/sites/${id}/messaging/studio/${encodeURIComponent(templateId)}/submit`, { method: 'POST' }),
+  linkMessagingTemplate: (id, templateId) => request(`/sites/${id}/messaging/studio/${encodeURIComponent(templateId)}/msg91`, { method: 'POST' }),
   removeMessagingTemplate: (id, templateId) => request(`/sites/${id}/messaging/studio/${encodeURIComponent(templateId)}`, { method: 'DELETE' }),
   messagingCampaigns: (id) => request(`/sites/${id}/messaging/campaigns`),
   messagingCampaign: (id, campaignId) => request(`/sites/${id}/messaging/campaigns/${encodeURIComponent(campaignId)}`),
