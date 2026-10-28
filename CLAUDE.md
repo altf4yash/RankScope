@@ -877,7 +877,10 @@ client/src/
   **Templates (MS4): the model drafts, `templates.js` decides whether it can be submitted** (Meta's variable and button
   rules; DLT's brand name, `{#var#}` and the CTA whitelist in `settings.ctaUrls/ctaNumbers`). A submitted WhatsApp template
   is locked; a rejected one edited becomes a new draft under a new name (Meta keeps the old). DLT has no API: SMS templates
-  are copied to the portal by hand and their 19-digit IDs pasted back. TommyAndFurry's CTA whitelist on SmartPing:
+  are copied to the portal by hand and their 19-digit IDs pasted back; the MSG91 side is the app's: a DLT ID saved makes
+  `linkSmsToMsg91` add the template to MSG91 (`/sms/addTemplate`, multipart, ##var1##…) and keep its ID. Nobody should
+  copy IDs from MSG91's panel or type test values: pick from the app's lists (the user, 2026-10-28: the dashboard exists
+  so this runs on its own). TommyAndFurry's CTA whitelist on SmartPing:
   `https://tommyandfurry.com` and `8470067555`.
   **Campaigns and journeys (MS5/MS6): a person approves, code sends.** Approval needs the consent statement and is bound to
   a hash (`campaignHash`, `journeyHash`); a campaign's audience is frozen into one recipient row per number at approval; each

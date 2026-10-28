@@ -36,6 +36,18 @@ const numbersIn = (text) => [...String(text ?? '').matchAll(WA_VARIABLE)].map((m
 /** The variables a WhatsApp body uses, in order of first appearance. Pure. */
 export const whatsappVariables = (body) => [...new Set(numbersIn(body))];
 
+/**
+ * The DLT text as MSG91 wants it: each DLT variable, in order, as ##var1##, ##var2##…, every other character
+ * kept (MSG91 matches it against DLT character for character). Pure.
+ */
+export function toMsg91SmsText(body) {
+  let n = 0;
+  return String(body ?? '').replace(SMS_VARIABLE, () => `##var${(n += 1)}##`);
+}
+
+/** NORMAL for plain English, UNICODE for anything else (Hindi, emoji, curly quotes). Pure. */
+export const smsTypeOf = (text) => (/[^\x20-\x7E\n₹]/.test(String(text ?? '').replace(SMS_VARIABLE, '')) ? 'UNICODE' : 'NORMAL');
+
 /** How many DLT variables ({#var#}, {#alp#}…) an SMS template has. Pure. */
 export const smsVariableCount = (text) => (String(text ?? '').match(SMS_VARIABLE) ?? []).length;
 

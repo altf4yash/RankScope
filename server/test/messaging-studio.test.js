@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { config } from '../src/config/index.js';
 import { levelFor } from '../src/services/auth/policy.js';
 import { saveMessaging, _clearTemplateCache } from '../src/services/messaging/index.js';
-import { _setTemplateWriter, addTemplate, draftTemplate, listStudio, removeTemplate, submitTemplate, updateTemplate } from '../src/services/messaging/studio.js';
+import { _setTemplateWriter, addTemplate, draftTemplate, linkSmsToMsg91, listStudio, removeTemplate, submitTemplate, updateTemplate } from '../src/services/messaging/studio.js';
 import {
   checkSmsTemplate,
   checkWhatsappTemplate,
@@ -12,6 +12,7 @@ import {
   namesBrand,
   readTemplateStatus,
   smsVariableCount,
+  toMsg91SmsText,
   toTemplateName,
   whatsappTemplateRequest,
 } from '../src/services/messaging/templates.js';
@@ -114,7 +115,7 @@ describe('the template studio against a stand-in MSG91', () => {
     _resetVaultKey();
     globalThis.fetch = async (url, init) => {
       if (!String(url).includes('msg91.com')) return realFetch(url, init);
-      seen.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null });
+      seen.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body instanceof FormData ? Object.fromEntries(init.body) : init?.body ? JSON.parse(init.body) : null });
       if (String(url).includes('get-template-client')) return new Response(JSON.stringify({ data: remote }), { status: 200 });
       return new Response(JSON.stringify({ status: 'success', hasError: false, data: { message: 'Template creation in process.', template_id: 'tpl-1' } }), { status: 200 });
     };
@@ -182,6 +183,24 @@ describe('the template studio against a stand-in MSG91', () => {
     const fixed = await updateTemplate(site, templateId, { body: 'Hi {{1}}, your call with Acme about {{2}} is booked for today. Reply here to change it.' }, null);
     assert.equal(fixed.status, 'draft');
     assert.equal(fixed.name, 'callback_booked_v2');
+  });
+
+  test('an approved SMS template is added to MSG91 by itself once the sender is set, with ##var## for each DLT variable', async () => {
+    // No sender yet: it is saved, and says why it is not in MSG91
+    const waiting = await addTemplate(site, { channel: 'sms', name: 'early_note', body: 'Hi {#alp#}, about your {#alp#} enquiry - Acme', dltTemplateId: '1707176123456789001' }, null);
+    assert.equal(waiting.msg91TemplateId ?? null, null);
+    assert.match(waiting.msg91Note, /SMS sender ID/);
+
+    await saveMessaging(site, { smsSender: 'ACMEIN' }, null);
+    seen.length = 0;
+    const linked = await addTemplate(site, { channel: 'sms', name: 'linked_note', body: 'Hi {#alp#}, about your {#alp#} enquiry - Acme', dltTemplateId: '1707176123456789002' }, null);
+    assert.equal(linked.msg91TemplateId, 'tpl-1');
+    const request = seen.find((call) => call.url.includes('/sms/addTemplate'));
+    assert.deepEqual(request.body, { template: 'Hi ##var1##, about your ##var2## enquiry - Acme', sender_id: 'ACMEIN', template_name: 'linked_note', dlt_template_id: '1707176123456789002', smsType: 'NORMAL' });
+
+    // The one saved before the sender was set goes by its button
+    assert.equal((await linkSmsToMsg91(site, waiting.id, null)).msg91TemplateId, 'tpl-1');
+    assert.equal(toMsg91SmsText('As {#var#} on {#num#}: {#alp#}.'), 'As ##var1## on ##var2##: ##var3##.');
   });
 
   test('SMS: added by hand with its DLT ID, or drafted, registered on DLT and given its IDs', async () => {

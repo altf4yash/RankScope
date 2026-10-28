@@ -1641,3 +1641,8 @@ proposed and not built.
   (daily, free), settings `dailyLimit`/`prices`/`sendingHours`, the Campaigns, Journeys and Learning tabs. Migration 041 had
   run on the dev DB before a column rename (`fields` → `row_fields`, the table store does not quote names): its two empty
   tables and `schema_migrations` row were dropped and it ran again.
+- **2026-10-28 (Messaging: less to type):** Send a test is a dialog from the page's header (templates picked from the
+  app's lists, sample values filled from the words around each variable, the message shown as it reads, the last number
+  remembered); an approved SMS template is added to MSG91 by the app (`createSmsTemplate`, `linkSmsToMsg91`, automatic when
+  its DLT ID is saved, or **Add to MSG91**); AI calling's missed-call SMS is a choice of those templates and fills itself.
+  The user's direction: the dashboard is meant to run this, not to mirror MSG91's panel.

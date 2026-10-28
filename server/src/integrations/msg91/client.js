@@ -14,6 +14,8 @@ export const WHATSAPP_TEMPLATES_URL = 'https://control.msg91.com/api/v5/whatsapp
 // A free-text reply inside WhatsApp's 24-hour window (the customer wrote first); no template needed
 export const WHATSAPP_SESSION_URL = 'https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/';
 export const SMS_FLOW_URL = 'https://control.msg91.com/api/v5/flow/';
+// Adds an SMS template (a DLT-approved text mapped to its DLT template ID) to the MSG91 company
+export const SMS_ADD_TEMPLATE_URL = 'https://control.msg91.com/api/v5/sms/addTemplate';
 // Submits a WhatsApp template for Meta's review (the body is built by services/messaging/templates.js)
 export const WHATSAPP_CREATE_TEMPLATE_URL = 'https://control.msg91.com/api/v5/whatsapp/client-panel-template/';
 const TIMEOUT_MS = 20_000;
@@ -76,14 +78,16 @@ export function refusalOf(answer) {
   return String(errors || 'MSG91 refused the request.').slice(0, 300);
 }
 
-async function call(url, { method = 'GET', authkey, body = null, fetchImpl = fetch }) {
+async function call(url, { method = 'GET', authkey, body = null, form = null, fetchImpl = fetch }) {
   if (!authkey) throw new ConnectorError('No MSG91 AuthKey is saved for this site (Messaging → Settings).');
   let response;
   try {
+    // A form goes as multipart (fetch sets its boundary); anything else as JSON
+    const payload = form ? Object.entries(form).reduce((data, [key, value]) => (value == null ? data : (data.append(key, String(value)), data)), new FormData()) : body ? JSON.stringify(body) : undefined;
     response = await fetchImpl(url, {
       method,
-      headers: { authkey, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { authkey, accept: 'application/json', ...(body && !form ? { 'content-type': 'application/json' } : {}) },
+      body: payload,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (err) {
@@ -134,6 +138,21 @@ export async function sendSms({ authkey, fetchImpl, ...message }) {
 export async function createWhatsappTemplate({ authkey, fetchImpl, body }) {
   const answer = await call(WHATSAPP_CREATE_TEMPLATE_URL, { method: 'POST', authkey, body, fetchImpl });
   const providerId = answer?.data?.template_id ?? answer?.data?.id ?? answer?.template_id ?? answer?.id ?? null;
+  return { providerId: providerId == null ? null : String(providerId), answer };
+}
+
+/**
+ * Adds a DLT-approved SMS template to the MSG91 company, so it can be sent through Flow. `template` is the text
+ * with MSG91's ##var1##… placeholders. MSG91 checks it against DLT itself. Returns `{ providerId, answer }`.
+ */
+export async function createSmsTemplate({ authkey, fetchImpl, template, senderId, name, dltTemplateId, smsType = 'NORMAL' }) {
+  const answer = await call(SMS_ADD_TEMPLATE_URL, {
+    method: 'POST',
+    authkey,
+    form: { template, sender_id: senderId, template_name: name, dlt_template_id: dltTemplateId, smsType },
+    fetchImpl,
+  });
+  const providerId = answer?.data?.template_id ?? answer?.data?.id ?? answer?.template_id ?? null;
   return { providerId: providerId == null ? null : String(providerId), answer };
 }
 

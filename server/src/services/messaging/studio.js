@@ -1,5 +1,5 @@
 import { ConnectorError } from '../../integrations/connector.js';
-import { createWhatsappTemplate } from '../../integrations/msg91/client.js';
+import { createSmsTemplate, createWhatsappTemplate } from '../../integrations/msg91/client.js';
 import { messagingStore } from '../../store/messagingStore.js';
 import { HttpError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
@@ -15,7 +15,9 @@ import {
   CHANNELS,
   isDltTemplateId,
   readTemplateStatus,
+  smsTypeOf,
   smsVariableCount,
+  toMsg91SmsText,
   toTemplateName,
   whatsappTemplateRequest,
   whatsappVariables,
@@ -210,6 +212,49 @@ export async function addTemplate(site, body = {}, actor = null) {
   template.checks = await checksOf(site, template);
   const saved = await messagingStore.templates.insert(template);
   recordEvent({ actor, siteId: site.id, action: 'messaging.template.add', entityType: 'messaging_template', entityId: saved.id, summary: `${channel === 'sms' ? 'SMS' : 'WhatsApp'} template "${saved.name}" added by hand` });
+  return autoLink(site, saved, actor);
+}
+
+/** An approved SMS template with no MSG91 ID yet is added to MSG91 at once; a failure is reported, not thrown. */
+async function autoLink(site, template, actor) {
+  if (template.channel !== 'sms' || template.status !== 'approved' || !template.dltTemplateId || template.msg91TemplateId) return template;
+  try {
+    return { ...(await linkSmsToMsg91(site, template.id, actor)), msg91Linked: true };
+  } catch (err) {
+    return { ...template, msg91Note: err.message };
+  }
+}
+
+/**
+ * Adds an approved SMS template to the site's MSG91 company (its DLT text with ##var1##…, the DLT template ID and
+ * the sender ID) and keeps the MSG91 template ID, so nobody has to do it in MSG91's panel. MSG91 checks the text
+ * against DLT itself: a mismatch shows there as "Auto rejected".
+ */
+export async function linkSmsToMsg91(site, id, actor = null) {
+  const template = await templateOf(site, id);
+  if (template.channel !== 'sms') throw new HttpError(400, 'Only SMS templates are added to MSG91 this way; WhatsApp ones are submitted to Meta.');
+  if (template.msg91TemplateId) return template;
+  if (!template.dltTemplateId) throw new HttpError(400, 'Add the DLT template ID first: MSG91 needs it to match the text.');
+  const { settings, secret } = await messagingConnection(site);
+  if (!secret.authkey) throw new HttpError(409, 'Save the MSG91 AuthKey in Messaging → Settings first.');
+  if (!settings.smsSender) throw new HttpError(409, 'Save the SMS sender ID (the DLT header) in Messaging → Settings first.');
+  let providerId;
+  try {
+    ({ providerId } = await createSmsTemplate({
+      authkey: secret.authkey,
+      template: toMsg91SmsText(template.body),
+      senderId: settings.smsSender,
+      name: template.name,
+      dltTemplateId: template.dltTemplateId,
+      smsType: smsTypeOf(template.body),
+    }));
+  } catch (err) {
+    if (err instanceof ConnectorError) throw new HttpError(502, `MSG91 did not add it: ${err.message}`);
+    throw err;
+  }
+  if (!providerId) throw new HttpError(502, 'MSG91 added the template but did not say its ID: copy it from MSG91 → SMS → Templates.');
+  const saved = await messagingStore.templates.update(site.id, id, { msg91TemplateId: providerId });
+  recordEvent({ actor, siteId: site.id, action: 'messaging.template.msg91', entityType: 'messaging_template', entityId: id, summary: `SMS template "${template.name}" added to MSG91 (${providerId})` });
   return saved;
 }
 
@@ -247,7 +292,8 @@ export async function updateTemplate(site, id, body = {}, actor = null) {
   patch.checks = await checksOf(site, next);
   const saved = await messagingStore.templates.update(site.id, id, patch);
   recordEvent({ actor, siteId: site.id, action: 'messaging.template.edit', entityType: 'messaging_template', entityId: id, summary: `Template "${saved.name}" edited`, details: { fields: Object.keys(patch).filter((key) => key !== 'checks') } });
-  return saved;
+  // A DLT ID just pasted (and no MSG91 ID typed): the template goes to MSG91 by itself
+  return 'dltTemplateId' in patch && !body.msg91TemplateId ? autoLink(site, saved, actor) : saved;
 }
 
 /**
